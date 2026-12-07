@@ -30,7 +30,15 @@ targets:
         NSPhotoLibraryAddUsageDescription: Lets you save photos and videos from Instagram and YouTube.
         UIBackgroundModes:
           - audio
-        UILaunchScreen: {}
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UIApplicationShortcutItems:
+          - UIApplicationShortcutItemType: instagram
+            UIApplicationShortcutItemTitle: Instagram
+            UIApplicationShortcutItemIconSymbolName: camera
+          - UIApplicationShortcutItemType: youtube
+            UIApplicationShortcutItemTitle: YouTube
+            UIApplicationShortcutItemIconSymbolName: play.rectangle
         UIRequiresFullScreen: true
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

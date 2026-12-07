@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct SocialsDetoxApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var store = WebViewStore()
 
     init() {

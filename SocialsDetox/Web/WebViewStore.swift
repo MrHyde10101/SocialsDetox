@@ -5,6 +5,9 @@ import WebKit
 @MainActor
 final class WebViewStore: NSObject, ObservableObject {
     @Published var requestedSite: Site?
+    @Published var chooserRequests = 0
+    @Published private(set) var ready: Set<Site> = []
+    @Published private(set) var progress: [Site: Double] = [:]
     @Published private(set) var backgrounds: [Site: UIColor] = [:]
     @Published var prefs: Prefs = Prefs.load() {
         didSet {
@@ -19,6 +22,7 @@ final class WebViewStore: NSObject, ObservableObject {
     private var loaded: Set<Site> = []
     private var observations: [NSKeyValueObservation] = []
     private var lastNativeRedirect: (url: URL, time: Date)?
+    private let selection = UISelectionFeedbackGenerator()
 
     override init() {
         super.init()
@@ -45,14 +49,18 @@ final class WebViewStore: NSObject, ObservableObject {
         for script in filters.userScripts(site: site, prefsJSON: prefs.json) {
             controller.addUserScript(script)
         }
+        controller.add(self, name: "detox")
         config.userContentController = controller
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
+        webView.allowsLinkPreview = false
         webView.isOpaque = false
         webView.backgroundColor = .systemBackground
+        webView.scrollView.backgroundColor = .systemBackground
+        webView.scrollView.keyboardDismissMode = .interactive
         if #available(iOS 16.4, *) { webView.isInspectable = true }
 
         let refresh = UIRefreshControl()
@@ -62,11 +70,22 @@ final class WebViewStore: NSObject, ObservableObject {
         }, for: .valueChanged)
         webView.scrollView.refreshControl = refresh
 
+        // Two-finger double-tap anywhere → back to the chooser.
+        let twoFinger = UITapGestureRecognizer(target: self, action: #selector(twoFingerDoubleTap))
+        twoFinger.numberOfTouchesRequired = 2
+        twoFinger.numberOfTapsRequired = 2
+        twoFinger.cancelsTouchesInView = false
+        twoFinger.delegate = self
+        webView.addGestureRecognizer(twoFinger)
+
         observations.append(webView.observe(\.themeColor, options: [.initial, .new]) { [weak self] _, _ in
             Task { @MainActor in self?.updateBackground(site) }
         })
         observations.append(webView.observe(\.underPageBackgroundColor, options: [.new]) { [weak self] _, _ in
             Task { @MainActor in self?.updateBackground(site) }
+        })
+        observations.append(webView.observe(\.estimatedProgress, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor in self?.progressChanged(site) }
         })
         return webView
     }
@@ -84,27 +103,49 @@ final class WebViewStore: NSObject, ObservableObject {
         backgrounds[site] = theme ?? under ?? .systemBackground
     }
 
+    private func progressChanged(_ site: Site) {
+        guard let webView = views[site] else { return }
+        progress[site] = webView.estimatedProgress
+        if webView.estimatedProgress >= 0.7 { markReady(site) }
+    }
+
+    private func markReady(_ site: Site) {
+        if !ready.contains(site) { ready.insert(site) }
+    }
+
     private func site(of webView: WKWebView) -> Site? {
         views.first { $0.value === webView }?.key
     }
 
+    @objc private func twoFingerDoubleTap() {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        chooserRequests += 1
+    }
+
     // MARK: Actions
+
+    /// Starts loading both sites at launch, behind the chooser.
+    func preloadAll() {
+        for site in Site.allCases { loadIfNeeded(site) }
+    }
 
     func activate(_ site: Site) {
         loadIfNeeded(site)
         for (other, webView) in views where other != site {
             pauseMedia(in: webView)
         }
-        let other = site.other
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
-            self?.loadIfNeeded(other)
-        }
+    }
+
+    func pauseAll() {
+        for webView in views.values { pauseMedia(in: webView) }
     }
 
     private func loadIfNeeded(_ site: Site) {
         guard !loaded.contains(site), let webView = views[site] else { return }
         loaded.insert(site)
         webView.load(URLRequest(url: site.homeURL))
+        // Never leave the loading cover up for long, even on a slow connection.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.markReady(site) }
     }
 
     private func pauseMedia(in webView: WKWebView) {
@@ -167,10 +208,6 @@ final class WebViewStore: NSObject, ObservableObject {
         }
     }
 
-    func filterStatus(_ site: Site) async -> String {
-        await evaluate("window.__detox ? window.__detox.status() : 'filters not running on this page'", in: site)
-    }
-
     func copyOutline(_ site: Site) async {
         let text = await evaluate("window.__detox ? window.__detox.outline() : 'filters not running on this page'", in: site)
         UIPasteboard.general.string = text
@@ -194,6 +231,21 @@ final class WebViewStore: NSObject, ObservableObject {
         while let presented = top.presentedViewController { top = presented }
         top.present(controller, animated: true)
         return true
+    }
+}
+
+// MARK: - Gestures and messages
+
+extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        true
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        if (message.body as? String) == "tab" {
+            selection.selectionChanged()
+        }
     }
 }
 
@@ -225,6 +277,10 @@ extension WebViewStore: WKNavigationDelegate, WKUIDelegate {
         }
         UIApplication.shared.open(url, options: [:], completionHandler: nil)
         return .cancel
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if let site = site(of: webView) { markReady(site) }
     }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,

@@ -4,3 +4,4 @@ DerivedData/
 Config/Info.plist
 .venv/
 .DS_Store
+__pycache__/

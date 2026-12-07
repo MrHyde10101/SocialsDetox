@@ -17,8 +17,39 @@
     style: null,
     path: null,
     timer: null,
-    markers: {}
+    markers: {},
+    markerAt: {},
+    checks: new WeakMap()
   };
+
+  // Make the page behave like an app instead of a web page:
+  // no tap flashes, no long-press link menus, no text-selection loupe (inputs still work).
+  var APP_CSS = [
+    'html{-webkit-tap-highlight-color:rgba(0,0,0,0)!important;-webkit-text-size-adjust:100%}',
+    'a,img,video{-webkit-touch-callout:none!important}',
+    'body{-webkit-user-select:none;user-select:none}',
+    'input,textarea,[contenteditable],[contenteditable] *{-webkit-user-select:text;user-select:text}'
+  ].join('\n');
+
+  function lockZoom() {
+    if (!document.head) return;
+    var m = document.querySelector('meta[name="viewport"]');
+    if (!m) {
+      m = document.createElement('meta');
+      m.setAttribute('name', 'viewport');
+      m.setAttribute('content', 'width=device-width, initial-scale=1');
+      document.head.appendChild(m);
+    }
+    var c = m.getAttribute('content') || '';
+    if (c.indexOf('user-scalable=no') < 0) {
+      m.setAttribute('content', c.replace(/,?\s*(maximum-scale|user-scalable)=[^,]*/g, '') +
+        ', maximum-scale=1, user-scalable=no');
+    }
+  }
+
+  function post(msg) {
+    try { window.webkit.messageHandlers.detox.postMessage(msg); } catch (e) { /* not in the app */ }
+  }
 
   // ------------------------------------------------------------ helpers
   function R() { return (S.rules && S.rules[S.site]) || {}; }
@@ -123,7 +154,7 @@
   }
 
   function cssText() {
-    var out = ['[' + HIDDEN + ']{display:none!important}'];
+    var out = [APP_CSS, '[' + HIDDEN + ']{display:none!important}'];
     list(R().hide).forEach(function (rule) {
       if (!active(rule)) return;
       var prefixes = [''];
@@ -191,6 +222,10 @@
       for (var i = 0; i < conts.length; i++) {
         var c = conts[i];
         if (c.hasAttribute(HIDDEN)) continue;
+        // each item is checked a few times while it renders, then left alone (keeps scrolling smooth)
+        var n = S.checks.get(c) || 0;
+        if (n >= 4) continue;
+        S.checks.set(c, n + 1);
         var kids = qsa(rule.child, c);
         for (var k = 0; k < kids.length; k++) {
           if (words.indexOf(norm(kids[k].textContent)) >= 0) { mark(c, 'text'); break; }
@@ -215,6 +250,10 @@
       if (!active(rule) || !onPage(rule, page)) return;
       var marker = S.markers[idx];
       if (!marker || !marker.isConnected) {
+        // full-text search is the expensive part: at most every 1.5 s
+        var now = Date.now();
+        if (now - (S.markerAt[idx] || 0) < 1500) return;   // next scroll/mutation re-checks
+        S.markerAt[idx] = now;
         marker = findText(list(rule.markers));
         S.markers[idx] = marker;
       }
@@ -228,8 +267,10 @@
 
   function scan() {
     S.timer = null;
+    if (document.hidden) return;   // rescanned on visibilitychange
     try {
       if (!S.style || !S.style.isConnected) installStyle();
+      lockZoom();
       var page = setPage();
       runSelectors(page);
       runContainers(page);
@@ -238,8 +279,8 @@
     } catch (e) { /* never break the page */ }
   }
 
-  function schedule() {
-    if (!S.timer) S.timer = setTimeout(scan, 150);
+  function schedule(delay) {
+    if (!S.timer) S.timer = setTimeout(scan, delay || 200);
   }
 
   function changed() {
@@ -247,6 +288,8 @@
     if (location.pathname === S.path) { schedule(); return; }
     S.path = location.pathname;
     S.markers = {};
+    S.markerAt = {};
+    S.checks = new WeakMap();
     clearMarks();
     setPage();
     schedule();
@@ -324,7 +367,12 @@
   // catch taps on links that would be redirected, before the site's own router sees them
   document.addEventListener('click', function (e) {
     var t = e.target;
-    var a = t && t.closest ? t.closest('a[href]') : null;
+    if (!t || !t.closest) return;
+    var tabs = list(R().tabs);
+    for (var i = 0; i < tabs.length; i++) {
+      try { if (t.closest(tabs[i])) { post('tab'); break; } } catch (err) { /* bad selector */ }
+    }
+    var a = t.closest('a[href]');
     if (!a) return;
     var href = a.getAttribute('href');
     if (!href || !redirectTarget(href)) return;
@@ -335,7 +383,8 @@
 
   installStyle();
   changed();
-  new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
+  new MutationObserver(function () { schedule(); }).observe(document.documentElement, { childList: true, subtree: true });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) schedule(50); });
   setInterval(function () { if (location.pathname !== S.path) changed(); }, 800);
 
   window.__detox = {
