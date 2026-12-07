@@ -278,15 +278,17 @@
   }
 
   function reportEdges() {
-    if (!document.body || document.hidden) return;
-    var w = window.innerWidth, h = window.innerHeight;
-    var top = bgAt(w / 2, 1) || bgAt(6, 1);
-    var bottom = bgAt(w / 2, h - 1) || bgAt(6, h - 1);
-    var key = top + '|' + bottom;
-    if (key !== S.edges) {
-      S.edges = key;
-      post({ type: 'edges', top: top, bottom: bottom });
-    }
+    try {
+      if (!document.body || document.hidden) return;
+      var w = window.innerWidth, h = window.innerHeight;
+      var top = bgAt(w / 2, 1) || bgAt(6, 1);
+      var bottom = bgAt(w / 2, h - 1) || bgAt(6, h - 1);
+      var key = top + '|' + bottom;
+      if (key !== S.edges) {
+        S.edges = key;
+        post({ type: 'edges', top: top, bottom: bottom });
+      }
+    } catch (e) { /* never break the page */ }
   }
 
   function findText(texts) {
@@ -350,6 +352,52 @@
     clearMarks();
     setPage();
     schedule();
+    edgesSoon();
+  }
+
+  // Edge colours: sampled up to every animation frame (~12 times a second at most) while
+  // anything moves, plus a trailing check once transitions settle.
+  var edgeRaf = 0, edgeLast = 0, edgeTrail = null;
+  function edgesSoon() {
+    var now = Date.now();
+    if (!edgeRaf && now - edgeLast > 80) {
+      edgeRaf = requestAnimationFrame(function () {
+        edgeRaf = 0;
+        edgeLast = Date.now();
+        reportEdges();
+      });
+    }
+    clearTimeout(edgeTrail);
+    edgeTrail = setTimeout(reportEdges, 350);
+  }
+
+  // ------------------------------------------------------------ video fullscreen
+  function mainVideo() {
+    var vids = qsa('video'), best = null, bestArea = 0;
+    for (var i = 0; i < vids.length; i++) {
+      var r = vids[i].getBoundingClientRect(), area = r.width * r.height;
+      if (area > 0 && !vids[i].paused) return vids[i];
+      if (area > bestArea) { best = vids[i]; bestArea = area; }
+    }
+    return best;
+  }
+
+  function enterFullscreen() {
+    var v = mainVideo();
+    if (!v || v.readyState < 1) return 'no video';
+    try {
+      if (v.webkitEnterFullscreen) { v.webkitEnterFullscreen(); return 'native'; }
+      if (v.requestFullscreen) { v.requestFullscreen(); return 'element'; }
+    } catch (e) { return 'error: ' + e; }
+    return 'unsupported';
+  }
+
+  function exitFullscreen() {
+    var v = mainVideo();
+    try { if (v && v.webkitDisplayingFullscreen && v.webkitExitFullscreen) { v.webkitExitFullscreen(); return 'native'; } } catch (e) { /* */ }
+    try { if (document.fullscreenElement && document.exitFullscreen) { document.exitFullscreen(); return 'element'; } } catch (e) { /* */ }
+    try { if (document.webkitFullscreenElement && document.webkitExitFullscreen) { document.webkitExitFullscreen(); return 'element'; } } catch (e) { /* */ }
+    return 'none';
   }
 
   // ------------------------------------------------------------ debug outline
@@ -440,19 +488,31 @@
 
   installStyle();
   changed();
-  new MutationObserver(function () { schedule(); }).observe(document.documentElement, { childList: true, subtree: true });
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) schedule(50); });
-  var edgeTimer = null;
-  window.addEventListener('scroll', function () {
-    if (!edgeTimer) edgeTimer = setTimeout(function () { edgeTimer = null; reportEdges(); }, 250);
-  }, { passive: true });
-  window.addEventListener('resize', function () { schedule(100); });
+  new MutationObserver(function () { schedule(); edgesSoon(); })
+    .observe(document.documentElement, { childList: true, subtree: true });
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) { S.edges = null; schedule(50); edgesSoon(); }
+  });
+  window.addEventListener('scroll', edgesSoon, { passive: true, capture: true });
+  ['touchend', 'transitionend', 'animationend'].forEach(function (name) {
+    document.addEventListener(name, edgesSoon, { passive: true, capture: true });
+  });
+  window.addEventListener('resize', function () { schedule(100); edgesSoon(); });
   try {
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
       S.edges = null;
-      setTimeout(reportEdges, 300);
+      edgesSoon();
     });
   } catch (e) { /* older engines */ }
+
+  // Tell the app when a video goes fullscreen, so it can allow landscape just for that.
+  document.addEventListener('webkitbeginfullscreen', function () { post({ type: 'fullscreen', on: true }); }, true);
+  document.addEventListener('webkitendfullscreen', function () { post({ type: 'fullscreen', on: false }); }, true);
+  ['fullscreenchange', 'webkitfullscreenchange'].forEach(function (name) {
+    document.addEventListener(name, function () {
+      post({ type: 'fullscreen', on: !!(document.fullscreenElement || document.webkitFullscreenElement) });
+    }, true);
+  });
   setInterval(function () { if (location.pathname !== S.path) changed(); }, 800);
 
   window.__detox = {
@@ -464,6 +524,12 @@
       changed();
     },
     outline: outline,
+    // called by the app when the phone is turned sideways / upright
+    autoFullscreen: function () {
+      if (!/^\/watch/.test(location.pathname)) return 'not a video page';
+      return enterFullscreen();
+    },
+    exitFullscreen: exitFullscreen,
     status: function () {
       return 'site=' + S.site + ' page=' + pageOf(location.pathname) +
         ' hidden=' + qsa('[' + HIDDEN + ']').length + ' rules=v' + (S.rules.version || '?');

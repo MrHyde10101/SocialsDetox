@@ -33,13 +33,43 @@ final class WebViewStore: NSObject, ObservableObject {
     private var lastNativeRedirect: (url: URL, time: Date)?
     private let selection = UISelectionFeedbackGenerator()
     private var switchPastThreshold = false
+    private var activeSite: Site?
+    private var videoFullscreen = false
 
     override init() {
         super.init()
         for site in Site.allCases {
             views[site] = makeWebView(for: site)
         }
+        UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+        NotificationCenter.default.addObserver(self, selector: #selector(deviceRotated),
+                                               name: UIDevice.orientationDidChangeNotification, object: nil)
         Task { await self.refreshFilters(force: true) }
+    }
+
+    /// Turning the phone sideways on a YouTube video goes fullscreen; turning it back exits.
+    @objc private func deviceRotated() {
+        let orientation = UIDevice.current.orientation
+        guard let site = activeSite, let webView = views[site] else { return }
+        if orientation.isLandscape {
+            if videoFullscreen {
+                OrientationLock.set(.allButUpsideDown, prefer: OrientationLock.interfaceMask(for: orientation))
+            } else if site == .youtube {
+                webView.evaluateJavaScript("window.__detox && window.__detox.autoFullscreen(); 0;", completionHandler: nil)
+            }
+        } else if orientation == .portrait, videoFullscreen {
+            webView.evaluateJavaScript("window.__detox && window.__detox.exitFullscreen(); 0;", completionHandler: nil)
+        }
+    }
+
+    private func setVideoFullscreen(_ on: Bool) {
+        guard on != videoFullscreen else { return }
+        videoFullscreen = on
+        if on {
+            OrientationLock.set(.allButUpsideDown, prefer: OrientationLock.interfaceMask(for: UIDevice.current.orientation))
+        } else {
+            OrientationLock.set(.portrait)
+        }
     }
 
     // MARK: Web views
@@ -181,6 +211,7 @@ final class WebViewStore: NSObject, ObservableObject {
     }
 
     func activate(_ site: Site) {
+        activeSite = site
         loadIfNeeded(site)
         for (other, webView) in views {
             // Only one scroll view may claim "tap the status bar to scroll to top".
@@ -190,6 +221,7 @@ final class WebViewStore: NSObject, ObservableObject {
     }
 
     func pauseAll() {
+        activeSite = nil
         for webView in views.values { pauseMedia(in: webView) }
     }
 
@@ -308,11 +340,18 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
             selection.selectionChanged()
             return
         }
-        guard let body = message.body as? [String: Any], body["type"] as? String == "edges",
-              let webView = message.webView, let site = site(of: webView) else { return }
-        let colors = EdgeColors(top: UIColor(css: body["top"] as? String ?? ""),
-                                bottom: UIColor(css: body["bottom"] as? String ?? ""))
-        if edges[site] != colors { edges[site] = colors }
+        guard let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
+        switch type {
+        case "edges":
+            guard let webView = message.webView, let site = site(of: webView) else { return }
+            let colors = EdgeColors(top: UIColor(css: body["top"] as? String ?? ""),
+                                    bottom: UIColor(css: body["bottom"] as? String ?? ""))
+            if edges[site] != colors { edges[site] = colors }
+        case "fullscreen":
+            setVideoFullscreen(body["on"] as? Bool ?? false)
+        default:
+            break
+        }
     }
 }
 

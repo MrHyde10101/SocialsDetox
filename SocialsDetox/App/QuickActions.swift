@@ -24,8 +24,37 @@ final class QuickActions: ObservableObject {
     }
 }
 
+/// The app is portrait-only, except while a video is fullscreen.
+@MainActor
+enum OrientationLock {
+    static var mask: UIInterfaceOrientationMask = .portrait
+
+    static func set(_ newMask: UIInterfaceOrientationMask, prefer: UIInterfaceOrientationMask? = nil) {
+        mask = newMask
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+        for window in scene.windows {
+            window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        }
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: prefer ?? newMask)) { _ in }
+    }
+
+    /// Device and interface landscape orientations are mirrored.
+    static func interfaceMask(for orientation: UIDeviceOrientation) -> UIInterfaceOrientationMask? {
+        switch orientation {
+        case .landscapeLeft: return .landscapeRight
+        case .landscapeRight: return .landscapeLeft
+        default: return nil
+        }
+    }
+}
+
 @MainActor
 final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        OrientationLock.mask
+    }
+
     func application(_ application: UIApplication,
                      configurationForConnecting connectingSceneSession: UISceneSession,
                      options: UIScene.ConnectionOptions) -> UISceneConfiguration {
