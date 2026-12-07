@@ -1,0 +1,355 @@
+/*
+ * Socials Detox filter engine.
+ * Injected at document start into instagram.com and m.youtube.com (main frame only).
+ * All behaviour comes from filters.json (data only: selectors, URL patterns, texts).
+ * window.__detoxConfig = { site, rules, prefs } is set just before this script runs.
+ */
+(function () {
+  'use strict';
+  if (window.__detox) return;
+
+  var cfg = window.__detoxConfig || {};
+  var HIDDEN = 'data-detox-hidden';
+  var S = {
+    site: cfg.site || '',
+    rules: cfg.rules || {},
+    prefs: cfg.prefs || {},
+    style: null,
+    path: null,
+    timer: null,
+    markers: {}
+  };
+
+  // ------------------------------------------------------------ helpers
+  function R() { return (S.rules && S.rules[S.site]) || {}; }
+  function list(x) { return Array.isArray(x) ? x : []; }
+  function norm(s) { return (s || '').replace(/\s+/g, ' ').trim(); }
+  function re(src) { try { return new RegExp(src); } catch (e) { return null; } }
+  function qsa(sel, root) {
+    try { return (root || document).querySelectorAll(sel); } catch (e) { return []; }
+  }
+
+  function active(rule) {
+    if (!rule) return false;
+    if (rule.unlessPref && S.prefs[rule.unlessPref]) return false;
+    if (rule.ifPref && !S.prefs[rule.ifPref]) return false;
+    return true;
+  }
+
+  function exceptionsOn(rule) {
+    return !!rule.exceptPages && (!rule.exceptPagesPref || !!S.prefs[rule.exceptPagesPref]);
+  }
+
+  function onPage(rule, page) {
+    if (rule.onlyPages && rule.onlyPages.indexOf(page) < 0) return false;
+    if (exceptionsOn(rule) && rule.exceptPages.indexOf(page) >= 0) return false;
+    return true;
+  }
+
+  function pageOf(path) {
+    var pages = list(R().pages);
+    for (var i = 0; i < pages.length; i++) {
+      var r = re(pages[i].match);
+      if (r && r.test(path)) return pages[i].name;
+    }
+    return 'other';
+  }
+
+  // ------------------------------------------------------------ redirects
+  function redirectTarget(href) {
+    var url;
+    try { url = new URL(href, location.href); } catch (e) { return null; }
+    if (url.origin !== location.origin) return null;
+    var rules = list(R().redirects);
+    for (var i = 0; i < rules.length; i++) {
+      var rule = rules[i];
+      if (!active(rule)) continue;
+      var r = re(rule.match);
+      var m = r && r.exec(url.pathname);
+      if (!m) continue;
+      var to = String(rule.to).replace(/\$(\d)/g, function (_, n) { return m[+n] || ''; });
+      if (to === url.pathname || to === url.pathname + url.search) continue;
+      return to;
+    }
+    return null;
+  }
+
+  // at most 2 redirects to the same target within 15 s (protects against loops)
+  function guardOK(to) {
+    try {
+      var key = 'detox-redirect:' + to;
+      var now = Date.now();
+      var hist = JSON.parse(sessionStorage.getItem(key) || '[]').filter(function (t) { return now - t < 15000; });
+      if (hist.length >= 2) return false;
+      hist.push(now);
+      sessionStorage.setItem(key, JSON.stringify(hist));
+    } catch (e) { /* storage unavailable: allow */ }
+    return true;
+  }
+
+  function redirect(href, replace) {
+    var to = redirectTarget(href);
+    if (!to || !guardOK(to)) return false;
+    if (replace) location.replace(to); else location.assign(to);
+    return true;
+  }
+
+  // block in-page "swipe to the next item" (e.g. /reel/A -> /reel/B)
+  function swipeLocked(fromPath, toPath) {
+    var pats = list(R().noSwipe);
+    for (var i = 0; i < pats.length; i++) {
+      var r = re(pats[i]);
+      if (!r) continue;
+      var a = r.exec(fromPath), b = r.exec(toPath);
+      if (a && b && a[1] !== b[1]) return true;
+    }
+    return false;
+  }
+
+  // ------------------------------------------------------------ hiding
+  function mark(el, why) {
+    if (!el || el.hasAttribute(HIDDEN)) return;
+    el.setAttribute(HIDDEN, why || '1');
+    // inline style works even where a page's CSP blocks injected <style> tags
+    el.style.setProperty('display', 'none', 'important');
+  }
+
+  function clearMarks() {
+    var els = qsa('[' + HIDDEN + ']');
+    for (var i = 0; i < els.length; i++) {
+      els[i].removeAttribute(HIDDEN);
+      els[i].style.removeProperty('display');
+    }
+  }
+
+  function cssText() {
+    var out = ['[' + HIDDEN + ']{display:none!important}'];
+    list(R().hide).forEach(function (rule) {
+      if (!active(rule)) return;
+      var prefixes = [''];
+      if (rule.onlyPages) {
+        prefixes = rule.onlyPages.map(function (p) { return 'html[data-detox-page="' + p + '"] '; });
+      } else if (exceptionsOn(rule)) {
+        prefixes = ['html' + rule.exceptPages.map(function (p) {
+          return ':not([data-detox-page="' + p + '"])';
+        }).join('') + ' '];
+      }
+      list(rule.selectors).forEach(function (sel) {
+        prefixes.forEach(function (px) { out.push(px + sel + '{display:none!important}'); });
+      });
+    });
+    return out.join('\n');
+  }
+
+  function installStyle() {
+    if (!S.style) {
+      S.style = document.createElement('style');
+      S.style.id = 'detox-style';
+    }
+    S.style.textContent = cssText();
+    var parent = document.head || document.documentElement;
+    if (parent && S.style.parentNode !== parent) parent.appendChild(S.style);
+  }
+
+  function setPage() {
+    var page = pageOf(location.pathname);
+    var root = document.documentElement;
+    if (root && root.getAttribute('data-detox-page') !== page) root.setAttribute('data-detox-page', page);
+    return page;
+  }
+
+  function runSelectors(page) {
+    list(R().hide).forEach(function (rule) {
+      if (!active(rule) || !onPage(rule, page)) return;
+      list(rule.selectors).forEach(function (sel) {
+        var els = qsa(sel);
+        for (var i = 0; i < els.length; i++) mark(els[i], 'css');
+      });
+    });
+  }
+
+  function runContainers(page) {
+    list(R().hideContainers).forEach(function (rule) {
+      if (!active(rule) || !onPage(rule, page)) return;
+      var links = qsa(rule.link);
+      var groups = list(rule.containers);
+      for (var i = 0; i < links.length; i++) {
+        var target = null;
+        for (var g = 0; g < groups.length && !target; g++) {
+          try { target = links[i].closest(list(groups[g]).join(',')); } catch (e) { target = null; }
+        }
+        if (target) mark(target, 'link');
+      }
+    });
+  }
+
+  function runChildText(page) {
+    list(R().hideIfChildText).forEach(function (rule) {
+      if (!active(rule) || !onPage(rule, page)) return;
+      var words = list(rule.equals);
+      var conts = qsa(rule.container);
+      for (var i = 0; i < conts.length; i++) {
+        var c = conts[i];
+        if (c.hasAttribute(HIDDEN)) continue;
+        var kids = qsa(rule.child, c);
+        for (var k = 0; k < kids.length; k++) {
+          if (words.indexOf(norm(kids[k].textContent)) >= 0) { mark(c, 'text'); break; }
+        }
+      }
+    });
+  }
+
+  function findText(texts) {
+    if (!document.body) return null;
+    var w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    var n;
+    while ((n = w.nextNode())) {
+      var v = n.nodeValue;
+      if (v && v.length < 80 && texts.indexOf(norm(v)) >= 0) return n.parentElement;
+    }
+    return null;
+  }
+
+  function runAfterText(page) {
+    list(R().hideAfterText).forEach(function (rule, idx) {
+      if (!active(rule) || !onPage(rule, page)) return;
+      var marker = S.markers[idx];
+      if (!marker || !marker.isConnected) {
+        marker = findText(list(rule.markers));
+        S.markers[idx] = marker;
+      }
+      if (!marker) return;
+      var conts = qsa(rule.container);
+      for (var i = 0; i < conts.length; i++) {
+        if (marker.compareDocumentPosition(conts[i]) & Node.DOCUMENT_POSITION_FOLLOWING) mark(conts[i], 'after');
+      }
+    });
+  }
+
+  function scan() {
+    S.timer = null;
+    try {
+      if (!S.style || !S.style.isConnected) installStyle();
+      var page = setPage();
+      runSelectors(page);
+      runContainers(page);
+      runChildText(page);
+      runAfterText(page);
+    } catch (e) { /* never break the page */ }
+  }
+
+  function schedule() {
+    if (!S.timer) S.timer = setTimeout(scan, 150);
+  }
+
+  function changed() {
+    if (redirect(location.href, true)) return;
+    if (location.pathname === S.path) { schedule(); return; }
+    S.path = location.pathname;
+    S.markers = {};
+    clearMarks();
+    setPage();
+    schedule();
+  }
+
+  // ------------------------------------------------------------ debug outline
+  function sig(el) {
+    var s = el.tagName.toLowerCase();
+    if (el.id) s += '#' + el.id;
+    var cls = (el.getAttribute('class') || '').trim().split(/\s+/).filter(Boolean);
+    if (cls.length) s += '.' + cls.slice(0, 4).join('.') + (cls.length > 4 ? '…' : '');
+    ['href', 'role', 'aria-label', 'data-detox-hidden'].forEach(function (a) {
+      var v = el.getAttribute(a);
+      if (v != null) s += ' [' + a + '=' + String(v).slice(0, 40) + ']';
+    });
+    return s;
+  }
+
+  function ownText(el) {
+    var t = '';
+    for (var c = el.firstChild; c; c = c.nextSibling) if (c.nodeType === 3) t += c.nodeValue;
+    t = norm(t);
+    return t ? ' "' + t.slice(0, 24) + (t.length > 24 ? '…' : '') + '"' : '';
+  }
+
+  function outline(maxLines) {
+    maxLines = maxLines || 700;
+    var lines = ['detox outline | ' + S.site + ' | ' + location.pathname + ' | page=' + pageOf(location.pathname) +
+                 ' | rules v' + (S.rules.version || '?')];
+    function walk(el, depth) {
+      if (lines.length >= maxLines) return;
+      var tag = el.tagName.toLowerCase();
+      if (['script', 'style', 'noscript', 'link', 'meta', 'template'].indexOf(tag) >= 0) return;
+      var pad = new Array(depth + 1).join(' ');
+      lines.push(pad + sig(el) + ownText(el));
+      if (tag === 'svg' || depth > 45) return;
+      var kids = el.children;
+      var i = 0;
+      while (i < kids.length) {
+        var s0 = sig(kids[i]);
+        var j = i + 1;
+        while (j < kids.length && sig(kids[j]) === s0) j++;
+        var run = j - i;
+        for (var k = i; k < Math.min(j, i + 2); k++) walk(kids[k], depth + 1);
+        if (run > 2) lines.push(pad + ' … ' + (run - 2) + ' more like the above');
+        i = j;
+      }
+    }
+    if (document.body) walk(document.body, 0);
+    if (lines.length >= maxLines) lines.push('[truncated]');
+    return lines.join('\n');
+  }
+
+  // ------------------------------------------------------------ wiring
+  if (redirect(location.href, true)) return;
+
+  ['pushState', 'replaceState'].forEach(function (name) {
+    var orig = history[name];
+    history[name] = function (state, title, url) {
+      if (url != null) {
+        var target = null;
+        try { target = new URL(url, location.href); } catch (e) { target = null; }
+        if (target && target.origin === location.origin) {
+          if (swipeLocked(location.pathname, target.pathname)) { location.replace(location.href); return; }
+          if (redirect(target.href, name === 'replaceState')) return;
+        }
+      }
+      var res = orig.apply(this, arguments);
+      changed();
+      return res;
+    };
+  });
+  window.addEventListener('popstate', changed);
+
+  // catch taps on links that would be redirected, before the site's own router sees them
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    var a = t && t.closest ? t.closest('a[href]') : null;
+    if (!a) return;
+    var href = a.getAttribute('href');
+    if (!href || !redirectTarget(href)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    redirect(href, false);
+  }, true);
+
+  installStyle();
+  changed();
+  new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
+  setInterval(function () { if (location.pathname !== S.path) changed(); }, 800);
+
+  window.__detox = {
+    update: function (rules, prefs) {
+      if (rules) S.rules = rules;
+      if (prefs) S.prefs = prefs;
+      installStyle();
+      S.path = null;
+      changed();
+    },
+    outline: outline,
+    status: function () {
+      return 'site=' + S.site + ' page=' + pageOf(location.pathname) +
+        ' hidden=' + qsa('[' + HIDDEN + ']').length + ' rules=v' + (S.rules.version || '?');
+    }
+  };
+})();

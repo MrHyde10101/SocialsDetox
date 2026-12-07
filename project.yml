@@ -17,6 +17,7 @@ targets:
     platform: iOS
     sources:
       - path: SocialsDetox
+      - path: filters
     info:
       path: Config/Info.plist
       properties:
@@ -24,6 +25,11 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
+        NSCameraUsageDescription: Lets Instagram and YouTube use the camera when you post or record.
+        NSMicrophoneUsageDescription: Lets Instagram and YouTube record sound when you post or record.
+        NSPhotoLibraryAddUsageDescription: Lets you save photos and videos from Instagram and YouTube.
+        UIBackgroundModes:
+          - audio
         UILaunchScreen: {}
         UIRequiresFullScreen: true
         UISupportedInterfaceOrientations:

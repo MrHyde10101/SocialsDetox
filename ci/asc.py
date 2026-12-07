@@ -9,6 +9,11 @@ Commands:
   cleanup-signing  revoke the temporary certificate, delete the profile and keychain
 
 Nothing personal (names, e-mails, key ids) is printed: the repo is public.
+
+The distribution certificate is created once and reused: its .p12 is stored on the
+`ci-signing` branch, AES-GCM encrypted with a key derived from the ASC_KEY_P8 secret.
+Anyone holding that secret could create certificates anyway, so this adds no exposure.
+Delete the branch to force a fresh certificate.
 """
 import base64
 import json
@@ -16,9 +21,11 @@ import os
 import plistlib
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -167,6 +174,64 @@ def write_key():
     log("API key OK")
 
 
+SIGNING_BRANCH = "ci-signing"
+
+
+def bundle_key():
+    from cryptography.hazmat.primitives import hashes
+    h = hashes.Hash(hashes.SHA256())
+    h.update(b"socialsdetox-ci-signing|" + key_path().read_bytes())
+    return h.finalize()
+
+
+def load_saved_signing():
+    try:
+        subprocess.run(["git", "fetch", "-q", "--depth=1", "origin",
+                        f"+{SIGNING_BRANCH}:refs/remotes/origin/{SIGNING_BRANCH}"],
+                       check=True, capture_output=True)
+        blob = subprocess.run(["git", "show", f"origin/{SIGNING_BRANCH}:signing.enc"],
+                              check=True, capture_output=True).stdout
+    except subprocess.CalledProcessError:
+        log("No saved CI certificate yet")
+        return None
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    try:
+        raw = base64.b64decode(blob)
+        return json.loads(AESGCM(bundle_key()).decrypt(raw[:12], raw[12:], None))
+    except Exception:  # noqa: BLE001
+        log("Saved CI certificate could not be decrypted (API key changed?)")
+        return None
+
+
+def save_signing(bundle):
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    token, repo = os.environ.get("GH_TOKEN", ""), os.environ.get("GITHUB_REPOSITORY", "")
+    if not token or not repo:
+        log("Cannot save CI certificate (no GitHub token)")
+        return False
+    nonce = secrets.token_bytes(12)
+    blob = base64.b64encode(nonce + AESGCM(bundle_key()).encrypt(nonce, json.dumps(bundle).encode(), None))
+    d = TMP / "signing-branch"
+    shutil.rmtree(d, ignore_errors=True)
+    d.mkdir()
+    (d / "signing.enc").write_bytes(blob)
+    (d / "README.md").write_text(
+        "Encrypted CI signing certificate (AES-GCM; key derived from the App Store Connect API key secret).\n"
+        "Safe to delete: the pipeline will create a new certificate.\n")
+    ident = ["-c", "user.name=ci", "-c", "user.email=ci@users.noreply.github.com"]
+    steps = [["git", "init", "-q", "-b", SIGNING_BRANCH],
+             ["git", *ident, "add", "-A"],
+             ["git", *ident, "commit", "-qm", "Update CI signing certificate"],
+             ["git", "push", "-qf", f"https://x-access-token:{token}@github.com/{repo}.git", SIGNING_BRANCH]]
+    for cmd in steps:
+        res = subprocess.run(cmd, cwd=d, capture_output=True, text=True)
+        if res.returncode != 0:
+            log(f"Saving CI certificate failed ({res.stderr.strip()[:200].replace(token, '***')})")
+            return False
+    log("Saved CI certificate for future builds")
+    return True
+
+
 def run(cmd, secret=False):
     res = subprocess.run(cmd, capture_output=True, text=True)
     if res.returncode != 0:
@@ -189,41 +254,66 @@ def setup_signing():
     if not bundle:
         die(f"Bundle ID {BUNDLE_ID} is not registered in the developer portal")
 
-    # 2. private key + CSR -> distribution certificate
-    pkey = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    csr = (
-        x509.CertificateSigningRequestBuilder()
-        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "SocialsDetox CI")]))
-        .sign(pkey, hashes.SHA256())
-    )
-    csr_pem = csr.public_bytes(serialization.Encoding.PEM).decode()
-    st, r = api("POST", "/v1/certificates", {
-        "data": {"type": "certificates",
-                 "attributes": {"certificateType": "DISTRIBUTION", "csrContent": csr_pem}}})
-    require(st, r, "create distribution certificate")
-    cert_id = r["data"]["id"]
-    save_state(cert_id=cert_id)
-    cert = x509.load_der_x509_certificate(base64.b64decode(r["data"]["attributes"]["certificateContent"]))
+    # 2. distribution certificate: reuse the saved one, or create (and save) a new one
+    cert_id, p12_bytes, p12_pw = None, None, None
+    saved = load_saved_signing()
+    if saved and saved.get("cert_id"):
+        st, r = api("GET", f"/v1/certificates/{saved['cert_id']}")
+        if st == 200:
+            exp = r["data"]["attributes"].get("expirationDate") or ""
+            try:
+                expires = datetime.fromisoformat(exp.replace("Z", "+00:00"))
+            except ValueError:
+                expires = None
+            if expires and expires > datetime.now(timezone.utc) + timedelta(days=14):
+                cert_id = saved["cert_id"]
+                p12_bytes = base64.b64decode(saved["p12"])
+                p12_pw = saved["p12_pw"]
+                log("Reusing saved CI certificate")
+            else:
+                log("Saved CI certificate expires soon; creating a new one")
+        else:
+            log("Saved CI certificate is no longer valid; creating a new one")
+
+    if not cert_id:
+        pkey = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        csr = (
+            x509.CertificateSigningRequestBuilder()
+            .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "SocialsDetox CI")]))
+            .sign(pkey, hashes.SHA256())
+        )
+        csr_pem = csr.public_bytes(serialization.Encoding.PEM).decode()
+        st, r = api("POST", "/v1/certificates", {
+            "data": {"type": "certificates",
+                     "attributes": {"certificateType": "DISTRIBUTION", "csrContent": csr_pem}}})
+        require(st, r, "create distribution certificate")
+        cert_id = r["data"]["id"]
+        new_cert = x509.load_der_x509_certificate(base64.b64decode(r["data"]["attributes"]["certificateContent"]))
+        p12_pw = secrets.token_hex(16)
+        enc = (
+            serialization.PrivateFormat.PKCS12.encryption_builder()
+            .kdf_rounds(50000)
+            .key_cert_algorithm(pkcs12.PBES.PBESv1SHA1And3KeyTripleDESCBC)
+            .hmac_hash(hashes.SHA1())
+            .build(p12_pw.encode())
+        )
+        p12_bytes = pkcs12.serialize_key_and_certificates(b"ci", pkey, new_cert, None, enc)
+        log("Created CI distribution certificate")
+        if not save_signing({"cert_id": cert_id, "p12": base64.b64encode(p12_bytes).decode(), "p12_pw": p12_pw}):
+            save_state(revoke_cert=cert_id)  # could not keep it: revoke after this build
+
+    _, cert, _ = pkcs12.load_key_and_certificates(p12_bytes, p12_pw.encode())
     cn = cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value
     m = re.match(r"^(.*?):\s*(.*?)\s*\(", cn)
     if m:
         mask(m.group(2))  # developer name
     mask(cn)
-    log("Created temporary distribution certificate")
 
     # 3. keychain
     kc = TMP / "ci.keychain-db"
     kc_pw = secrets.token_hex(16)
-    p12_pw = secrets.token_hex(16)
-    enc = (
-        serialization.PrivateFormat.PKCS12.encryption_builder()
-        .kdf_rounds(50000)
-        .key_cert_algorithm(pkcs12.PBES.PBESv1SHA1And3KeyTripleDESCBC)
-        .hmac_hash(hashes.SHA1())
-        .build(p12_pw.encode())
-    )
     p12 = TMP / "ci.p12"
-    p12.write_bytes(pkcs12.serialize_key_and_certificates(b"ci", pkey, cert, None, enc))
+    p12.write_bytes(p12_bytes)
     run(["security", "create-keychain", "-p", kc_pw, str(kc)], secret=True)
     save_state(keychain=str(kc))
     run(["security", "set-keychain-settings", "-lut", "21600", str(kc)])
@@ -363,9 +453,9 @@ def cleanup_signing():
     if s.get("profile_id"):
         st, r = api("DELETE", f"/v1/profiles/{s['profile_id']}")
         log("Deleted temporary profile" if st in (200, 204) else f"Profile delete failed: {errors(r)}")
-    if s.get("cert_id"):
-        st, r = api("DELETE", f"/v1/certificates/{s['cert_id']}")
-        log("Revoked temporary certificate" if st in (200, 204) else f"Certificate revoke failed: {errors(r)}")
+    if s.get("revoke_cert"):
+        st, r = api("DELETE", f"/v1/certificates/{s['revoke_cert']}")
+        log("Revoked unsaved certificate" if st in (200, 204) else f"Certificate revoke failed: {errors(r)}")
     if s.get("keychain"):
         subprocess.run(["security", "delete-keychain", s["keychain"]], capture_output=True)
 

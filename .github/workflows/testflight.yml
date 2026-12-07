@@ -30,7 +30,8 @@ jobs:
 
       - name: Select Xcode
         run: |
-          XCODE=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | grep -vi beta | sort -V | tail -1)
+          ls -d /Applications/Xcode_*.app 2>/dev/null | tr '\n' ' ' > "$RUNNER_TEMP/xcodes.txt"
+          XCODE=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -viE "beta|_rc|release.candidate" | sort -V | tail -1)
           if [ -n "$XCODE" ]; then sudo xcode-select -s "$XCODE"; fi
           xcodebuild -version | tee "$RUNNER_TEMP/xcode.log"
 
@@ -49,6 +50,8 @@ jobs:
 
       - name: Signing
         id: signing
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: $PY ci/asc.py setup-signing
 
       - name: Generate project

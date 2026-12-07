@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "updated": "2026-12-07",
+  "notes": "Data only. One selector per string, no commas inside a selector. Pages are matched in order against location.pathname. Bump version for the app to pick up changes.",
+  "instagram": {
+    "pages": [
+      { "name": "home", "match": "^/$" },
+      { "name": "search", "match": "^/explore/search" },
+      { "name": "explore", "match": "^/explore/?$" },
+      { "name": "reels", "match": "^/reels(/|$)" },
+      { "name": "reel", "match": "^/reel/" },
+      { "name": "post", "match": "^/p/" },
+      { "name": "direct", "match": "^/direct/" },
+      { "name": "stories", "match": "^/stories/" }
+    ],
+    "redirects": [
+      { "match": "^/reels(/.*)?$", "to": "/" },
+      { "match": "^/explore/?$", "to": "/explore/search/", "unlessPref": "exploreGrid" }
+    ],
+    "noSwipe": ["^/reel/([^/]+)"],
+    "hide": [
+      { "selectors": ["a[href='/reels/']", "a[href^='/reels/']"] }
+    ],
+    "hideContainers": [
+      { "link": "a[href^='/reel/']", "containers": [["article"]], "onlyPages": ["home"], "unlessPref": "followedReels" }
+    ],
+    "hideIfChildText": [
+      {
+        "container": "article",
+        "child": "button",
+        "equals": ["Follow", "עקוב"],
+        "onlyPages": ["home"]
+      },
+      {
+        "container": "article",
+        "child": "div[role='button']",
+        "equals": ["Follow", "עקוב"],
+        "onlyPages": ["home"]
+      }
+    ],
+    "hideAfterText": [
+      { "container": "article", "markers": ["Suggested posts", "פוסטים מוצעים"], "onlyPages": ["home"] }
+    ]
+  },
+  "youtube": {
+    "pages": [
+      { "name": "home", "match": "^/$" },
+      { "name": "subscriptions", "match": "^/feed/subscriptions" },
+      { "name": "channel", "match": "^/(@|channel/|c/|user/)" },
+      { "name": "search", "match": "^/results" },
+      { "name": "watch", "match": "^/watch" },
+      { "name": "shorts", "match": "^/shorts" }
+    ],
+    "redirects": [
+      { "match": "^/shorts/([A-Za-z0-9_-]+)", "to": "/watch?v=$1" },
+      { "match": "^/shorts/?$", "to": "/" }
+    ],
+    "hide": [
+      { "selectors": ["ytm-pivot-bar-item-renderer:has(.pivot-shorts)"] },
+      {
+        "selectors": [
+          "ytm-reel-shelf-renderer",
+          "ytm-rich-section-renderer:has(ytm-reel-shelf-renderer)",
+          "ytm-rich-section-renderer:has(ytm-shorts-lockup-view-model)",
+          "ytm-rich-section-renderer:has(ytm-shorts-lockup-view-model-v2)",
+          "grid-shelf-view-model:has(ytm-shorts-lockup-view-model)",
+          "grid-shelf-view-model:has(ytm-shorts-lockup-view-model-v2)",
+          "ytm-shorts-lockup-view-model",
+          "ytm-shorts-lockup-view-model-v2"
+        ],
+        "exceptPages": ["subscriptions", "channel"],
+        "exceptPagesPref": "subscriptionShorts"
+      }
+    ],
+    "hideContainers": [
+      {
+        "link": "a[href^='/shorts/']",
+        "containers": [
+          ["ytm-reel-shelf-renderer", "ytm-rich-section-renderer", "grid-shelf-view-model"],
+          ["ytm-rich-item-renderer", "ytm-video-with-context-renderer", "ytm-compact-video-renderer", "ytm-shorts-lockup-view-model", "ytm-shorts-lockup-view-model-v2"]
+        ],
+        "exceptPages": ["subscriptions", "channel"],
+        "exceptPagesPref": "subscriptionShorts"
+      }
+    ],
+    "hideIfChildText": [
+      { "container": "ytm-pivot-bar-item-renderer", "child": "span", "equals": ["Shorts"] }
+    ],
+    "hideAfterText": []
+  }
+}

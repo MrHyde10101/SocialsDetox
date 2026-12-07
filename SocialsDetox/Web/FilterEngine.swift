@@ -1,0 +1,120 @@
+import Foundation
+import WebKit
+
+/// Loads the filter rules (downloaded copy, or the one built into the app) and
+/// turns them into user scripts. Rules are data only; the engine is detox.js.
+@MainActor
+final class FilterEngine {
+    static let remoteURL = URL(string: "https://raw.githubusercontent.com/MrHyde10101/SocialsDetox/main/filters/filters.json")!
+
+    private(set) var rulesJSON = "{}"
+    private(set) var version = 0
+    private(set) var source = "none"
+    private(set) var lastCheck: Date?
+    let engineJS: String
+
+    struct Redirect {
+        let regex: NSRegularExpression
+        let to: String
+        let unlessPref: String?
+        let ifPref: String?
+    }
+
+    private var redirectCache: [Site: [Redirect]] = [:]
+
+    private static var cacheURL: URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("filters.json")
+    }
+
+    init() {
+        engineJS = Bundle.main.url(forResource: "detox", withExtension: "js")
+            .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+        let bundled = Bundle.main.url(forResource: "filters", withExtension: "json").flatMap { try? Data(contentsOf: $0) }
+        let cached = try? Data(contentsOf: Self.cacheURL)
+        let bundledVersion = bundled.flatMap(Self.version(of:)) ?? -1
+        let cachedVersion = cached.flatMap(Self.version(of:)) ?? -1
+        if let cached, cachedVersion > bundledVersion {
+            apply(cached, source: "downloaded")
+        } else if let bundled, bundledVersion >= 0 {
+            apply(bundled, source: "built-in")
+        }
+    }
+
+    static func version(of data: Data) -> Int? {
+        guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              obj["instagram"] is [String: Any], obj["youtube"] is [String: Any] else { return nil }
+        return obj["version"] as? Int
+    }
+
+    private func apply(_ data: Data, source: String) {
+        guard let v = Self.version(of: data), let text = String(data: data, encoding: .utf8) else { return }
+        rulesJSON = text
+        version = v
+        self.source = source
+        redirectCache = [:]
+    }
+
+    /// Downloads the latest rules. Returns true when newer rules were installed.
+    func refresh() async -> Bool {
+        var request = URLRequest(url: Self.remoteURL, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 15)
+        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+        lastCheck = Date()
+        guard let result = try? await URLSession.shared.data(for: request) else { return false }
+        let (data, response) = result
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              let v = Self.version(of: data), v > version else { return false }
+        try? data.write(to: Self.cacheURL, options: .atomic)
+        apply(data, source: "downloaded")
+        return true
+    }
+
+    func userScripts(site: Site, prefsJSON: String) -> [WKUserScript] {
+        let config = "window.__detoxConfig = {site: \"\(site.rawValue)\", rules: \(rulesJSON), prefs: \(prefsJSON)};"
+        return [WKUserScript(source: config + "\n" + engineJS, injectionTime: .atDocumentStart, forMainFrameOnly: true)]
+    }
+
+    // MARK: Native redirects (full page loads, e.g. a Shorts link opened from elsewhere)
+
+    private func redirects(for site: Site) -> [Redirect] {
+        if let cached = redirectCache[site] { return cached }
+        var out: [Redirect] = []
+        if let data = rulesJSON.data(using: .utf8),
+           let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+           let siteObj = obj[site.rawValue] as? [String: Any],
+           let items = siteObj["redirects"] as? [[String: Any]] {
+            for item in items {
+                guard let pattern = item["match"] as? String, let to = item["to"] as? String,
+                      let regex = try? NSRegularExpression(pattern: pattern) else { continue }
+                out.append(Redirect(regex: regex, to: to,
+                                    unlessPref: item["unlessPref"] as? String,
+                                    ifPref: item["ifPref"] as? String))
+            }
+        }
+        redirectCache[site] = out
+        return out
+    }
+
+    func redirect(for url: URL, site: Site, prefs: [String: Bool]) -> URL? {
+        guard let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        let path = comps.path.isEmpty ? "/" : comps.path
+        let current = path + (comps.query.map { "?" + $0 } ?? "")
+        let ns = path as NSString
+        for rule in redirects(for: site) {
+            if let p = rule.unlessPref, prefs[p] == true { continue }
+            if let p = rule.ifPref, prefs[p] != true { continue }
+            guard let match = rule.regex.firstMatch(in: path, range: NSRange(location: 0, length: ns.length)) else { continue }
+            var to = rule.to
+            if match.numberOfRanges > 1 {
+                for i in stride(from: min(match.numberOfRanges - 1, 9), through: 1, by: -1) {
+                    let range = match.range(at: i)
+                    to = to.replacingOccurrences(of: "$\(i)", with: range.location == NSNotFound ? "" : ns.substring(with: range))
+                }
+            }
+            if to == path || to == current { continue }
+            return URL(string: to, relativeTo: url)?.absoluteURL
+        }
+        return nil
+    }
+}
