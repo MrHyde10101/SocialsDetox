@@ -13,23 +13,14 @@ struct ContentView: View {
     private var edgeToEdge: Bool { store.prefs.edgeToEdge }
 
     var body: some View {
-        GeometryReader { geo in
+        GeometryReader { _ in
             ZStack(alignment: .top) {
                 // Every site stays alive in the background, so each keeps its place.
                 ForEach(Site.allCases) { s in
                     WebViewContainer(webView: store.webView(for: s))
-                        .ignoresSafeArea(.container, edges: edgeToEdge ? .top : [])
+                        .ignoresSafeArea(.container, edges: edgeToEdge ? [.top, .bottom] : [])
                         .opacity(current == s && store.ready.contains(s) ? 1 : 0)
                         .allowsHitTesting(current == s)
-                }
-
-                // Edge-to-edge: the page runs under the status bar, behind the system's own blur.
-                if edgeToEdge, let s = current, store.ready.contains(s) {
-                    Rectangle()
-                        .fill(.bar)
-                        .frame(height: geo.safeAreaInsets.top)
-                        .ignoresSafeArea(.container, edges: .top)
-                        .allowsHitTesting(false)
                 }
 
                 if current == .youtube, store.mini != nil {
@@ -159,6 +150,14 @@ struct MiniPlayerView: View {
             WebViewContainer(webView: store.miniWebView())
                 .frame(width: width, height: height)
                 .background(Color.black)
+                .overlay {
+                    if store.mini?.started != true {
+                        ZStack {
+                            Color.black
+                            ProgressView().tint(.white)
+                        }
+                    }
+                }
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(alignment: .topTrailing) {
                     MiniButton(symbol: "xmark") { store.closeMini() }

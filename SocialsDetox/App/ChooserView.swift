@@ -112,10 +112,6 @@ struct SiteCard: View {
                 LinearGradient(colors: site.gradient, startPoint: .topLeading, endPoint: .bottomTrailing),
                 in: RoundedRectangle(cornerRadius: 28, style: .continuous)
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .strokeBorder(Color.white.opacity(highlighted ? 0.5 : 0), lineWidth: 2)
-            )
         }
         .buttonStyle(PressableStyle())
     }
@@ -171,7 +167,7 @@ struct SettingsSheet: View {
                 } header: {
                     Text("All apps")
                 } footer: {
-                    Text("Ad blocking uses EasyList and EasyPrivacy, the lists behind AdBlock, plus YouTube video-ad skipping. Edge-to-edge lets pages run under the status bar; turn it off to get coloured bars instead.")
+                    Text("Ad blocking uses EasyList and EasyPrivacy, the lists behind AdBlock, plus YouTube video-ad skipping. Edge-to-edge runs pages under the clock and home bar, stretching each site's own top and bottom bars to the screen edges; turn it off to get plain coloured strips instead.")
                 }
 
                 Section {

@@ -12,6 +12,7 @@ final class WebViewStore: NSObject, ObservableObject {
     struct MiniPlayer: Equatable {
         var videoID: String
         var paused = false
+        var started = false
     }
 
     @Published var requestedSite: Site?
@@ -44,6 +45,8 @@ final class WebViewStore: NSObject, ObservableObject {
     private var adRules: WKContentRuleList?
     private var adSetupDone = false
     private var preloadRequested = false
+    private var wentToBackground = false
+    private var unmuteAfterLoad = false
 
     override init() {
         super.init()
@@ -373,6 +376,7 @@ final class WebViewStore: NSObject, ObservableObject {
             guard let self else { return }
             let seconds = Int(Double(value) ?? 0)
             if let url = URL(string: "https://m.youtube.com/watch?v=\(current.videoID)&t=\(seconds)s") {
+                self.unmuteAfterLoad = true
                 self.views[.youtube]?.load(URLRequest(url: url))
             }
             self.closeMini()
@@ -402,6 +406,7 @@ final class WebViewStore: NSObject, ObservableObject {
 
     // Really leaving the app: iOS pauses web video, so restart it and the sound carries on.
     @objc private func appDidEnterBackground() {
+        wentToBackground = true
         guard prefs.pip else { return }
         for webView in [views[.youtube], miniView] {
             run("window.__detox && window.__detox.enteredBackground && window.__detox.enteredBackground();", in: webView)
@@ -412,7 +417,11 @@ final class WebViewStore: NSObject, ObservableObject {
         for webView in [views[.youtube], miniView] {
             run("window.__detox && window.__detox.foregrounded && window.__detox.foregrounded();", in: webView)
         }
-        guard activeSite == .youtube else { return }
+        // Coming back from Notification Center leaves a PiP window alone; coming back to the
+        // app after really leaving it brings the video back in.
+        let returning = wentToBackground
+        wentToBackground = false
+        guard returning, activeSite == .youtube else { return }
         run("window.__detox && window.__detox.inline();", in: views[.youtube])
         run("window.__detox && window.__detox.inline();", in: miniView)
     }
@@ -530,7 +539,12 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
             return
         }
         guard let body = message.body as? [String: Any], let type = body["type"] as? String,
-              let webView = message.webView, webView !== miniView, let site = site(of: webView) else { return }
+              let webView = message.webView else { return }
+        if webView === miniView {
+            if type == "miniPlaying", mini != nil { mini?.started = true }
+            return
+        }
+        guard let site = site(of: webView) else { return }
         switch type {
         case "edges":
             let colors = EdgeColors(top: UIColor(css: body["top"] as? String ?? ""),
@@ -588,6 +602,10 @@ extension WebViewStore: WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         webView.scrollView.pinchGestureRecognizer?.isEnabled = false   // no pinch-zoom, like an app
         if webView !== miniView, let site = site(of: webView) { markReady(site) }
+        if unmuteAfterLoad, webView === views[.youtube] {
+            unmuteAfterLoad = false
+            run("window.__detox && window.__detox.unmuteSoon && window.__detox.unmuteSoon();", in: webView)
+        }
     }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,

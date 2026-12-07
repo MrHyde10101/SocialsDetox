@@ -21,6 +21,7 @@
     markerAt: {},
     checks: new WeakMap(),
     hiddenKeys: {},
+    edgeBars: {},
     freshUntil: Date.now() + 2000
   };
 
@@ -191,6 +192,20 @@
     }
   }, true);
 
+  // After the mini player is expanded back to full size, make sure the video isn't left muted.
+  function unmuteSoon() {
+    var tries = 0;
+    var t = setInterval(function () {
+      var v = mainVideo();
+      if (v && !v.paused && v.currentTime > 0 && !document.querySelector('.ad-showing, .ad-interrupting')) {
+        if (v.muted) v.muted = false;
+        clearInterval(t);
+      }
+      if (++tries > 40) clearInterval(t);
+    }, 250);
+    return 'ok';
+  }
+
   // ---- Mini player (runs inside the second, mini web view)
   function setupMini() {
     var css = [
@@ -202,6 +217,7 @@
     ].join('\n');
     var st = document.createElement('style');
     st.textContent = css;
+    var reported = false;
     setInterval(function () {
       var parent = document.head || document.documentElement;
       if (parent && !st.isConnected) parent.appendChild(st);
@@ -210,6 +226,9 @@
       if (v.parentNode !== document.body) document.body.appendChild(v);
       if (!v.classList.contains('detox-mini-video')) v.classList.add('detox-mini-video');
       if (v.paused && !S.miniPaused && v.readyState >= 2) { try { v.play(); } catch (e) { /* ignore */ } }
+      // YouTube sometimes autoplays silently; the mini player should have sound (except during an ad)
+      if (v.muted && !document.querySelector('.ad-showing, .ad-interrupting')) v.muted = false;
+      if (!reported && !v.paused && v.currentTime > 0) { reported = true; post({ type: 'miniPlaying' }); }
     }, 400);
   }
 
@@ -671,6 +690,41 @@
     });
   }
 
+  // Edge to edge: the page runs under the clock and the home bar. Stretch the site's own fixed
+  // top bar and bottom bar (their real background colour) out to the screen edges, so those areas
+  // look like part of the app instead of separate strips.
+  function edgeBar(y) {
+    var el = document.elementFromPoint((window.innerWidth || 390) / 2, y), bar = null;
+    while (el && el !== document.body && el !== document.documentElement) {
+      var pos = getComputedStyle(el).position;
+      if (pos === 'fixed' || pos === 'sticky') bar = el;   // keep the outermost fixed/sticky ancestor
+      el = el.parentElement;
+    }
+    return bar;
+  }
+
+  function applyEdgeBars() {
+    try {
+      var vw = window.innerWidth || 390, vh = window.innerHeight || 800;
+      [['top', 1], ['bottom', vh - 1]].forEach(function (pair) {
+        var side = pair[0], y = pair[1];
+        var bar = S.prefs.edgeToEdge ? edgeBar(y) : null;
+        if (bar) {
+          var r = bar.getBoundingClientRect();
+          if (r.width < vw * 0.9 || r.height > 240) bar = null;
+        }
+        var old = S.edgeBars[side];
+        if (old && old !== bar) { old.style.removeProperty('box-shadow'); old.removeAttribute('data-detox-edge'); }
+        S.edgeBars[side] = bar;
+        if (!bar) return;
+        var color = bgAt(vw / 2, y) || pageBackground();
+        var shadow = (side === 'top' ? '0 -140px 0 140px ' : '0 140px 0 140px ') + color;
+        if (bar.style.getPropertyValue('box-shadow') !== shadow) bar.style.setProperty('box-shadow', shadow, 'important');
+        bar.setAttribute('data-detox-edge', side);
+      });
+    } catch (e) { /* never break the page */ }
+  }
+
   function findText(texts) {
     if (!document.body) return null;
     var w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -715,6 +769,7 @@
       runItemsWithText(page);
       runBanners(page);
       runMoveToBottom(page);
+      applyEdgeBars();
       runAfterText(page);
       reportEdges();
     } catch (e) { /* never break the page */ }
@@ -746,7 +801,7 @@
   var edgeTrail = null;
   function edgesSoon() {
     clearTimeout(edgeTrail);
-    edgeTrail = setTimeout(reportEdges, 250);
+    edgeTrail = setTimeout(function () { reportEdges(); applyEdgeBars(); }, 150);
   }
 
   // ------------------------------------------------------------ video fullscreen
@@ -921,6 +976,7 @@
     backgrounding: backgrounding,
     enteredBackground: enteredBackground,
     foregrounded: foregrounded,
+    unmuteSoon: unmuteSoon,
     status: function () {
       return 'site=' + S.site + ' page=' + pageOf(location.pathname) +
         ' hidden=' + qsa('[' + HIDDEN + ']').length + ' rules=v' + (S.rules.version || '?');
