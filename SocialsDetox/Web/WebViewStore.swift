@@ -55,6 +55,7 @@ final class WebViewStore: NSObject, ObservableObject {
         center.addObserver(self, selector: #selector(deviceRotated), name: UIDevice.orientationDidChangeNotification, object: nil)
         center.addObserver(self, selector: #selector(appWillResignActive), name: UIApplication.willResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(appDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(appDidEnterBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
         setUpAdBlocking()
         Task { await self.refreshFilters(force: true) }
     }
@@ -244,35 +245,39 @@ final class WebViewStore: NSObject, ObservableObject {
 
     @objc private func rightEdgePan(_ gesture: UIScreenEdgePanGestureRecognizer) {
         guard let window = gesture.view?.window else { return }
-        let point = gesture.location(in: window)
         let dx = min(0, gesture.translation(in: window).x)
         switch gesture.state {
         case .began:
-            let safe = window.safeAreaInsets
-            let half = DockLayout.height / 2
-            let center = min(max(point.y, safe.top + half + 8), window.bounds.height - safe.bottom - half - 8)
-            dock = DockState(progress: 0, centerY: center, hovered: nil, pinned: false)
+            // always in the middle of the right edge
+            dock = DockState(progress: 0, centerY: window.bounds.height / 2, hovered: nil, pinned: false)
         case .changed:
-            var next = dock
-            next.progress = min(1, -dx / DockLayout.revealDistance)
-            let hovered = next.progress >= 0.6 ? DockLayout.item(atY: point.y, dockCenterY: next.centerY) : nil
-            if hovered != next.hovered, hovered != nil { selection.selectionChanged() }
-            next.hovered = hovered
-            dock = next
+            dock.progress = min(1, -dx / DockLayout.revealDistance)
         case .ended:
-            if let item = dock.hovered, dock.progress >= 0.6 {
-                pick(item)
-            } else if dock.progress >= 0.4 {
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+            // a short swipe is enough; the dock then stays open until you use or dismiss it
+            if dock.progress >= 0.25 || gesture.velocity(in: window).x < -300 {
+                selection.selectionChanged()
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
                     dock.progress = 1
                     dock.pinned = true
-                    dock.hovered = nil
                 }
             } else {
                 closeDock()
             }
         default:
             closeDock()
+        }
+    }
+
+    /// Dragging the open dock back toward the edge (0 = fully open, positive = pushed right).
+    func dragDock(by dx: CGFloat) {
+        dock.progress = max(0, min(1, 1 - max(0, dx) / DockLayout.revealDistance))
+    }
+
+    func endDockDrag(dx: CGFloat, velocity: CGFloat) {
+        if dx > DockLayout.revealDistance * 0.4 || velocity > 400 {
+            closeDock()
+        } else {
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) { dock.progress = 1 }
         }
     }
 
@@ -388,15 +393,33 @@ final class WebViewStore: NSObject, ObservableObject {
 
     // MARK: - Picture in Picture and rotation
 
+    // Notification Center / Control Center only make the app "inactive": the video keeps playing.
     @objc private func appWillResignActive() {
-        guard prefs.pip, activeSite == .youtube else { return }
-        run("window.__detox && window.__detox.pip();", in: mini != nil ? miniView : views[.youtube])
+        for webView in [views[.youtube], miniView] {
+            run("window.__detox && window.__detox.backgrounding && window.__detox.backgrounding();", in: webView)
+        }
+    }
+
+    // Really leaving the app: iOS pauses web video, so restart it and the sound carries on.
+    @objc private func appDidEnterBackground() {
+        guard prefs.pip else { return }
+        for webView in [views[.youtube], miniView] {
+            run("window.__detox && window.__detox.enteredBackground && window.__detox.enteredBackground();", in: webView)
+        }
     }
 
     @objc private func appDidBecomeActive() {
+        for webView in [views[.youtube], miniView] {
+            run("window.__detox && window.__detox.foregrounded && window.__detox.foregrounded();", in: webView)
+        }
         guard activeSite == .youtube else { return }
         run("window.__detox && window.__detox.inline();", in: views[.youtube])
         run("window.__detox && window.__detox.inline();", in: miniView)
+    }
+
+    /// Floating Picture-in-Picture window for the mini player's video (works outside the app too).
+    func miniPictureInPicture() {
+        run("window.__detox && window.__detox.pip();", in: miniView)
     }
 
     /// Turning the phone sideways on a YouTube video goes fullscreen; turning it back exits.

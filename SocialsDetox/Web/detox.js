@@ -157,6 +157,40 @@
     return 'paused';
   }
 
+  // ---- Background playback
+  // Pulling down Notification Center doesn't touch the video. When the app really goes to the
+  // background, iOS pauses web video; if it was playing, start it again so the sound continues.
+  var bgState = { video: null, until: 0 };
+
+  function backgrounding() {
+    var v = mainVideo();
+    bgState.video = (v && !v.paused) ? v : null;
+    return bgState.video ? 'remembered' : 'idle';
+  }
+
+  function resume(v) {
+    if (!v || !v.paused) return;
+    try { var p = v.play(); if (p && p.catch) p.catch(function () { /* ignore */ }); } catch (e) { /* ignore */ }
+  }
+
+  function enteredBackground() {
+    bgState.until = Date.now() + 2500;
+    resume(bgState.video);
+    return bgState.video ? 'resumed' : 'none';
+  }
+
+  function foregrounded() {
+    bgState.video = null;
+    bgState.until = 0;
+    return 'ok';
+  }
+
+  document.addEventListener('pause', function (e) {
+    if (e.target === bgState.video && Date.now() < bgState.until) {
+      setTimeout(function () { resume(bgState.video); }, 60);
+    }
+  }, true);
+
   // ---- Mini player (runs inside the second, mini web view)
   function setupMini() {
     var css = [
@@ -192,7 +226,10 @@
       },
       pip: pipNow,
       inline: inlineNow,
-      leave: leaveNow
+      leave: leaveNow,
+      backgrounding: backgrounding,
+      enteredBackground: enteredBackground,
+      foregrounded: foregrounded
     };
   }
 
@@ -816,6 +853,9 @@
     pip: pipNow,
     inline: inlineNow,
     leave: leaveNow,
+    backgrounding: backgrounding,
+    enteredBackground: enteredBackground,
+    foregrounded: foregrounded,
     status: function () {
       return 'site=' + S.site + ' page=' + pageOf(location.pathname) +
         ' hidden=' + qsa('[' + HIDDEN + ']').length + ' rules=v' + (S.rules.version || '?');

@@ -168,6 +168,9 @@ struct MiniPlayerView: View {
                         store.toggleMiniPlayback()
                     }
                 }
+                .overlay(alignment: .topLeading) {
+                    MiniButton(symbol: "pip.enter") { store.miniPictureInPicture() }
+                }
                 .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
                 .contentShape(Rectangle())
                 .onTapGesture { store.expandMini() }

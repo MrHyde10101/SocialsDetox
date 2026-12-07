@@ -59,6 +59,7 @@ struct DockState: Equatable {
 }
 
 /// Full-screen overlay drawing the dock. Coordinates are window coordinates.
+/// Stays open until you tap an item, tap outside it, or swipe it back to the edge.
 struct DockOverlay: View {
     @EnvironmentObject private var store: WebViewStore
     let current: Site?
@@ -75,7 +76,7 @@ struct DockOverlay: View {
                     ForEach(DockItem.all, id: \.self) { item in
                         DockButton(item: item,
                                    isCurrent: current.map { DockItem.site($0) } == item,
-                                   isHovered: dock.hovered == item) {
+                                   showLabel: dock.pinned && dock.progress > 0.95) {
                             store.pick(item)
                         }
                     }
@@ -88,6 +89,12 @@ struct DockOverlay: View {
                              + (1 - dock.progress) * (DockLayout.width + DockLayout.edgeGap + 12),
                           y: dock.centerY)
             }
+            // swipe the dock (or anywhere) back to the right to hide it
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 12)
+                    .onChanged { store.dragDock(by: $0.translation.width) }
+                    .onEnded { store.endDockDrag(dx: $0.translation.width, velocity: $0.velocity.width) }
+            )
         }
         .ignoresSafeArea()
         .allowsHitTesting(dock.pinned)
@@ -97,7 +104,7 @@ struct DockOverlay: View {
 private struct DockButton: View {
     let item: DockItem
     let isCurrent: Bool
-    let isHovered: Bool
+    let showLabel: Bool
     let action: () -> Void
 
     var body: some View {
@@ -107,22 +114,25 @@ private struct DockButton: View {
                 .foregroundStyle(.primary)
                 .frame(width: DockLayout.itemSize, height: DockLayout.itemSize)
                 .background(Circle().fill(isCurrent ? Color.accentColor.opacity(0.28) : Color.primary.opacity(0.07)))
-                .scaleEffect(isHovered ? 1.16 : 1)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle())
         .accessibilityLabel(item.title)
         .overlay(alignment: .trailing) {
-            if isHovered {
-                Text(item.title)
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(.regularMaterial, in: Capsule())
-                    .fixedSize()
-                    .offset(x: -(DockLayout.itemSize + 18))
-                    .transition(.opacity)
+            if showLabel {
+                Button(action: action) {
+                    Text(item.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(.regularMaterial, in: Capsule())
+                        .fixedSize()
+                }
+                .buttonStyle(.plain)
+                .offset(x: -(DockLayout.itemSize + 18))
+                .transition(.opacity.combined(with: .move(edge: .trailing)))
             }
         }
-        .animation(.spring(response: 0.22, dampingFraction: 0.75), value: isHovered)
+        .animation(.easeOut(duration: 0.18), value: showLabel)
     }
 }

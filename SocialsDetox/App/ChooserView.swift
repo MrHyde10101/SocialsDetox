@@ -162,7 +162,7 @@ struct SettingsSheet: View {
                 Section("YouTube") {
                     Toggle("Shorts from my subscriptions", isOn: $store.prefs.subscriptionShorts)
                     Toggle("Mini player when I leave a video", isOn: $store.prefs.miniPlayer)
-                    Toggle("Picture in Picture outside the app", isOn: $store.prefs.pip)
+                    Toggle("Keep playing when I leave YouTube", isOn: $store.prefs.pip)
                 }
 
                 Section {
