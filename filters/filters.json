@@ -1,7 +1,7 @@
 {
-  "version": 3,
+  "version": 5,
   "updated": "2026-12-07",
-  "notes": "Data only. One selector per string, no commas inside a selector. Pages are matched in order against location.pathname. Bump version for the app to pick up changes.",
+  "notes": "Data only. One selector per string, no commas inside a CSS selector. Pages match location.pathname in order. Rule types: pages, tabs, redirects, noSwipe, hide (collapse: also hide wrappers left empty), hideContainers, hideBranches, hideIfChildText, hideItemsWithText (feed item holding an exact text), hideAfterText. Prefs usable in ifPref/unlessPref: followedReels, exploreGrid, subscriptionShorts, blockAds. Bump version on every change.",
   "instagram": {
     "pages": [
       {
@@ -43,19 +43,20 @@
     ],
     "redirects": [
       {
-        "match": "^/reels(/.*)?$",
+        "match": "^/reels/?$",
         "to": "/"
       }
     ],
     "noSwipe": [
-      "^/reel/([^/]+)"
+      "^/reels?/([^/?#]+)"
     ],
     "hide": [
       {
         "selectors": [
           "a[href='/reels/']",
           "a[href^='/reels/']"
-        ]
+        ],
+        "collapse": true
       }
     ],
     "hideContainers": [
@@ -108,8 +109,21 @@
         "onlyPages": [
           "home"
         ]
+      },
+      {
+        "container": "article",
+        "child": "span",
+        "equals": [
+          "Sponsored",
+          "ממומן"
+        ],
+        "onlyPages": [
+          "home"
+        ],
+        "ifPref": "blockAds"
       }
     ],
+    "hideItemsWithText": [],
     "hideAfterText": [
       {
         "container": "article",
@@ -185,6 +199,23 @@
           "channel"
         ],
         "exceptPagesPref": "subscriptionShorts"
+      },
+      {
+        "selectors": [
+          "ad-slot-renderer",
+          "ytm-ad-slot-renderer",
+          "ytm-promoted-sparkles-web-renderer",
+          "ytm-promoted-video-renderer",
+          "ytm-companion-ad-renderer",
+          "ytm-rich-item-renderer:has(ad-slot-renderer)",
+          "ytm-rich-item-renderer:has(ytm-ad-slot-renderer)",
+          "ytm-item-section-renderer:has(ytm-promoted-sparkles-web-renderer)",
+          "ytm-statement-banner-renderer",
+          "ytm-mealbar-promo-renderer",
+          "ytm-paid-content-overlay-renderer",
+          ".ytp-ad-overlay-container"
+        ],
+        "ifPref": "blockAds"
       }
     ],
     "hideContainers": [
@@ -219,6 +250,98 @@
         "equals": [
           "Shorts"
         ]
+      }
+    ],
+    "hideItemsWithText": [],
+    "hideAfterText": []
+  },
+  "facebook": {
+    "pages": [
+      {
+        "name": "home",
+        "match": "^/(home\\.php)?$"
+      },
+      {
+        "name": "reels",
+        "match": "^/reels(/|$)"
+      },
+      {
+        "name": "reel",
+        "match": "^/reel/"
+      },
+      {
+        "name": "watch",
+        "match": "^/watch"
+      },
+      {
+        "name": "messages",
+        "match": "^/messages"
+      }
+    ],
+    "tabs": [
+      "[role='tab']",
+      "[role='tablist'] a"
+    ],
+    "redirects": [
+      {
+        "match": "^/reels/?$",
+        "to": "/"
+      },
+      {
+        "match": "^/watch/?$",
+        "to": "/"
+      }
+    ],
+    "noSwipe": [
+      "^/reel/([^/?]+)"
+    ],
+    "hide": [
+      {
+        "selectors": [
+          "a[href^='/reels/']",
+          "a[href='/watch/']",
+          "a[href='/watch']",
+          "a[href^='/watch/?']"
+        ],
+        "collapse": true
+      }
+    ],
+    "hideContainers": [],
+    "hideBranches": [],
+    "hideIfChildText": [],
+    "hideItemsWithText": [
+      {
+        "texts": [
+          "Reels",
+          "Reels and short videos",
+          "רילס",
+          "סרטוני Reels וסרטונים קצרים"
+        ],
+        "links": "a[href*='/reel/']",
+        "minLinks": 2,
+        "onlyPages": [
+          "home"
+        ]
+      },
+      {
+        "texts": [
+          "Suggested for you",
+          "הצעות בשבילך",
+          "מוצע עבורך"
+        ],
+        "onlyPages": [
+          "home"
+        ]
+      },
+      {
+        "texts": [
+          "Sponsored",
+          "ממומן"
+        ],
+        "onlyPages": [
+          "home"
+        ],
+        "ifPref": "blockAds"
       }
     ],
     "hideAfterText": []
