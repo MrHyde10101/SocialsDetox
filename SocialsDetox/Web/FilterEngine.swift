@@ -70,8 +70,8 @@ final class FilterEngine {
         return true
     }
 
-    func userScripts(site: Site, prefsJSON: String) -> [WKUserScript] {
-        let config = "window.__detoxConfig = {site: \"\(site.rawValue)\", rules: \(rulesJSON), prefs: \(prefsJSON)};"
+    func userScripts(site: Site, prefsJSON: String, mini: Bool = false) -> [WKUserScript] {
+        let config = "window.__detoxConfig = {site: \"\(site.rawValue)\", rules: \(rulesJSON), prefs: \(prefsJSON), mini: \(mini)};"
         return [WKUserScript(source: config + "\n" + engineJS, injectionTime: .atDocumentStart, forMainFrameOnly: true)]
     }
 

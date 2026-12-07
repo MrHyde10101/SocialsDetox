@@ -39,6 +39,9 @@ targets:
           - UIApplicationShortcutItemType: youtube
             UIApplicationShortcutItemTitle: YouTube
             UIApplicationShortcutItemIconSymbolName: play.rectangle
+          - UIApplicationShortcutItemType: facebook
+            UIApplicationShortcutItemTitle: Facebook
+            UIApplicationShortcutItemIconSymbolName: person.2
         UIRequiresFullScreen: true
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

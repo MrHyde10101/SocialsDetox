@@ -1,6 +1,6 @@
 import Foundation
 
-/// User-adjustable filter switches. Passed to the filter engine as JSON.
+/// User-adjustable switches. Passed to the filter engine as JSON.
 struct Prefs: Codable, Equatable {
     /// Keep reels from accounts you follow in the Instagram home feed.
     var followedReels = true
@@ -8,6 +8,29 @@ struct Prefs: Codable, Equatable {
     var exploreGrid = false
     /// Keep the Shorts shelf on YouTube's Subscriptions feed and channel pages.
     var subscriptionShorts = true
+    /// Block ads (EasyList/EasyPrivacy, YouTube video ads, Sponsored posts).
+    var blockAds = true
+    /// Keep a playing YouTube video going in Picture in Picture when you leave it.
+    var pip = true
+    /// Shrink YouTube videos into the floating in-app mini player.
+    var miniPlayer = true
+    /// Let pages run up under the status bar (with the system blur) instead of a coloured strip.
+    var edgeToEdge = true
+
+    init() {}
+
+    // Missing keys (from older versions) fall back to defaults instead of resetting everything.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = Prefs()
+        followedReels = try c.decodeIfPresent(Bool.self, forKey: .followedReels) ?? d.followedReels
+        exploreGrid = try c.decodeIfPresent(Bool.self, forKey: .exploreGrid) ?? d.exploreGrid
+        subscriptionShorts = try c.decodeIfPresent(Bool.self, forKey: .subscriptionShorts) ?? d.subscriptionShorts
+        blockAds = try c.decodeIfPresent(Bool.self, forKey: .blockAds) ?? d.blockAds
+        pip = try c.decodeIfPresent(Bool.self, forKey: .pip) ?? d.pip
+        miniPlayer = try c.decodeIfPresent(Bool.self, forKey: .miniPlayer) ?? d.miniPlayer
+        edgeToEdge = try c.decodeIfPresent(Bool.self, forKey: .edgeToEdge) ?? d.edgeToEdge
+    }
 
     private static let key = "prefs.v1"
 
@@ -28,6 +51,7 @@ struct Prefs: Codable, Equatable {
     }
 
     var dict: [String: Bool] {
-        ["followedReels": followedReels, "exploreGrid": exploreGrid, "subscriptionShorts": subscriptionShorts]
+        ["followedReels": followedReels, "exploreGrid": exploreGrid, "subscriptionShorts": subscriptionShorts,
+         "blockAds": blockAds, "pip": pip, "miniPlayer": miniPlayer, "edgeToEdge": edgeToEdge]
     }
 }

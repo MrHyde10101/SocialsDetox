@@ -5,6 +5,7 @@ extension Site {
         switch self {
         case .instagram: return "Feed, stories and messages"
         case .youtube: return "Videos and subscriptions"
+        case .facebook: return "Friends, groups and messages"
         }
     }
 
@@ -15,6 +16,8 @@ extension Site {
             return [Color(red: 0.10, green: 0.19, blue: 0.28), Color(red: 0.20, green: 0.42, blue: 0.45)]
         case .youtube:
             return [Color(red: 0.16, green: 0.33, blue: 0.33), Color(red: 0.27, green: 0.52, blue: 0.43)]
+        case .facebook:
+            return [Color(red: 0.20, green: 0.20, blue: 0.36), Color(red: 0.34, green: 0.36, blue: 0.56)]
         }
     }
 }
@@ -66,7 +69,7 @@ struct ChooserView: View {
 
             Spacer(minLength: 0)
 
-            Text("Swipe in from the right edge to switch apps.\nSwipe from the left edge on the first page to come back here.")
+            Text("Anywhere in Socials, swipe in from the right edge\nto switch apps or open Settings.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -158,6 +161,17 @@ struct SettingsSheet: View {
 
                 Section("YouTube") {
                     Toggle("Shorts from my subscriptions", isOn: $store.prefs.subscriptionShorts)
+                    Toggle("Mini player when I leave a video", isOn: $store.prefs.miniPlayer)
+                    Toggle("Picture in Picture outside the app", isOn: $store.prefs.pip)
+                }
+
+                Section {
+                    Toggle("Block ads", isOn: $store.prefs.blockAds)
+                    Toggle("Edge-to-edge pages", isOn: $store.prefs.edgeToEdge)
+                } header: {
+                    Text("All apps")
+                } footer: {
+                    Text("Ad blocking uses EasyList and EasyPrivacy, the lists behind AdBlock, plus YouTube video-ad skipping. Edge-to-edge lets pages run under the status bar; turn it off to get coloured bars instead.")
                 }
 
                 Section {

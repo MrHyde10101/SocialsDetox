@@ -6,37 +6,53 @@ struct ContentView: View {
     @ObservedObject private var quick = QuickActions.shared
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("site") private var lastSiteRaw: String = Site.instagram.rawValue
-    @State private var current: Site?          // nil = chooser
-    @State private var backgroundedAt: Date?
+    @State private var current: Site?          // nil = chooser (only at a fresh launch)
     @State private var showSettings = false
 
-    /// Coming back after this long shows the chooser; quicker returns resume where you were.
-    private static let chooserAfter: TimeInterval = 60
-
     private var lastSite: Site { Site(rawValue: lastSiteRaw) ?? .instagram }
+    private var edgeToEdge: Bool { store.prefs.edgeToEdge }
 
     var body: some View {
         GeometryReader { geo in
-            ZStack {
-                // Both sites stay alive. The current one sits on screen; the other waits just
-                // off the right edge and slides in when you swipe from that edge.
+            ZStack(alignment: .top) {
+                // Every site stays alive in the background, so each keeps its place.
                 ForEach(Site.allCases) { s in
                     WebViewContainer(webView: store.webView(for: s))
-                        .offset(x: offset(for: s, width: geo.size.width))
-                        .opacity(isVisible(s) ? 1 : 0)
-                        .allowsHitTesting(current == s && store.switchDrag == 0)
+                        .ignoresSafeArea(.container, edges: edgeToEdge ? .top : [])
+                        .opacity(current == s && store.ready.contains(s) ? 1 : 0)
+                        .allowsHitTesting(current == s)
                 }
+
+                // Edge-to-edge: the page runs under the status bar, behind the system's own blur.
+                if edgeToEdge, let s = current, store.ready.contains(s) {
+                    Rectangle()
+                        .fill(.bar)
+                        .frame(height: geo.safeAreaInsets.top)
+                        .ignoresSafeArea(.container, edges: .top)
+                        .allowsHitTesting(false)
+                }
+
+                if current == .youtube, store.mini != nil {
+                    MiniPlayerView()
+                        .transition(.scale(scale: 0.6, anchor: .bottomTrailing).combined(with: .opacity))
+                }
+
                 if let s = current, !store.ready.contains(s) {
                     LoadingCover(site: s)
                         .transition(.opacity)
                 }
                 if current == nil {
                     ChooserView(lastSite: lastSite, onChoose: open, onSettings: { showSettings = true })
-                        .transition(.move(edge: .leading).combined(with: .opacity))
+                        .transition(.opacity)
                 }
             }
         }
-        .animation(.easeOut(duration: 0.25), value: current)
+        .overlay {
+            if store.dock.progress > 0 {
+                DockOverlay(current: current)
+            }
+        }
+        .animation(.easeOut(duration: 0.22), value: current)
         .animation(.easeOut(duration: 0.22), value: store.ready)
         .background(bands.ignoresSafeArea())
         .ignoresSafeArea(.keyboard)
@@ -51,28 +67,27 @@ struct ContentView: View {
                 open(site)
             }
         }
-        .onChange(of: store.switchCommits) { finishSwitch() }
-        .onChange(of: store.chooserRequests) { showChooser() }
-        .onChange(of: scenePhase) { handlePhase() }
+        .onChange(of: store.dockPick) {
+            guard let item = store.dockPick else { return }
+            store.dockPick = nil
+            switch item {
+            case .site(let site): open(site)
+            case .settings: showSettings = true
+            }
+        }
+        .onChange(of: scenePhase) {
+            switch scenePhase {
+            case .background: store.saveState()
+            case .active: Task { await store.refreshFilters() }
+            default: break
+            }
+        }
         .sheet(isPresented: $showSettings) {
             SettingsSheet().environmentObject(store)
         }
     }
 
-    // MARK: Layout
-
-    private func offset(for site: Site, width: CGFloat) -> CGFloat {
-        guard let c = current else { return 0 }
-        return site == c ? store.switchDrag : width + store.switchDrag
-    }
-
-    private func isVisible(_ site: Site) -> Bool {
-        guard let c = current else { return false }
-        if site == c { return store.ready.contains(site) }
-        return store.switchDrag != 0
-    }
-
-    /// Status-bar and home-indicator areas painted with the page's own top and bottom colours.
+    /// Colour behind the status bar / home indicator (used when edge-to-edge is off, and at the bottom).
     private var bands: some View {
         let launch = Color("LaunchBackground")
         var top = launch
@@ -89,48 +104,16 @@ struct ContentView: View {
         }
     }
 
-    // MARK: Actions
-
     private func open(_ site: Site) {
         lastSiteRaw = site.rawValue
         store.activate(site)
         current = site
     }
 
-    private func finishSwitch() {
-        guard let c = current else { return }
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            open(c.other)
-            store.switchDrag = 0
-        }
-    }
-
-    private func showChooser() {
-        store.pauseAll()
-        current = nil
-    }
-
     private func takeQuickAction() {
         if let site = quick.requested {
             quick.requested = nil
             open(site)
-        }
-    }
-
-    private func handlePhase() {
-        switch scenePhase {
-        case .background:
-            backgroundedAt = Date()
-        case .active:
-            Task { await store.refreshFilters() }
-            if let since = backgroundedAt, Date().timeIntervalSince(since) > Self.chooserAfter, !quick.actedRecently {
-                showChooser()
-            }
-            backgroundedAt = nil
-        default:
-            break
         }
     }
 }
@@ -155,5 +138,67 @@ struct WebViewContainer: UIViewRepresentable {
         webView.frame = container.bounds
         webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         container.addSubview(webView)
+    }
+}
+
+/// Floating YouTube mini player: drag to move, tap to make it big again, X to close.
+struct MiniPlayerView: View {
+    @EnvironmentObject private var store: WebViewStore
+    @AppStorage("miniOnLeft") private var onLeft = false
+    @AppStorage("miniY") private var savedY: Double = -1
+    @State private var drag: CGSize = .zero
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = min(geo.size.width * 0.48, 240)
+            let height = width * 9 / 16
+            let defaultY = geo.size.height - height / 2 - 72
+            let baseY = savedY < 0 ? defaultY : min(max(savedY, height / 2 + 8), geo.size.height - height / 2 - 8)
+            let baseX = onLeft ? width / 2 + 12 : geo.size.width - width / 2 - 12
+
+            WebViewContainer(webView: store.miniWebView())
+                .frame(width: width, height: height)
+                .background(Color.black)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(alignment: .topTrailing) {
+                    MiniButton(symbol: "xmark") { store.closeMini() }
+                }
+                .overlay(alignment: .bottomLeading) {
+                    MiniButton(symbol: store.mini?.paused == true ? "play.fill" : "pause.fill") {
+                        store.toggleMiniPlayback()
+                    }
+                }
+                .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
+                .contentShape(Rectangle())
+                .onTapGesture { store.expandMini() }
+                .gesture(
+                    DragGesture(minimumDistance: 6)
+                        .onChanged { drag = $0.translation }
+                        .onEnded { value in
+                            let endX = baseX + value.translation.width
+                            onLeft = endX < geo.size.width / 2
+                            savedY = Double(baseY + value.translation.height)
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { drag = .zero }
+                        }
+                )
+                .position(x: baseX + drag.width, y: baseY + drag.height)
+        }
+    }
+}
+
+private struct MiniButton: View {
+    let symbol: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 28, height: 28)
+                .background(Color.black.opacity(0.55), in: Circle())
+                .padding(6)
+        }
+        .buttonStyle(.plain)
     }
 }

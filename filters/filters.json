@@ -1,7 +1,7 @@
 {
-  "version": 5,
+  "version": 6,
   "updated": "2026-12-07",
-  "notes": "Data only. One selector per string, no commas inside a CSS selector. Pages match location.pathname in order. Rule types: pages, tabs, redirects, noSwipe, hide (collapse: also hide wrappers left empty), hideContainers, hideBranches, hideIfChildText, hideItemsWithText (feed item holding an exact text), hideAfterText. Prefs usable in ifPref/unlessPref: followedReels, exploreGrid, subscriptionShorts, blockAds. Bump version on every change.",
+  "notes": "Data only. One selector per string, no commas inside a CSS selector. Pages match location.pathname in order. Rule types: pages, tabs, redirects, noSwipe, hide (collapse: also hide wrappers left empty), hideContainers, hideBranches, hideIfChildText, hideItemsWithText (feed item holding an exact text), hideAfterText, hideBanners (small bar holding an exact text). Prefs usable in ifPref/unlessPref: followedReels, exploreGrid, subscriptionShorts, blockAds. Bump version on every change.",
   "instagram": {
     "pages": [
       {
@@ -123,7 +123,32 @@
         "ifPref": "blockAds"
       }
     ],
-    "hideItemsWithText": [],
+    "hideItemsWithText": [
+      {
+        "texts": [
+          "Suggested for you",
+          "Suggestions for you",
+          "Suggested posts",
+          "הצעות בשבילך",
+          "מוצע עבורך"
+        ],
+        "onlyPages": [
+          "home"
+        ]
+      },
+      {
+        "texts": [
+          "Ad",
+          "Sponsored",
+          "ממומן",
+          "מודעה"
+        ],
+        "onlyPages": [
+          "home"
+        ],
+        "ifPref": "blockAds"
+      }
+    ],
     "hideAfterText": [
       {
         "container": "article",
@@ -134,6 +159,17 @@
         "onlyPages": [
           "home"
         ]
+      }
+    ],
+    "hideBanners": [
+      {
+        "texts": [
+          "Use the app",
+          "Use app",
+          "Open app",
+          "Open the app"
+        ],
+        "maxHeight": 90
       }
     ]
   },
@@ -253,7 +289,8 @@
       }
     ],
     "hideItemsWithText": [],
-    "hideAfterText": []
+    "hideAfterText": [],
+    "hideBanners": []
   },
   "facebook": {
     "pages": [
@@ -344,6 +381,7 @@
         "ifPref": "blockAds"
       }
     ],
-    "hideAfterText": []
+    "hideAfterText": [],
+    "hideBanners": []
   }
 }

@@ -14,7 +14,7 @@ F="$OUT/STATUS.md"
   echo
   cat "$RUNNER_TEMP/xcode.log" 2>/dev/null
   echo "available: $(cat "$RUNNER_TEMP/xcodes.txt" 2>/dev/null)"
-  for f in "$RUNNER_TEMP/asc.log" build/archive.log build/export.log build/upload.log; do
+  for f in "$RUNNER_TEMP/adblock.log" "$RUNNER_TEMP/asc.log" build/archive.log build/export.log build/upload.log; do
     [ -f "$f" ] || continue
     echo
     echo "## $(basename "$f")"

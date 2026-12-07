@@ -54,6 +54,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: $PY ci/asc.py setup-signing
 
+      - name: Cache ad-block converter
+        uses: actions/cache@v4
+        with:
+          path: ~/safari-converter
+          key: safari-converter-${{ runner.os }}-xcode27-v1
+
+      - name: Build ad-block list
+        id: adblock
+        run: python3 ci/build_adblock.py SocialsDetox/Resources/adblock.json
+
       - name: Generate project
         id: project
         run: xcodegen generate
@@ -113,5 +123,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           JOB_STATUS: ${{ job.status }}
-          OUTCOMES: "key=${{ steps.key.outcome }} signing=${{ steps.signing.outcome }} project=${{ steps.project.outcome }} archive=${{ steps.archive.outcome }} export=${{ steps.export.outcome }} upload=${{ steps.upload.outcome }} testflight=${{ steps.testers.outcome }}"
+          OUTCOMES: "key=${{ steps.key.outcome }} adblock=${{ steps.adblock.outcome }} signing=${{ steps.signing.outcome }} project=${{ steps.project.outcome }} archive=${{ steps.archive.outcome }} export=${{ steps.export.outcome }} upload=${{ steps.upload.outcome }} testflight=${{ steps.testers.outcome }}"
         run: bash ci/report.sh

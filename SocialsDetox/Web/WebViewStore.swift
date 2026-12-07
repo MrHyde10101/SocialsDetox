@@ -1,7 +1,7 @@
 import SwiftUI
 import WebKit
 
-/// Owns one long-lived web view per site, so switching keeps your place.
+/// Owns one long-lived web view per site (so each keeps its place), plus the YouTube mini player.
 @MainActor
 final class WebViewStore: NSObject, ObservableObject {
     struct EdgeColors: Equatable {
@@ -9,72 +9,59 @@ final class WebViewStore: NSObject, ObservableObject {
         var bottom: UIColor?
     }
 
+    struct MiniPlayer: Equatable {
+        var videoID: String
+        var paused = false
+    }
+
     @Published var requestedSite: Site?
-    @Published var chooserRequests = 0
-    /// Horizontal offset while swiping in from the right edge to switch apps (0 or negative).
-    @Published var switchDrag: CGFloat = 0
-    @Published var switchCommits = 0
+    @Published var dock = DockState()
+    @Published var dockPick: DockItem?
+    @Published var mini: MiniPlayer?
     @Published private(set) var edges: [Site: EdgeColors] = [:]
     @Published private(set) var ready: Set<Site> = []
-    @Published private(set) var progress: [Site: Double] = [:]
     @Published private(set) var backgrounds: [Site: UIColor] = [:]
     @Published var prefs: Prefs = Prefs.load() {
         didSet {
             guard prefs != oldValue else { return }
             prefs.save()
             reinstallScripts()
+            applyAdBlocking()
+            if !prefs.miniPlayer { closeMini() }
         }
     }
 
     let filters = FilterEngine()
     private var views: [Site: WKWebView] = [:]
+    private var miniView: WKWebView?
     private var loaded: Set<Site> = []
     private var observations: [NSKeyValueObservation] = []
+    private var refreshControls: [Site: UIRefreshControl] = [:]
     private var lastNativeRedirect: (url: URL, time: Date)?
     private let selection = UISelectionFeedbackGenerator()
-    private var switchPastThreshold = false
-    private var activeSite: Site?
+    private(set) var activeSite: Site?
     private var videoFullscreen = false
+    private var adRules: WKContentRuleList?
+    private var adSetupDone = false
+    private var preloadRequested = false
 
     override init() {
         super.init()
         for site in Site.allCases {
-            views[site] = makeWebView(for: site)
+            views[site] = makeWebView(site: site)
         }
         UIDevice.current.beginGeneratingDeviceOrientationNotifications()
-        NotificationCenter.default.addObserver(self, selector: #selector(deviceRotated),
-                                               name: UIDevice.orientationDidChangeNotification, object: nil)
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(deviceRotated), name: UIDevice.orientationDidChangeNotification, object: nil)
+        center.addObserver(self, selector: #selector(appWillResignActive), name: UIApplication.willResignActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(appDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
+        setUpAdBlocking()
         Task { await self.refreshFilters(force: true) }
     }
 
-    /// Turning the phone sideways on a YouTube video goes fullscreen; turning it back exits.
-    @objc private func deviceRotated() {
-        let orientation = UIDevice.current.orientation
-        guard let site = activeSite, let webView = views[site] else { return }
-        if orientation.isLandscape {
-            if videoFullscreen {
-                OrientationLock.set(.allButUpsideDown, prefer: OrientationLock.interfaceMask(for: orientation))
-            } else if site == .youtube {
-                webView.evaluateJavaScript("window.__detox && window.__detox.autoFullscreen(); 0;", completionHandler: nil)
-            }
-        } else if orientation == .portrait, videoFullscreen {
-            webView.evaluateJavaScript("window.__detox && window.__detox.exitFullscreen(); 0;", completionHandler: nil)
-        }
-    }
+    // MARK: - Web views
 
-    private func setVideoFullscreen(_ on: Bool) {
-        guard on != videoFullscreen else { return }
-        videoFullscreen = on
-        if on {
-            OrientationLock.set(.allButUpsideDown, prefer: OrientationLock.interfaceMask(for: UIDevice.current.orientation))
-        } else {
-            OrientationLock.set(.portrait)
-        }
-    }
-
-    // MARK: Web views
-
-    private func makeWebView(for site: Site) -> WKWebView {
+    private func makeConfiguration(site: Site, mini: Bool) -> WKWebViewConfiguration {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         config.allowsInlineMediaPlayback = true
@@ -84,15 +71,18 @@ final class WebViewStore: NSObject, ObservableObject {
         // Identify as Safari so the sites (and Google sign-in) treat this like the browser.
         let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
         config.applicationNameForUserAgent = "Version/\(major).0 Mobile/15E148 Safari/604.1"
-
         let controller = WKUserContentController()
-        for script in filters.userScripts(site: site, prefsJSON: prefs.json) {
+        for script in filters.userScripts(site: site, prefsJSON: prefs.json, mini: mini) {
             controller.addUserScript(script)
         }
         controller.add(self, name: "detox")
+        if let adRules, prefs.blockAds { controller.add(adRules) }
         config.userContentController = controller
+        return config
+    }
 
-        let webView = WKWebView(frame: .zero, configuration: config)
+    private func makeWebView(site: Site) -> WKWebView {
+        let webView = WKWebView(frame: .zero, configuration: makeConfiguration(site: site, mini: false))
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
@@ -100,9 +90,11 @@ final class WebViewStore: NSObject, ObservableObject {
         webView.isOpaque = false
         webView.backgroundColor = .systemBackground
         webView.scrollView.backgroundColor = .systemBackground
+        webView.scrollView.contentInsetAdjustmentBehavior = .automatic
         webView.scrollView.keyboardDismissMode = .interactive
         webView.scrollView.showsHorizontalScrollIndicator = false
         webView.hideFormAccessoryBar()
+        webView.scrollView.pinchGestureRecognizer?.isEnabled = false
         if #available(iOS 16.4, *) { webView.isInspectable = true }
 
         let refresh = UIRefreshControl()
@@ -111,20 +103,14 @@ final class WebViewStore: NSObject, ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { refresh?.endRefreshing() }
         }, for: .valueChanged)
         webView.scrollView.refreshControl = refresh
+        refreshControls[site] = refresh
 
-        // Thumb gestures: swipe in from the right edge → other app;
-        // swipe from the left edge on the first page → back to the chooser.
+        // Swipe in from the right edge → the app dock.
         let rightEdge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(rightEdgePan(_:)))
         rightEdge.edges = .right
         rightEdge.delegate = self
         webView.addGestureRecognizer(rightEdge)
         webView.scrollView.panGestureRecognizer.require(toFail: rightEdge)
-
-        let leftEdge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(leftEdgePan(_:)))
-        leftEdge.edges = .left
-        leftEdge.delegate = self
-        webView.addGestureRecognizer(leftEdge)
-        webView.scrollView.panGestureRecognizer.require(toFail: leftEdge)
 
         observations.append(webView.observe(\.themeColor, options: [.initial, .new]) { [weak self] _, _ in
             Task { @MainActor in self?.updateBackground(site) }
@@ -153,7 +139,6 @@ final class WebViewStore: NSObject, ObservableObject {
 
     private func progressChanged(_ site: Site) {
         guard let webView = views[site] else { return }
-        progress[site] = webView.estimatedProgress
         if webView.estimatedProgress >= 0.7 { markReady(site) }
     }
 
@@ -162,80 +147,77 @@ final class WebViewStore: NSObject, ObservableObject {
     }
 
     private func site(of webView: WKWebView) -> Site? {
-        views.first { $0.value === webView }?.key
+        if webView === miniView { return .youtube }
+        return views.first { $0.value === webView }?.key
     }
 
-    @objc private func rightEdgePan(_ gesture: UIScreenEdgePanGestureRecognizer) {
-        guard let view = gesture.view else { return }
-        let width = max(view.bounds.width, 1)
-        let dx = min(0, gesture.translation(in: view).x)
-        let threshold = width * 0.3
-        switch gesture.state {
-        case .began:
-            switchPastThreshold = false
-            switchDrag = dx
-        case .changed:
-            switchDrag = dx
-            let past = dx < -threshold
-            if past != switchPastThreshold {
-                switchPastThreshold = past
-                selection.selectionChanged()
-            }
-        case .ended:
-            if dx < -threshold || gesture.velocity(in: view).x < -500 {
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.95)) { switchDrag = -width }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) { [weak self] in
-                    self?.switchCommits += 1
-                }
-            } else {
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { switchDrag = 0 }
-            }
-        default:
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { switchDrag = 0 }
-        }
+    // MARK: - Loading and remembering where you were
+
+    private static var supportDir: URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
     }
 
-    @objc private func leftEdgePan(_ gesture: UIScreenEdgePanGestureRecognizer) {
-        guard gesture.state == .ended, let view = gesture.view else { return }
-        if gesture.translation(in: view).x > 80 || gesture.velocity(in: view).x > 600 {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            chooserRequests += 1
-        }
+    private static func stateURL(_ site: Site) -> URL {
+        supportDir.appendingPathComponent("state-\(site.rawValue).bin")
     }
 
-    // MARK: Actions
-
-    /// Starts loading both sites at launch, behind the chooser.
+    /// Starts loading every site at launch, behind the chooser (after the ad blocker is ready, or 1.5 s).
     func preloadAll() {
-        for site in Site.allCases { loadIfNeeded(site) }
-    }
-
-    func activate(_ site: Site) {
-        activeSite = site
-        loadIfNeeded(site)
-        for (other, webView) in views {
-            // Only one scroll view may claim "tap the status bar to scroll to top".
-            webView.scrollView.scrollsToTop = (other == site)
-            if other != site { pauseMedia(in: webView) }
+        preloadRequested = true
+        if adSetupDone {
+            for site in Site.allCases { loadIfNeeded(site) }
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                guard let self else { return }
+                for site in Site.allCases { self.loadIfNeeded(site) }
+            }
         }
-    }
-
-    func pauseAll() {
-        activeSite = nil
-        for webView in views.values { pauseMedia(in: webView) }
     }
 
     private func loadIfNeeded(_ site: Site) {
         guard !loaded.contains(site), let webView = views[site] else { return }
         loaded.insert(site)
-        webView.load(URLRequest(url: site.homeURL))
+        if let data = try? Data(contentsOf: Self.stateURL(site)) {
+            webView.interactionState = data      // reopen the page (and history) you were on
+        } else {
+            webView.load(URLRequest(url: site.homeURL))
+        }
         // Never leave the loading cover up for long, even on a slow connection.
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.markReady(site) }
     }
 
-    private func pauseMedia(in webView: WKWebView) {
-        let js = "document.querySelectorAll('video,audio').forEach(function(v){ if (v.webkitPresentationMode !== 'picture-in-picture') { v.pause(); } }); 0;"
-        webView.evaluateJavaScript(js, completionHandler: nil)
+    /// Saves each site's page and history, so they reopen in place even if iOS closes the app.
+    func saveState() {
+        for (site, webView) in views where loaded.contains(site) {
+            if let data = webView.interactionState as? Data {
+                try? data.write(to: Self.stateURL(site), options: .atomic)
+            }
+        }
+    }
+
+    // MARK: - Switching
+
+    func activate(_ site: Site) {
+        let previous = activeSite
+        activeSite = site
+        loadIfNeeded(site)
+        for (other, webView) in views {
+            // Only one scroll view may claim "tap the status bar to scroll to top".
+            webView.scrollView.scrollsToTop = (other == site)
+            if other != site {
+                let allowPip = prefs.pip && other == .youtube && other == previous && mini == nil
+                run("window.__detox && window.__detox.leave(\(allowPip));", in: webView)
+            }
+        }
+        if site == .youtube {
+            run("window.__detox && window.__detox.inline();", in: views[.youtube])
+            run("window.__detox && window.__detox.inline();", in: miniView)
+        } else if previous == .youtube, mini != nil {
+            // the mini player floats on as PiP while you're in another app (or pauses)
+            run("window.__detox && window.__detox.leave(\(prefs.pip));", in: miniView)
+        }
     }
 
     func goHome(_ site: Site) {
@@ -247,14 +229,202 @@ final class WebViewStore: NSObject, ObservableObject {
         views[site]?.reload()
     }
 
-    /// Opens a link that belongs to the other site in that site's view and switches to it.
+    /// Opens a link that belongs to another site in that site's view and switches to it.
     func open(_ url: URL, in site: Site) {
         loaded.insert(site)
         views[site]?.load(URLRequest(url: url))
         requestedSite = site
     }
 
-    // MARK: Filters
+    private func run(_ js: String, in webView: WKWebView?) {
+        webView?.evaluateJavaScript(js + " 0;", completionHandler: nil)
+    }
+
+    // MARK: - Dock (swipe in from the right edge)
+
+    @objc private func rightEdgePan(_ gesture: UIScreenEdgePanGestureRecognizer) {
+        guard let window = gesture.view?.window else { return }
+        let point = gesture.location(in: window)
+        let dx = min(0, gesture.translation(in: window).x)
+        switch gesture.state {
+        case .began:
+            let safe = window.safeAreaInsets
+            let half = DockLayout.height / 2
+            let center = min(max(point.y, safe.top + half + 8), window.bounds.height - safe.bottom - half - 8)
+            dock = DockState(progress: 0, centerY: center, hovered: nil, pinned: false)
+        case .changed:
+            var next = dock
+            next.progress = min(1, -dx / DockLayout.revealDistance)
+            let hovered = next.progress >= 0.6 ? DockLayout.item(atY: point.y, dockCenterY: next.centerY) : nil
+            if hovered != next.hovered, hovered != nil { selection.selectionChanged() }
+            next.hovered = hovered
+            dock = next
+        case .ended:
+            if let item = dock.hovered, dock.progress >= 0.6 {
+                pick(item)
+            } else if dock.progress >= 0.4 {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                    dock.progress = 1
+                    dock.pinned = true
+                    dock.hovered = nil
+                }
+            } else {
+                closeDock()
+            }
+        default:
+            closeDock()
+        }
+    }
+
+    func pick(_ item: DockItem) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        dockPick = item
+        closeDock()
+    }
+
+    func closeDock() {
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) {
+            dock.progress = 0
+            dock.pinned = false
+            dock.hovered = nil
+        }
+    }
+
+    // MARK: - Ad blocking (EasyList + EasyPrivacy, compiled by WebKit's content blocker)
+
+    private func setUpAdBlocking() {
+        Task { @MainActor in
+            defer {
+                adSetupDone = true
+                if preloadRequested { for site in Site.allCases { loadIfNeeded(site) } }
+            }
+            guard let url = Bundle.main.url(forResource: "adblock", withExtension: "json"),
+                  let json = try? String(contentsOf: url, encoding: .utf8), json.count > 10,
+                  let store = WKContentRuleListStore.default() else { return }
+            let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
+            let identifier = "adblock-\(build)"
+            var list: WKContentRuleList? = await withCheckedContinuation { cont in
+                store.lookUpContentRuleList(forIdentifier: identifier) { found, _ in cont.resume(returning: found) }
+            }
+            if list == nil {
+                list = await withCheckedContinuation { cont in
+                    store.compileContentRuleList(forIdentifier: identifier, encodedContentRuleList: json) { compiled, _ in
+                        cont.resume(returning: compiled)
+                    }
+                }
+                // drop lists compiled by older builds
+                store.getAvailableContentRuleListIdentifiers { ids in
+                    for old in ids ?? [] where old != identifier {
+                        store.removeContentRuleList(forIdentifier: old) { _ in }
+                    }
+                }
+            }
+            adRules = list
+            applyAdBlocking()
+        }
+    }
+
+    private func applyAdBlocking() {
+        guard let adRules else { return }
+        for webView in Array(views.values) + [miniView].compactMap({ $0 }) {
+            let controller = webView.configuration.userContentController
+            controller.remove(adRules)
+            if prefs.blockAds { controller.add(adRules) }
+        }
+    }
+
+    // MARK: - YouTube mini player
+
+    private func makeMiniView() -> WKWebView {
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 180),
+                                configuration: makeConfiguration(site: .youtube, mini: true))
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webView.isOpaque = true
+        webView.backgroundColor = .black
+        webView.scrollView.isScrollEnabled = false
+        webView.isUserInteractionEnabled = false     // taps go to the native mini player controls
+        return webView
+    }
+
+    func miniWebView() -> WKWebView {
+        if let miniView { return miniView }
+        let view = makeMiniView()
+        miniView = view
+        return view
+    }
+
+    private func startMini(id: String, time: Double) {
+        guard prefs.miniPlayer, !id.isEmpty, mini?.videoID != id else { return }
+        let seconds = max(0, Int(time))
+        guard let url = URL(string: "https://m.youtube.com/watch?v=\(id)&t=\(seconds)s") else { return }
+        miniWebView().load(URLRequest(url: url))
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { mini = MiniPlayer(videoID: id) }
+    }
+
+    func expandMini() {
+        guard let current = mini else { return }
+        evaluate("window.__detox ? window.__detox.miniTime() : '0'", in: miniView) { [weak self] value in
+            guard let self else { return }
+            let seconds = Int(Double(value) ?? 0)
+            if let url = URL(string: "https://m.youtube.com/watch?v=\(current.videoID)&t=\(seconds)s") {
+                self.views[.youtube]?.load(URLRequest(url: url))
+            }
+            self.closeMini()
+        }
+    }
+
+    func closeMini() {
+        guard mini != nil else { return }
+        miniView?.load(URLRequest(url: URL(string: "about:blank")!))
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) { mini = nil }
+    }
+
+    func toggleMiniPlayback() {
+        evaluate("window.__detox ? window.__detox.miniToggle() : 'none'", in: miniView) { [weak self] state in
+            self?.mini?.paused = (state == "paused")
+        }
+    }
+
+    // MARK: - Picture in Picture and rotation
+
+    @objc private func appWillResignActive() {
+        guard prefs.pip, activeSite == .youtube else { return }
+        run("window.__detox && window.__detox.pip();", in: mini != nil ? miniView : views[.youtube])
+    }
+
+    @objc private func appDidBecomeActive() {
+        guard activeSite == .youtube else { return }
+        run("window.__detox && window.__detox.inline();", in: views[.youtube])
+        run("window.__detox && window.__detox.inline();", in: miniView)
+    }
+
+    /// Turning the phone sideways on a YouTube video goes fullscreen; turning it back exits.
+    @objc private func deviceRotated() {
+        let orientation = UIDevice.current.orientation
+        guard let site = activeSite, let webView = views[site] else { return }
+        if orientation.isLandscape {
+            if videoFullscreen {
+                OrientationLock.set(.allButUpsideDown, prefer: OrientationLock.interfaceMask(for: orientation))
+            } else if site == .youtube {
+                run("window.__detox && window.__detox.autoFullscreen();", in: webView)
+            }
+        } else if orientation == .portrait, videoFullscreen {
+            run("window.__detox && window.__detox.exitFullscreen();", in: webView)
+        }
+    }
+
+    private func setVideoFullscreen(_ on: Bool) {
+        guard on != videoFullscreen else { return }
+        videoFullscreen = on
+        if on {
+            OrientationLock.set(.allButUpsideDown, prefer: OrientationLock.interfaceMask(for: UIDevice.current.orientation))
+        } else {
+            OrientationLock.set(.portrait)
+        }
+    }
+
+    // MARK: - Filters
 
     @discardableResult
     func refreshFilters(force: Bool = false) async -> String {
@@ -269,32 +439,36 @@ final class WebViewStore: NSObject, ObservableObject {
     }
 
     private func reinstallScripts() {
-        for (site, webView) in views {
+        var all: [(Site, WKWebView, Bool)] = views.map { ($0.key, $0.value, false) }
+        if let miniView { all.append((.youtube, miniView, true)) }
+        for (site, webView, isMini) in all {
             let controller = webView.configuration.userContentController
             controller.removeAllUserScripts()
-            for script in filters.userScripts(site: site, prefsJSON: prefs.json) {
+            for script in filters.userScripts(site: site, prefsJSON: prefs.json, mini: isMini) {
                 controller.addUserScript(script)
             }
-            let js = "window.__detox && window.__detox.update(\(filters.rulesJSON), \(prefs.json)); 0;"
-            webView.evaluateJavaScript(js, completionHandler: nil)
+            if !isMini {
+                run("window.__detox && window.__detox.update && window.__detox.update(\(filters.rulesJSON), \(prefs.json));", in: webView)
+            }
         }
     }
 
-    private func evaluate(_ js: String, in site: Site) async -> String {
-        guard let webView = views[site] else { return "" }
-        return await withCheckedContinuation { (cont: CheckedContinuation<String, Never>) in
-            webView.evaluateJavaScript(js) { result, error in
-                if let text = result as? String {
-                    cont.resume(returning: text)
-                } else {
-                    cont.resume(returning: error.map { "error: \($0.localizedDescription)" } ?? "no result")
-                }
+    private func evaluate(_ js: String, in webView: WKWebView?, done: @escaping (String) -> Void) {
+        guard let webView else { done(""); return }
+        webView.evaluateJavaScript(js) { result, error in
+            if let text = result as? String {
+                done(text)
+            } else {
+                done(error.map { "error: \($0.localizedDescription)" } ?? "no result")
             }
         }
     }
 
     func copyOutline(_ site: Site) async {
-        let text = await evaluate("window.__detox ? window.__detox.outline() : 'filters not running on this page'", in: site)
+        let text: String = await withCheckedContinuation { cont in
+            evaluate("window.__detox && window.__detox.outline ? window.__detox.outline() : 'filters not running on this page'",
+                     in: views[site]) { cont.resume(returning: $0) }
+        }
         UIPasteboard.general.string = text
     }
 
@@ -305,7 +479,7 @@ final class WebViewStore: NSObject, ObservableObject {
         return true
     }
 
-    // MARK: Alerts
+    // MARK: - Alerts
 
     private func present(_ controller: UIViewController) -> Bool {
         let window = UIApplication.shared.connectedScenes
@@ -319,17 +493,9 @@ final class WebViewStore: NSObject, ObservableObject {
     }
 }
 
-// MARK: - Gestures and messages
+// MARK: - Gestures and messages from the pages
 
 extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
-    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        guard let edge = gestureRecognizer as? UIScreenEdgePanGestureRecognizer,
-              let webView = edge.view as? WKWebView else { return true }
-        // On the left edge, WebKit's own back-swipe wins whenever there is a page to go back to.
-        if edge.edges == .left { return !webView.canGoBack }
-        return true
-    }
-
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
         !(otherGestureRecognizer is UIPanGestureRecognizer)
@@ -340,15 +506,23 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
             selection.selectionChanged()
             return
         }
-        guard let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
+        guard let body = message.body as? [String: Any], let type = body["type"] as? String,
+              let webView = message.webView, webView !== miniView, let site = site(of: webView) else { return }
         switch type {
         case "edges":
-            guard let webView = message.webView, let site = site(of: webView) else { return }
             let colors = EdgeColors(top: UIColor(css: body["top"] as? String ?? ""),
                                     bottom: UIColor(css: body["bottom"] as? String ?? ""))
             if edges[site] != colors { edges[site] = colors }
         case "fullscreen":
             setVideoFullscreen(body["on"] as? Bool ?? false)
+        case "minimize":
+            startMini(id: body["id"] as? String ?? "", time: body["time"] as? Double ?? 0)
+        case "watching":
+            closeMini()   // a new video opened full size replaces the mini player
+        case "page":
+            // pulling down on a YouTube video shrinks it, so no pull-to-refresh there
+            let page = body["page"] as? String ?? ""
+            webView.scrollView.refreshControl = (site == .youtube && page == "watch") ? nil : refreshControls[site]
         default:
             break
         }
@@ -364,10 +538,13 @@ extension WebViewStore: WKNavigationDelegate, WKUIDelegate {
 
         let scheme = url.scheme?.lowercased() ?? ""
         if ["about", "blob", "data", "javascript"].contains(scheme) { return .allow }
-        // Never hand off to the real Instagram/YouTube apps (instagram://, vnd.youtube://, ...).
+        // Never hand off to the real apps (instagram://, vnd.youtube://, fb://, ...).
         guard scheme == "http" || scheme == "https" else { return .cancel }
 
         let host = url.host?.lowercased() ?? ""
+        if webView === miniView {
+            return site.allows(host: host) ? .allow : .cancel
+        }
         if site.allows(host: host) {
             if Site.owner(of: host) == site,
                let target = filters.redirect(for: url, site: site, prefs: prefs.dict),
@@ -386,13 +563,14 @@ extension WebViewStore: WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        if let site = site(of: webView) { markReady(site) }
+        webView.scrollView.pinchGestureRecognizer?.isEnabled = false   // no pinch-zoom, like an app
+        if webView !== miniView, let site = site(of: webView) { markReady(site) }
     }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         // Links that want a new window (target=_blank) open in the same view or in Safari.
-        guard let url = navigationAction.request.url, let site = site(of: webView) else { return nil }
+        guard webView !== miniView, let url = navigationAction.request.url, let site = site(of: webView) else { return nil }
         let host = url.host?.lowercased() ?? ""
         if site.allows(host: host) {
             webView.load(navigationAction.request)

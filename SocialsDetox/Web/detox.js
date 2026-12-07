@@ -1,8 +1,8 @@
 /*
  * Socials Detox filter engine.
- * Injected at document start into instagram.com and m.youtube.com (main frame only).
- * All behaviour comes from filters.json (data only: selectors, URL patterns, texts).
- * window.__detoxConfig = { site, rules, prefs } is set just before this script runs.
+ * Injected at document start into instagram.com, m.youtube.com and facebook.com (main frame only).
+ * All filtering comes from filters.json (data only: selectors, URL patterns, texts).
+ * window.__detoxConfig = { site, rules, prefs, mini } is set just before this script runs.
  */
 (function () {
   'use strict';
@@ -19,7 +19,9 @@
     timer: null,
     markers: {},
     markerAt: {},
-    checks: new WeakMap()
+    checks: new WeakMap(),
+    hiddenKeys: {},
+    freshUntil: Date.now() + 2000
   };
 
   // Make the page behave like an app instead of a web page:
@@ -31,21 +33,8 @@
     'input,textarea,[contenteditable],[contenteditable] *{-webkit-user-select:text;user-select:text}'
   ].join('\n');
 
-  function lockZoom() {
-    if (!document.head) return;
-    var m = document.querySelector('meta[name="viewport"]');
-    if (!m) {
-      m = document.createElement('meta');
-      m.setAttribute('name', 'viewport');
-      m.setAttribute('content', 'width=device-width, initial-scale=1');
-      document.head.appendChild(m);
-    }
-    var c = m.getAttribute('content') || '';
-    if (c.indexOf('user-scalable=no') < 0) {
-      m.setAttribute('content', c.replace(/,?\s*(maximum-scale|user-scalable)=[^,]*/g, '') +
-        ', maximum-scale=1, user-scalable=no');
-    }
-  }
+  // (Zoom is blocked natively by the app. Rewriting the page's viewport tag fought with
+  // Instagram's own code and made the feed jump, so the page's viewport is left alone.)
 
   function post(msg) {
     try { window.webkit.messageHandlers.detox.postMessage(msg); } catch (e) { /* not in the app */ }
@@ -58,6 +47,201 @@
   function re(src) { try { return new RegExp(src); } catch (e) { return null; } }
   function qsa(sel, root) {
     try { return (root || document).querySelectorAll(sel); } catch (e) { return []; }
+  }
+
+  // ------------------------------------------------------------ YouTube extras
+  if (S.site === 'youtube' && S.prefs.blockAds) youtubeAdShield();
+  if (S.site === 'youtube' && (S.prefs.pip || S.prefs.miniPlayer || cfg.mini)) keepPlayingInBackground();
+  if (cfg.mini) {
+    // The floating mini player: a second YouTube page showing only the video.
+    setupMini();
+    window.__detox = miniApi();
+    return;
+  }
+
+  // Video ads: strip ad instructions from YouTube's player data (the same approach ad-block
+  // extensions use), and fast-forward/skip any ad that still slips through.
+  function youtubeAdShield() {
+    var KEYS = ['adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams'];
+    function prune(o, depth) {
+      if (!o || typeof o !== 'object' || depth > 3) return o;
+      for (var i = 0; i < KEYS.length; i++) {
+        if (Object.prototype.hasOwnProperty.call(o, KEYS[i])) { try { delete o[KEYS[i]]; } catch (e) { /* frozen */ } }
+      }
+      if (o.playerResponse) prune(o.playerResponse, depth + 1);
+      if (Array.isArray(o)) for (var j = 0; j < o.length && j < 8; j++) prune(o[j], depth + 1);
+      return o;
+    }
+    var parse = JSON.parse;
+    JSON.parse = function () {
+      var r = parse.apply(this, arguments);
+      try { prune(r, 0); } catch (e) { /* ignore */ }
+      return r;
+    };
+    try {
+      var rjson = Response.prototype.json;
+      Response.prototype.json = function () {
+        return rjson.apply(this, arguments).then(function (r) {
+          try { prune(r, 0); } catch (e) { /* ignore */ }
+          return r;
+        });
+      };
+    } catch (e) { /* ignore */ }
+    try {
+      var held;
+      Object.defineProperty(window, 'ytInitialPlayerResponse', {
+        configurable: true,
+        get: function () { return held; },
+        set: function (v) { held = prune(v, 0); }
+      });
+    } catch (e) { /* ignore */ }
+    var adMuted = false;
+    setInterval(function () {
+      var player = document.querySelector('.html5-video-player.ad-showing, .html5-video-player.ad-interrupting, #movie_player.ad-showing');
+      var v = (player && player.querySelector('video')) || null;
+      if (player && v) {
+        if (!v.muted) { v.muted = true; adMuted = true; }
+        if (isFinite(v.duration) && v.duration > 0 && v.currentTime < v.duration - 0.2) {
+          try { v.currentTime = v.duration; } catch (e) { /* ignore */ }
+        }
+        var skip = document.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, button[class*="skip-ad"], button[class*="skip-button"]');
+        if (skip) skip.click();
+      } else if (adMuted) {
+        var main = document.querySelector('video');
+        if (main) main.muted = false;
+        adMuted = false;
+      }
+    }, 400);
+  }
+
+  // YouTube pauses when its page is hidden; keep it playing for PiP and the mini player.
+  function keepPlayingInBackground() {
+    try {
+      Object.defineProperty(Document.prototype, 'hidden', { configurable: true, get: function () { return false; } });
+      Object.defineProperty(Document.prototype, 'visibilityState', { configurable: true, get: function () { return 'visible'; } });
+      Object.defineProperty(Document.prototype, 'webkitHidden', { configurable: true, get: function () { return false; } });
+      Object.defineProperty(Document.prototype, 'webkitVisibilityState', { configurable: true, get: function () { return 'visible'; } });
+    } catch (e) { /* ignore */ }
+    window.addEventListener('visibilitychange', function (e) { e.stopImmediatePropagation(); }, true);
+    window.addEventListener('webkitvisibilitychange', function (e) { e.stopImmediatePropagation(); }, true);
+  }
+
+  // ---- Picture in Picture
+  function pipNow() {
+    var v = mainVideo();
+    if (!v || v.paused || !v.webkitSupportsPresentationMode || !v.webkitSupportsPresentationMode('picture-in-picture')) return 'none';
+    try {
+      v.disablePictureInPicture = false;
+      v.removeAttribute('disablepictureinpicture');
+      if (v.webkitPresentationMode !== 'picture-in-picture') v.webkitSetPresentationMode('picture-in-picture');
+      return 'pip';
+    } catch (e) { return 'error'; }
+  }
+
+  function inlineNow() {
+    var vids = qsa('video');
+    for (var i = 0; i < vids.length; i++) {
+      if (vids[i].webkitPresentationMode === 'picture-in-picture') {
+        try { vids[i].webkitSetPresentationMode('inline'); } catch (e) { /* ignore */ }
+      }
+    }
+    return 'ok';
+  }
+
+  function leaveNow(allowPip) {
+    if (allowPip && pipNow() === 'pip') return 'pip';
+    var media = qsa('video,audio');
+    for (var i = 0; i < media.length; i++) {
+      if (media[i].webkitPresentationMode !== 'picture-in-picture') { try { media[i].pause(); } catch (e) { /* ignore */ } }
+    }
+    return 'paused';
+  }
+
+  // ---- Mini player (runs inside the second, mini web view)
+  function setupMini() {
+    var css = [
+      'html,body{background:#000!important;overflow:hidden!important}',
+      'body>*:not(.detox-mini-video){visibility:hidden!important}',
+      '.detox-mini-video{position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;' +
+        'object-fit:contain!important;z-index:2147483647!important;background:#000!important;visibility:visible!important;' +
+        'transform:none!important;margin:0!important}'
+    ].join('\n');
+    var st = document.createElement('style');
+    st.textContent = css;
+    setInterval(function () {
+      var parent = document.head || document.documentElement;
+      if (parent && !st.isConnected) parent.appendChild(st);
+      var v = mainVideo();
+      if (!v || !document.body) return;
+      if (v.parentNode !== document.body) document.body.appendChild(v);
+      if (!v.classList.contains('detox-mini-video')) v.classList.add('detox-mini-video');
+      if (v.paused && !S.miniPaused && v.readyState >= 2) { try { v.play(); } catch (e) { /* ignore */ } }
+    }, 400);
+  }
+
+  function miniApi() {
+    return {
+      miniTime: function () { var v = mainVideo(); return v ? String(v.currentTime || 0) : '0'; },
+      miniToggle: function () {
+        var v = mainVideo();
+        if (!v) return 'none';
+        if (v.paused) { S.miniPaused = false; try { v.play(); } catch (e) { /* ignore */ } return 'playing'; }
+        S.miniPaused = true;
+        v.pause();
+        return 'paused';
+      },
+      pip: pipNow,
+      inline: inlineNow,
+      leave: leaveNow
+    };
+  }
+
+  // ---- Shrinking a playing video into the mini player (main YouTube page)
+  function watchId() {
+    try { return new URLSearchParams(location.search).get('v'); } catch (e) { return null; }
+  }
+
+  function minimizeNow(goBack, id) {
+    var v = mainVideo();
+    id = id || watchId();
+    if (!v || !id) return false;
+    var time = v.currentTime || 0;
+    try { v.pause(); } catch (e) { /* ignore */ }
+    post({ type: 'minimize', id: id, time: time });
+    if (goBack) {
+      if (history.length > 1) history.back(); else location.assign('/');
+    }
+    return true;
+  }
+
+  // leaving a watch page while the video plays → keep it going in the mini player
+  function leavingWatch(fromPath, newPath, id) {
+    if (S.site !== 'youtube' || !S.prefs.miniPlayer) return;
+    if (!/^\/watch/.test(fromPath || '') || /^\/watch/.test(newPath || '')) return;
+    var v = mainVideo();
+    if (v && !v.paused) minimizeNow(false, id);
+  }
+
+  // pulling down on the player shrinks it, like the YouTube app
+  function setupPullDown() {
+    var start = null;
+    document.addEventListener('touchstart', function (e) {
+      start = null;
+      if (!S.prefs.miniPlayer || !/^\/watch/.test(location.pathname) || e.touches.length !== 1) return;
+      var v = mainVideo();
+      if (!v) return;
+      var box = (v.closest('#player-container-id, .player-container, ytm-player, #player') || v).getBoundingClientRect();
+      var t = e.touches[0];
+      if (t.clientY >= box.top && t.clientY <= box.bottom) start = { x: t.clientX, y: t.clientY };
+    }, { passive: true, capture: true });
+    document.addEventListener('touchmove', function (e) {
+      if (!start || !e.touches.length) return;
+      var t = e.touches[0];
+      if (t.clientY - start.y > 70 && Math.abs(t.clientX - start.x) < 50) {
+        start = null;
+        minimizeNow(true);
+      }
+    }, { passive: true, capture: true });
   }
 
   function active(rule) {
@@ -145,6 +329,27 @@
     el.style.setProperty('display', 'none', 'important');
   }
 
+  // Feed items are only hidden while they're still below the screen (or right after a page
+  // opens), so the feed never shifts under your thumb. Items hidden once stay hidden when the
+  // site re-renders them, so the site's own layout maths stays consistent.
+  function itemKey(el) {
+    var a = el.querySelector('a[href^="/p/"], a[href^="/reel/"], a[href^="/reels/"], a[href*="/posts/"], a[href*="story_fbid"], a[href^="/watch?v="], a[href^="/shorts/"]');
+    if (a) return a.getAttribute('href');
+    return norm(el.textContent).slice(0, 120);
+  }
+
+  function hideItem(el, why) {
+    if (!el || el.hasAttribute(HIDDEN)) return;
+    var key = itemKey(el);
+    if (!key || !S.hiddenKeys[key]) {
+      var r = el.getBoundingClientRect();
+      var onOrAboveScreen = r.height > 0 && r.top < (window.innerHeight || 800) + 40;
+      if (onOrAboveScreen && Date.now() > S.freshUntil) return;
+      if (key) S.hiddenKeys[key] = true;
+    }
+    mark(el, why);
+  }
+
   function clearMarks() {
     var els = qsa('[' + HIDDEN + ']');
     for (var i = 0; i < els.length; i++) {
@@ -186,6 +391,10 @@
     var page = pageOf(location.pathname);
     var root = document.documentElement;
     if (root && root.getAttribute('data-detox-page') !== page) root.setAttribute('data-detox-page', page);
+    if (page !== S.lastPage) {
+      S.lastPage = page;
+      post({ type: 'page', page: page });
+    }
     return page;
   }
 
@@ -194,7 +403,14 @@
       if (!active(rule) || !onPage(rule, page)) return;
       list(rule.selectors).forEach(function (sel) {
         var els = qsa(sel);
-        for (var i = 0; i < els.length; i++) mark(els[i], 'css');
+        for (var i = 0; i < els.length; i++) {
+          mark(els[i], 'css');
+          if (rule.collapse) {
+            // also hide wrappers that only existed for this element, so neighbours re-space evenly
+            var p = els[i].parentElement;
+            while (p && p !== document.body && p.children.length === 1) { mark(p, 'css'); p = p.parentElement; }
+          }
+        }
       });
     });
   }
@@ -209,7 +425,7 @@
         for (var g = 0; g < groups.length && !target; g++) {
           try { target = links[i].closest(list(groups[g]).join(',')); } catch (e) { target = null; }
         }
-        if (target) mark(target, 'link');
+        if (target) hideItem(target, 'link');
       }
     });
   }
@@ -228,7 +444,7 @@
         S.checks.set(c, n + 1);
         var kids = qsa(rule.child, c);
         for (var k = 0; k < kids.length; k++) {
-          if (words.indexOf(norm(kids[k].textContent)) >= 0) { mark(c, 'text'); break; }
+          if (words.indexOf(norm(kids[k].textContent)) >= 0) { hideItem(c, 'text'); break; }
         }
       }
     });
@@ -291,6 +507,69 @@
     } catch (e) { /* never break the page */ }
   }
 
+  // Hide the feed item (a post, a carousel) that holds an exact text such as "Sponsored" or "Reels".
+  function findTextAll(texts, limit) {
+    var out = [];
+    if (!document.body) return out;
+    var w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    var n;
+    while ((n = w.nextNode()) && out.length < (limit || 60)) {
+      var v = n.nodeValue;
+      if (v && v.length < 60 && texts.indexOf(norm(v)) >= 0 && n.parentElement &&
+          !n.parentElement.closest('[' + HIDDEN + ']')) out.push(n.parentElement);
+    }
+    return out;
+  }
+
+  function feedItemOf(el, rule) {
+    var vh = window.innerHeight || 800;
+    var minSiblings = rule.minSiblings || 3;
+    for (var depth = 0; el && el.parentElement && el !== document.body && depth < 25; depth++) {
+      var p = el.parentElement;
+      if (p.children.length >= minSiblings) {
+        var h = el.getBoundingClientRect().height;
+        var linksOK = !rule.links || qsa(rule.links, el).length >= (rule.minLinks || 1);
+        if (h >= 80 && h <= vh * 2.5 && linksOK) {
+          // never hide navigation bars or headers
+          if (el.querySelector('nav, [role="navigation"], [role="tablist"], header')) return null;
+          return el;
+        }
+      }
+      el = p;
+    }
+    return null;
+  }
+
+  function runItemsWithText(page) {
+    list(R().hideItemsWithText).forEach(function (rule, idx) {
+      if (!active(rule) || !onPage(rule, page)) return;
+      var key = 'items' + idx, now = Date.now();
+      if (now - (S.markerAt[key] || 0) < 1000) return;   // text search is the expensive part
+      S.markerAt[key] = now;
+      findTextAll(list(rule.texts)).forEach(function (el) {
+        var item = feedItemOf(el, rule);
+        if (item) hideItem(item, 'item');
+      });
+    });
+  }
+
+  // Hide a small bar holding an exact text (e.g. "Use the app"): the largest ancestor no taller than maxHeight.
+  function runBanners(page) {
+    list(R().hideBanners).forEach(function (rule, idx) {
+      if (!active(rule) || !onPage(rule, page)) return;
+      var key = 'banner' + idx, now = Date.now();
+      if (now - (S.markerAt[key] || 0) < 1000) return;
+      S.markerAt[key] = now;
+      var max = rule.maxHeight || 90;
+      findTextAll(list(rule.texts), 10).forEach(function (el) {
+        var target = el;
+        while (target.parentElement && target.parentElement !== document.body &&
+               target.parentElement.getBoundingClientRect().height <= max) target = target.parentElement;
+        mark(target, 'banner');
+      });
+    });
+  }
+
   function findText(texts) {
     if (!document.body) return null;
     var w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -317,7 +596,7 @@
       if (!marker) return;
       var conts = qsa(rule.container);
       for (var i = 0; i < conts.length; i++) {
-        if (marker.compareDocumentPosition(conts[i]) & Node.DOCUMENT_POSITION_FOLLOWING) mark(conts[i], 'after');
+        if (marker.compareDocumentPosition(conts[i]) & Node.DOCUMENT_POSITION_FOLLOWING) hideItem(conts[i], 'after');
       }
     });
   }
@@ -327,48 +606,46 @@
     if (document.hidden) return;   // rescanned on visibilitychange
     try {
       if (!S.style || !S.style.isConnected) installStyle();
-      lockZoom();
       var page = setPage();
       runSelectors(page);
       runContainers(page);
       runBranches(page);
       runChildText(page);
+      runItemsWithText(page);
+      runBanners(page);
       runAfterText(page);
       reportEdges();
     } catch (e) { /* never break the page */ }
   }
 
   function schedule(delay) {
-    if (!S.timer) S.timer = setTimeout(scan, delay || 200);
+    if (!S.timer) S.timer = setTimeout(scan, delay || 300);
   }
 
   function changed() {
     if (redirect(location.href, true)) return;
+    var onWatch = S.site === 'youtube' && /^\/watch/.test(location.pathname);
+    if (onWatch) {
+      var id = watchId();
+      if (id && id !== S.watchId) { S.watchId = id; post({ type: 'watching', id: id }); }
+    }
     if (location.pathname === S.path) { schedule(); return; }
     S.path = location.pathname;
     S.markers = {};
     S.markerAt = {};
     S.checks = new WeakMap();
+    S.freshUntil = Date.now() + 1500;
     clearMarks();
     setPage();
     schedule();
     edgesSoon();
   }
 
-  // Edge colours: sampled up to every animation frame (~12 times a second at most) while
-  // anything moves, plus a trailing check once transitions settle.
-  var edgeRaf = 0, edgeLast = 0, edgeTrail = null;
+  // Edge colours (used for the bottom strip): checked once movement settles, never per frame.
+  var edgeTrail = null;
   function edgesSoon() {
-    var now = Date.now();
-    if (!edgeRaf && now - edgeLast > 80) {
-      edgeRaf = requestAnimationFrame(function () {
-        edgeRaf = 0;
-        edgeLast = Date.now();
-        reportEdges();
-      });
-    }
     clearTimeout(edgeTrail);
-    edgeTrail = setTimeout(reportEdges, 350);
+    edgeTrail = setTimeout(reportEdges, 250);
   }
 
   // ------------------------------------------------------------ video fullscreen
@@ -460,6 +737,7 @@
         if (target && target.origin === location.origin) {
           if (swipeLocked(location.pathname, target.pathname)) { location.replace(location.href); return; }
           if (redirect(target.href, name === 'replaceState')) return;
+          leavingWatch(location.pathname, target.pathname, S.watchId);
         }
       }
       var res = orig.apply(this, arguments);
@@ -467,7 +745,12 @@
       return res;
     };
   });
-  window.addEventListener('popstate', changed);
+  window.addEventListener('popstate', function () {
+    leavingWatch(S.path, location.pathname, S.watchId);
+    if (!/^\/watch/.test(location.pathname)) S.watchId = null;
+    changed();
+  });
+  if (S.site === 'youtube') setupPullDown();
 
   // catch taps on links that would be redirected, before the site's own router sees them
   document.addEventListener('click', function (e) {
@@ -488,7 +771,7 @@
 
   installStyle();
   changed();
-  new MutationObserver(function () { schedule(); edgesSoon(); })
+  new MutationObserver(function () { schedule(); })
     .observe(document.documentElement, { childList: true, subtree: true });
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) { S.edges = null; schedule(50); edgesSoon(); }
@@ -530,6 +813,9 @@
       return enterFullscreen();
     },
     exitFullscreen: exitFullscreen,
+    pip: pipNow,
+    inline: inlineNow,
+    leave: leaveNow,
     status: function () {
       return 'site=' + S.site + ' page=' + pageOf(location.pathname) +
         ' hidden=' + qsa('[' + HIDDEN + ']').length + ' rules=v' + (S.rules.version || '?');
