@@ -1,0 +1,114 @@
+name: TestFlight
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "filters/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  BUNDLE_ID: com.yali.SocialsDetox
+  TEAM_ID: MAYMH8P9BH
+  SCHEME: SocialsDetox
+
+jobs:
+  testflight:
+    runs-on: macos-26
+    timeout-minutes: 75
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | grep -vi beta | sort -V | tail -1)
+          if [ -n "$XCODE" ]; then sudo xcode-select -s "$XCODE"; fi
+          xcodebuild -version | tee "$RUNNER_TEMP/xcode.log"
+
+      - name: Install tools
+        run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet pyjwt cryptography
+          echo "PY=$RUNNER_TEMP/venv/bin/python" >> "$GITHUB_ENV"
+
+      - name: Prepare API key
+        id: key
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: $PY ci/asc.py write-key
+
+      - name: Signing
+        id: signing
+        run: $PY ci/asc.py setup-signing
+
+      - name: Generate project
+        id: project
+        run: xcodegen generate
+
+      - name: Archive
+        id: archive
+        run: |
+          mkdir -p build
+          BUILD_NUMBER=$(( GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT ))
+          echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
+          set +e
+          xcodebuild archive \
+            -project SocialsDetox.xcodeproj -scheme "$SCHEME" -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath build/App.xcarchive \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="$TEAM_ID" \
+            CODE_SIGN_IDENTITY="Apple Distribution" \
+            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME" \
+            OTHER_CODE_SIGN_FLAGS="--keychain $KEYCHAIN_PATH" \
+            > build/archive.log 2>&1
+          STATUS=$?
+          grep -E "error:|\*\* ARCHIVE" build/archive.log | head -80
+          exit $STATUS
+
+      - name: Export IPA
+        id: export
+        run: |
+          set +e
+          xcodebuild -exportArchive -archivePath build/App.xcarchive \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath build/export > build/export.log 2>&1
+          STATUS=$?
+          tail -30 build/export.log
+          exit $STATUS
+
+      - name: Upload to TestFlight
+        id: upload
+        run: |
+          set +e
+          IPA=$(ls build/export/*.ipa | head -1)
+          xcrun altool --upload-app --type ios --file "$IPA" \
+            --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" > build/upload.log 2>&1
+          STATUS=$?
+          tail -30 build/upload.log
+          exit $STATUS
+
+      - name: Wait for processing, set up testers
+        id: testers
+        run: $PY ci/asc.py finish
+
+      - name: Clean up signing
+        if: always() && steps.signing.outcome != 'skipped'
+        run: $PY ci/asc.py cleanup-signing
+
+      - name: Report status
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_STATUS: ${{ job.status }}
+          OUTCOMES: "key=${{ steps.key.outcome }} signing=${{ steps.signing.outcome }} project=${{ steps.project.outcome }} archive=${{ steps.archive.outcome }} export=${{ steps.export.outcome }} upload=${{ steps.upload.outcome }} testflight=${{ steps.testers.outcome }}"
+        run: bash ci/report.sh
