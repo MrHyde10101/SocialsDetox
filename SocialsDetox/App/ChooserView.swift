@@ -66,7 +66,7 @@ struct ChooserView: View {
 
             Spacer(minLength: 0)
 
-            Text("Two-finger double-tap anywhere to come back here.\nLong-press the app icon to jump straight in.")
+            Text("Swipe in from the right edge to switch apps.\nSwipe from the left edge on the first page to come back here.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -129,22 +129,16 @@ struct PressableStyle: ButtonStyle {
 /// Shown only if a site is still loading when you pick it (instead of a blank white page).
 struct LoadingCover: View {
     let site: Site
-    let progress: Double
 
     var body: some View {
-        ZStack(alignment: .top) {
+        ZStack {
             Color(uiColor: .systemBackground).ignoresSafeArea()
-            ProgressView(value: min(max(progress, 0.05), 1))
-                .progressViewStyle(.linear)
-                .tint(Color.secondary)
-            VStack(spacing: 10) {
+            VStack(spacing: 14) {
                 Image(systemName: site.symbol)
                     .font(.system(size: 34, weight: .semibold))
-                Text(site.title)
-                    .font(.headline)
+                    .foregroundStyle(.secondary)
+                ProgressView()
             }
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }

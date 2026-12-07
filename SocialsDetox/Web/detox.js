@@ -26,7 +26,7 @@
   // no tap flashes, no long-press link menus, no text-selection loupe (inputs still work).
   var APP_CSS = [
     'html{-webkit-tap-highlight-color:rgba(0,0,0,0)!important;-webkit-text-size-adjust:100%}',
-    'a,img,video{-webkit-touch-callout:none!important}',
+    'a,img,video{-webkit-touch-callout:none!important;-webkit-user-drag:none!important}',
     'body{-webkit-user-select:none;user-select:none}',
     'input,textarea,[contenteditable],[contenteditable] *{-webkit-user-select:text;user-select:text}'
   ].join('\n');
@@ -234,6 +234,61 @@
     });
   }
 
+  // Hide whole branches that hold certain links, but never a branch containing a "keep" element
+  // (e.g. the Explore grid goes, the search bar above it stays).
+  function runBranches(page) {
+    list(R().hideBranches).forEach(function (rule) {
+      if (!active(rule) || !onPage(rule, page)) return;
+      var root = (rule.within && document.querySelector(rule.within)) || document.body;
+      if (!root) return;
+      var keep = qsa(rule.keep || 'input', root);
+      if (!keep.length) return;   // nothing to protect: don't risk hiding the whole page
+      var hasKeep = function (el) {
+        for (var k = 0; k < keep.length; k++) if (el.contains(keep[k])) return true;
+        return false;
+      };
+      list(rule.links).forEach(function (sel) {
+        var links = qsa(sel, root);
+        for (var i = 0; i < links.length; i++) {
+          var el = links[i], top = null;
+          while (el && el !== root && !hasKeep(el)) { top = el; el = el.parentElement; }
+          if (top) mark(top, 'branch');
+        }
+      });
+    });
+  }
+
+  // Report the page's colours at the very top and bottom, so the app can paint the
+  // status-bar and home-indicator areas to match (follows light/dark mode by itself).
+  function opaque(c) {
+    if (!c || c === 'transparent') return false;
+    var m = c.match(/[\d.]+/g);
+    if (!m || m.length < 3) return false;
+    return m.length < 4 || parseFloat(m[3]) > 0.05;
+  }
+
+  function bgAt(x, y) {
+    var el = document.elementFromPoint(x, y);
+    while (el && el.nodeType === 1) {
+      var c = getComputedStyle(el).backgroundColor;
+      if (opaque(c)) return c;
+      el = el.parentElement;
+    }
+    return '';
+  }
+
+  function reportEdges() {
+    if (!document.body || document.hidden) return;
+    var w = window.innerWidth, h = window.innerHeight;
+    var top = bgAt(w / 2, 1) || bgAt(6, 1);
+    var bottom = bgAt(w / 2, h - 1) || bgAt(6, h - 1);
+    var key = top + '|' + bottom;
+    if (key !== S.edges) {
+      S.edges = key;
+      post({ type: 'edges', top: top, bottom: bottom });
+    }
+  }
+
   function findText(texts) {
     if (!document.body) return null;
     var w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -274,8 +329,10 @@
       var page = setPage();
       runSelectors(page);
       runContainers(page);
+      runBranches(page);
       runChildText(page);
       runAfterText(page);
+      reportEdges();
     } catch (e) { /* never break the page */ }
   }
 
@@ -385,6 +442,17 @@
   changed();
   new MutationObserver(function () { schedule(); }).observe(document.documentElement, { childList: true, subtree: true });
   document.addEventListener('visibilitychange', function () { if (!document.hidden) schedule(50); });
+  var edgeTimer = null;
+  window.addEventListener('scroll', function () {
+    if (!edgeTimer) edgeTimer = setTimeout(function () { edgeTimer = null; reportEdges(); }, 250);
+  }, { passive: true });
+  window.addEventListener('resize', function () { schedule(100); });
+  try {
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
+      S.edges = null;
+      setTimeout(reportEdges, 300);
+    });
+  } catch (e) { /* older engines */ }
   setInterval(function () { if (location.pathname !== S.path) changed(); }, 800);
 
   window.__detox = {

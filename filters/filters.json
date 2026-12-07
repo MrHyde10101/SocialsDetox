@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "updated": "2026-12-07",
   "notes": "Data only. One selector per string, no commas inside a selector. Pages are matched in order against location.pathname. Bump version for the app to pick up changes.",
   "instagram": {
@@ -45,11 +45,6 @@
       {
         "match": "^/reels(/.*)?$",
         "to": "/"
-      },
-      {
-        "match": "^/explore/?$",
-        "to": "/explore/search/",
-        "unlessPref": "exploreGrid"
       }
     ],
     "noSwipe": [
@@ -75,6 +70,20 @@
           "home"
         ],
         "unlessPref": "followedReels"
+      }
+    ],
+    "hideBranches": [
+      {
+        "links": [
+          "a[href^='/p/']",
+          "a[href^='/reel/']"
+        ],
+        "keep": "input, a[href^='/explore/search'], [role='search'], [aria-label*='earch']",
+        "within": "main",
+        "onlyPages": [
+          "explore"
+        ],
+        "unlessPref": "exploreGrid"
       }
     ],
     "hideIfChildText": [
@@ -202,6 +211,7 @@
         "exceptPagesPref": "subscriptionShorts"
       }
     ],
+    "hideBranches": [],
     "hideIfChildText": [
       {
         "container": "ytm-pivot-bar-item-renderer",

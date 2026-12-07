@@ -4,8 +4,17 @@ import WebKit
 /// Owns one long-lived web view per site, so switching keeps your place.
 @MainActor
 final class WebViewStore: NSObject, ObservableObject {
+    struct EdgeColors: Equatable {
+        var top: UIColor?
+        var bottom: UIColor?
+    }
+
     @Published var requestedSite: Site?
     @Published var chooserRequests = 0
+    /// Horizontal offset while swiping in from the right edge to switch apps (0 or negative).
+    @Published var switchDrag: CGFloat = 0
+    @Published var switchCommits = 0
+    @Published private(set) var edges: [Site: EdgeColors] = [:]
     @Published private(set) var ready: Set<Site> = []
     @Published private(set) var progress: [Site: Double] = [:]
     @Published private(set) var backgrounds: [Site: UIColor] = [:]
@@ -23,6 +32,7 @@ final class WebViewStore: NSObject, ObservableObject {
     private var observations: [NSKeyValueObservation] = []
     private var lastNativeRedirect: (url: URL, time: Date)?
     private let selection = UISelectionFeedbackGenerator()
+    private var switchPastThreshold = false
 
     override init() {
         super.init()
@@ -61,6 +71,8 @@ final class WebViewStore: NSObject, ObservableObject {
         webView.backgroundColor = .systemBackground
         webView.scrollView.backgroundColor = .systemBackground
         webView.scrollView.keyboardDismissMode = .interactive
+        webView.scrollView.showsHorizontalScrollIndicator = false
+        webView.hideFormAccessoryBar()
         if #available(iOS 16.4, *) { webView.isInspectable = true }
 
         let refresh = UIRefreshControl()
@@ -70,13 +82,19 @@ final class WebViewStore: NSObject, ObservableObject {
         }, for: .valueChanged)
         webView.scrollView.refreshControl = refresh
 
-        // Two-finger double-tap anywhere → back to the chooser.
-        let twoFinger = UITapGestureRecognizer(target: self, action: #selector(twoFingerDoubleTap))
-        twoFinger.numberOfTouchesRequired = 2
-        twoFinger.numberOfTapsRequired = 2
-        twoFinger.cancelsTouchesInView = false
-        twoFinger.delegate = self
-        webView.addGestureRecognizer(twoFinger)
+        // Thumb gestures: swipe in from the right edge → other app;
+        // swipe from the left edge on the first page → back to the chooser.
+        let rightEdge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(rightEdgePan(_:)))
+        rightEdge.edges = .right
+        rightEdge.delegate = self
+        webView.addGestureRecognizer(rightEdge)
+        webView.scrollView.panGestureRecognizer.require(toFail: rightEdge)
+
+        let leftEdge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(leftEdgePan(_:)))
+        leftEdge.edges = .left
+        leftEdge.delegate = self
+        webView.addGestureRecognizer(leftEdge)
+        webView.scrollView.panGestureRecognizer.require(toFail: leftEdge)
 
         observations.append(webView.observe(\.themeColor, options: [.initial, .new]) { [weak self] _, _ in
             Task { @MainActor in self?.updateBackground(site) }
@@ -117,9 +135,42 @@ final class WebViewStore: NSObject, ObservableObject {
         views.first { $0.value === webView }?.key
     }
 
-    @objc private func twoFingerDoubleTap() {
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        chooserRequests += 1
+    @objc private func rightEdgePan(_ gesture: UIScreenEdgePanGestureRecognizer) {
+        guard let view = gesture.view else { return }
+        let width = max(view.bounds.width, 1)
+        let dx = min(0, gesture.translation(in: view).x)
+        let threshold = width * 0.3
+        switch gesture.state {
+        case .began:
+            switchPastThreshold = false
+            switchDrag = dx
+        case .changed:
+            switchDrag = dx
+            let past = dx < -threshold
+            if past != switchPastThreshold {
+                switchPastThreshold = past
+                selection.selectionChanged()
+            }
+        case .ended:
+            if dx < -threshold || gesture.velocity(in: view).x < -500 {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.95)) { switchDrag = -width }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) { [weak self] in
+                    self?.switchCommits += 1
+                }
+            } else {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { switchDrag = 0 }
+            }
+        default:
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { switchDrag = 0 }
+        }
+    }
+
+    @objc private func leftEdgePan(_ gesture: UIScreenEdgePanGestureRecognizer) {
+        guard gesture.state == .ended, let view = gesture.view else { return }
+        if gesture.translation(in: view).x > 80 || gesture.velocity(in: view).x > 600 {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            chooserRequests += 1
+        }
     }
 
     // MARK: Actions
@@ -131,8 +182,10 @@ final class WebViewStore: NSObject, ObservableObject {
 
     func activate(_ site: Site) {
         loadIfNeeded(site)
-        for (other, webView) in views where other != site {
-            pauseMedia(in: webView)
+        for (other, webView) in views {
+            // Only one scroll view may claim "tap the status bar to scroll to top".
+            webView.scrollView.scrollsToTop = (other == site)
+            if other != site { pauseMedia(in: webView) }
         }
     }
 
@@ -237,15 +290,29 @@ final class WebViewStore: NSObject, ObservableObject {
 // MARK: - Gestures and messages
 
 extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let edge = gestureRecognizer as? UIScreenEdgePanGestureRecognizer,
+              let webView = edge.view as? WKWebView else { return true }
+        // On the left edge, WebKit's own back-swipe wins whenever there is a page to go back to.
+        if edge.edges == .left { return !webView.canGoBack }
+        return true
+    }
+
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-        true
+        !(otherGestureRecognizer is UIPanGestureRecognizer)
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         if (message.body as? String) == "tab" {
             selection.selectionChanged()
+            return
         }
+        guard let body = message.body as? [String: Any], body["type"] as? String == "edges",
+              let webView = message.webView, let site = site(of: webView) else { return }
+        let colors = EdgeColors(top: UIColor(css: body["top"] as? String ?? ""),
+                                bottom: UIColor(css: body["bottom"] as? String ?? ""))
+        if edges[site] != colors { edges[site] = colors }
     }
 }
 
