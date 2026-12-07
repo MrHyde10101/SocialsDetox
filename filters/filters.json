@@ -1,7 +1,7 @@
 {
-  "version": 6,
+  "version": 7,
   "updated": "2026-12-07",
-  "notes": "Data only. One selector per string, no commas inside a CSS selector. Pages match location.pathname in order. Rule types: pages, tabs, redirects, noSwipe, hide (collapse: also hide wrappers left empty), hideContainers, hideBranches, hideIfChildText, hideItemsWithText (feed item holding an exact text), hideAfterText, hideBanners (small bar holding an exact text). Prefs usable in ifPref/unlessPref: followedReels, exploreGrid, subscriptionShorts, blockAds. Bump version on every change.",
+  "notes": "Data only. One selector per string, no commas inside a CSS selector. Pages match location.pathname in order. Rule types: pages, tabs, redirects, noSwipe, hide (collapse: also hide wrappers left empty), hideContainers, hideBranches, hideIfChildText, hideItemsWithText (feed item holding an exact text), hideAfterText, hideBanners (small bar holding an exact text), moveToBottom (top bar holding >= minLinks of the links moves to the bottom). hideBranches may carry a notice text. Prefs usable in ifPref/unlessPref: followedReels, exploreGrid, subscriptionShorts, blockAds. Bump version on every change.",
   "instagram": {
     "pages": [
       {
@@ -57,6 +57,16 @@
           "a[href^='/reels/']"
         ],
         "collapse": true
+      },
+      {
+        "selectors": [
+          "a[href^='/p/']",
+          "a[href^='/reel/']"
+        ],
+        "onlyPages": [
+          "explore"
+        ],
+        "unlessPref": "exploreGrid"
       }
     ],
     "hideContainers": [
@@ -84,7 +94,8 @@
         "onlyPages": [
           "explore"
         ],
-        "unlessPref": "exploreGrid"
+        "unlessPref": "exploreGrid",
+        "notice": "Explore is hidden in Socials. To show it again, swipe in from the right edge and open Settings."
       }
     ],
     "hideIfChildText": [
@@ -149,6 +160,17 @@
         "ifPref": "blockAds"
       }
     ],
+    "hideBanners": [
+      {
+        "texts": [
+          "Use the app",
+          "Use app",
+          "Open app",
+          "Open the app"
+        ],
+        "maxHeight": 90
+      }
+    ],
     "hideAfterText": [
       {
         "container": "article",
@@ -161,17 +183,7 @@
         ]
       }
     ],
-    "hideBanners": [
-      {
-        "texts": [
-          "Use the app",
-          "Use app",
-          "Open app",
-          "Open the app"
-        ],
-        "maxHeight": 90
-      }
-    ]
+    "moveToBottom": []
   },
   "youtube": {
     "pages": [
@@ -289,8 +301,9 @@
       }
     ],
     "hideItemsWithText": [],
+    "hideBanners": [],
     "hideAfterText": [],
-    "hideBanners": []
+    "moveToBottom": []
   },
   "facebook": {
     "pages": [
@@ -338,7 +351,19 @@
           "a[href^='/reels/']",
           "a[href='/watch/']",
           "a[href='/watch']",
-          "a[href^='/watch/?']"
+          "a[href^='/watch/?']",
+          "a[href*='facebook.com/reels']",
+          "a[href*='facebook.com/watch']",
+          "[role='tablist'] a[href*='/reel']",
+          "[data-detox-moved] a[href*='/reel']",
+          "[role='tab'][aria-label*='Reels']",
+          "[role='tab'][aria-label*='Video']",
+          "[data-detox-moved] [aria-label*='Reels']",
+          "[data-detox-moved] [aria-label*='Video']",
+          "[role='tab'][aria-label*='רילס']",
+          "[role='tab'][aria-label*='וידאו']",
+          "a[aria-label='Reels']",
+          "div[role='button'][aria-label='Reels']"
         ],
         "collapse": true
       }
@@ -381,7 +406,42 @@
         "ifPref": "blockAds"
       }
     ],
+    "hideBanners": [
+      {
+        "texts": [
+          "Open app",
+          "Open in app",
+          "Open the app",
+          "Use app",
+          "Use the app",
+          "Get the app",
+          "Get app",
+          "Open Facebook app",
+          "פתח את האפליקציה",
+          "פתיחה באפליקציה",
+          "פתח באפליקציה"
+        ],
+        "maxHeight": 100
+      }
+    ],
     "hideAfterText": [],
-    "hideBanners": []
+    "moveToBottom": [
+      {
+        "links": [
+          "a[href='/']",
+          "a[href*='home.php']",
+          "a[href*='/friends']",
+          "a[href*='/marketplace']",
+          "a[href*='/notifications']",
+          "a[href*='/bookmarks']",
+          "a[href*='/groups']",
+          "a[href*='/watch']",
+          "a[href*='/messages']",
+          "[role='tab']"
+        ],
+        "minLinks": 3,
+        "maxHeight": 90
+      }
+    ]
   }
 }

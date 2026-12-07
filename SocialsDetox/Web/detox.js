@@ -388,6 +388,9 @@
   }
 
   function clearMarks() {
+    var notes = qsa('.detox-notice');
+    for (var n = 0; n < notes.length; n++) notes[n].remove();
+    if (S.movedBar) { S.movedBar.removeAttribute('style'); S.movedBar.removeAttribute('data-detox-moved'); S.movedBar = null; }
     var els = qsa('[' + HIDDEN + ']');
     for (var i = 0; i < els.length; i++) {
       els[i].removeAttribute(HIDDEN);
@@ -487,6 +490,64 @@
     });
   }
 
+  function addNotice(before, text) {
+    if (!before.parentNode || before.parentNode.querySelector(':scope > .detox-notice')) return;
+    var n = document.createElement('div');
+    n.className = 'detox-notice';
+    n.textContent = text;
+    n.setAttribute('style', 'display:block;padding:36px 28px;text-align:center;font:15px/1.45 -apple-system,system-ui,sans-serif;' +
+      'color:rgb(142,142,142);-webkit-user-select:none;user-select:none');
+    before.parentNode.insertBefore(n, before);
+  }
+
+  // Move a bar of navigation links from the top of the page to the bottom (e.g. Facebook's tabs).
+  function pageBackground() {
+    var els = [document.body, document.documentElement];
+    for (var i = 0; i < els.length; i++) {
+      if (!els[i]) continue;
+      var c = getComputedStyle(els[i]).backgroundColor;
+      if (opaque(c)) return c;
+    }
+    try { return matchMedia('(prefers-color-scheme: dark)').matches ? 'rgb(24,25,26)' : 'rgb(255,255,255)'; } catch (e) { return 'rgb(255,255,255)'; }
+  }
+
+  function runMoveToBottom(page) {
+    list(R().moveToBottom).forEach(function (rule) {
+      if (!active(rule) || !onPage(rule, page)) return;
+      if (S.movedBar && S.movedBar.isConnected) return;
+      var need = rule.minLinks || 3, links = [];
+      list(rule.links).forEach(function (sel) {
+        var found = qsa(sel);
+        for (var i = 0; i < found.length; i++) if (links.indexOf(found[i]) < 0) links.push(found[i]);
+      });
+      if (links.length < need) return;
+      var bar = null;
+      for (var el = links[0].parentElement; el && el !== document.body; el = el.parentElement) {
+        var n = 0;
+        for (var j = 0; j < links.length; j++) if (el.contains(links[j])) n++;
+        if (n >= need) { bar = el; break; }
+      }
+      if (!bar) return;
+      var r = bar.getBoundingClientRect();
+      if (r.height <= 0 || r.height > (rule.maxHeight || 90) || r.top > (window.innerHeight || 800) / 2) return;
+      // position:fixed only sticks to the screen if no ancestor is transformed
+      for (var a = bar.parentElement; a && a !== document.documentElement; a = a.parentElement) {
+        var cs = getComputedStyle(a);
+        if (cs.transform !== 'none' || cs.filter !== 'none' || (cs.willChange || '').indexOf('transform') >= 0) {
+          a.style.setProperty('transform', 'none', 'important');
+          a.style.setProperty('filter', 'none', 'important');
+          a.style.setProperty('will-change', 'auto', 'important');
+        }
+      }
+      var props = { position: 'fixed', top: 'auto', bottom: '0', left: '0', right: '0', 'z-index': '2147483000',
+        background: pageBackground(), 'border-top': '0.5px solid rgba(128,128,128,0.35)', 'padding-bottom': 'env(safe-area-inset-bottom)' };
+      for (var k in props) bar.style.setProperty(k, props[k], 'important');
+      if (document.body) document.body.style.setProperty('padding-bottom', Math.ceil(r.height) + 'px', 'important');
+      bar.setAttribute('data-detox-moved', '1');
+      S.movedBar = bar;
+    });
+  }
+
   // Hide whole branches that hold certain links, but never a branch containing a "keep" element
   // (e.g. the Explore grid goes, the search bar above it stays).
   function runBranches(page) {
@@ -505,7 +566,10 @@
         for (var i = 0; i < links.length; i++) {
           var el = links[i], top = null;
           while (el && el !== root && !hasKeep(el)) { top = el; el = el.parentElement; }
-          if (top) mark(top, 'branch');
+          if (top) {
+            mark(top, 'branch');
+            if (rule.notice) addNotice(top, rule.notice);
+          }
         }
       });
     });
@@ -650,6 +714,7 @@
       runChildText(page);
       runItemsWithText(page);
       runBanners(page);
+      runMoveToBottom(page);
       runAfterText(page);
       reportEdges();
     } catch (e) { /* never break the page */ }
@@ -672,7 +737,6 @@
     S.markerAt = {};
     S.checks = new WeakMap();
     S.freshUntil = Date.now() + 1500;
-    clearMarks();
     setPage();
     schedule();
     edgesSoon();
@@ -839,6 +903,7 @@
     update: function (rules, prefs) {
       if (rules) S.rules = rules;
       if (prefs) S.prefs = prefs;
+      clearMarks();
       installStyle();
       S.path = null;
       changed();
