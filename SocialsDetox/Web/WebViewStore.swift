@@ -225,6 +225,12 @@ final class WebViewStore: NSObject, ObservableObject {
         let theme: UIColor? = webView.themeColor
         let under: UIColor? = webView.underPageBackgroundColor
         backgrounds[site] = theme ?? under ?? .systemBackground
+        // behind the page, its own colour: a white site in dark mode had black showing at its edges
+        // while loading (Facebook's splash, Yali 18:07)
+        if let under, webView.backgroundColor != under {
+            webView.backgroundColor = under
+            webView.scrollView.backgroundColor = under
+        }
     }
 
     private func progressChanged(_ site: Site) {

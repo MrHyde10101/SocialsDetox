@@ -312,6 +312,7 @@
       if (!v || !document.body) return;
       if (v.parentNode !== document.body) document.body.appendChild(v);
       if (!v.classList.contains('detox-mini-video')) v.classList.add('detox-mini-video');
+      fitMiniVideo(v);
       if (v.paused && !S.miniPaused && v.readyState >= 2) { try { v.play(); } catch (e) { /* ignore */ } }
       // YouTube sometimes autoplays silently; the mini player should have sound (except during an ad)
       if (v.muted && !document.querySelector('.ad-showing, .ad-interrupting')) v.muted = false;
@@ -365,7 +366,13 @@
   // Pulling a playing video down doesn't reload anything: the app moves this very page into the
   // floating player and it switches to showing only the video, so the sound never stops.
   var miniMode = null;
-  var MINI_PROPS = ['transform', 'filter', 'perspective', 'contain', 'will-change', 'backdrop-filter', '-webkit-backdrop-filter'];
+  // (Build 251's recording: the video sat 48 px down in the mini player, the height of YouTube's top
+  // bar: its player box held the video in place through a property not in the first list, such as
+  // container queries or the separate translate/scale. Now every one of these goes, and the video is
+  // measured and moved into place too: fitMiniVideo.)
+  var MINI_PROPS = ['transform', 'translate', 'rotate', 'scale', 'filter', 'perspective', 'contain', 'container-type',
+    'content-visibility', 'will-change', 'backdrop-filter', '-webkit-backdrop-filter', 'clip-path'];
+  var MINI_NEUTRAL = { 'will-change': 'auto', 'container-type': 'normal', 'content-visibility': 'visible' };
 
   function miniModeCSS() {
     return [
@@ -391,22 +398,42 @@
     var state = miniMode;
     if (!state) return;
     restoreAncestors(state);
-    if (state.video) state.video.classList.remove('detox-mini-video');
+    if (state.video) { state.video.classList.remove('detox-mini-video'); unfitMiniVideo(state.video); }
     state.video = v;
     v.classList.add('detox-mini-video');
     // position:fixed only fills the screen if no ancestor creates its own containing block
     for (var a = v.parentElement; a && a !== document.documentElement; a = a.parentElement) {
-      var cs = getComputedStyle(a);
-      if (cs.transform !== 'none' || cs.filter !== 'none' || cs.perspective !== 'none' ||
-          (cs.contain && cs.contain !== 'none') || /transform|filter|perspective/.test(cs.willChange || '') ||
-          (cs.webkitBackdropFilter && cs.webkitBackdropFilter !== 'none')) {
-        var el = a;
-        state.saved.push({ el: el, props: MINI_PROPS.map(function (p) {
-          return [p, el.style.getPropertyValue(p), el.style.getPropertyPriority(p)];
-        }) });
-        MINI_PROPS.forEach(function (p) { el.style.setProperty(p, p === 'will-change' ? 'auto' : 'none', 'important'); });
-      }
+      var el = a;
+      state.saved.push({ el: el, props: MINI_PROPS.map(function (p) {
+        return [p, el.style.getPropertyValue(p), el.style.getPropertyPriority(p)];
+      }) });
+      MINI_PROPS.forEach(function (p) { el.style.setProperty(p, MINI_NEUTRAL[p] || 'none', 'important'); });
     }
+    fitMiniVideo(v);
+  }
+
+  // The video exactly over the page's visible area: its size from the window, and moved by however
+  // far it measures off from the top left corner.
+  function fitMiniVideo(v) {
+    if (!v || !v.isConnected) return;
+    var w = window.innerWidth || document.documentElement.clientWidth || 0;
+    var h = window.innerHeight || document.documentElement.clientHeight || 0;
+    if (!w || !h) return;
+    var st = v.style;
+    if (st.getPropertyValue('width') !== w + 'px') st.setProperty('width', w + 'px', 'important');
+    if (st.getPropertyValue('height') !== h + 'px') st.setProperty('height', h + 'px', 'important');
+    var r = v.getBoundingClientRect();
+    if (!r.width && !r.height) return;
+    var top = parseFloat(st.getPropertyValue('top')) || 0, left = parseFloat(st.getPropertyValue('left')) || 0;
+    if (Math.abs(r.top) > 0.5) st.setProperty('top', Math.round(top - r.top) + 'px', 'important');
+    if (Math.abs(r.left) > 0.5) st.setProperty('left', Math.round(left - r.left) + 'px', 'important');
+    v.__detoxMiniFit = true;
+  }
+
+  function unfitMiniVideo(v) {
+    if (!v || !v.__detoxMiniFit) return;
+    v.__detoxMiniFit = false;
+    ['top', 'left', 'width', 'height'].forEach(function (p) { v.style.removeProperty(p); });
   }
 
   function enterMini() {
@@ -428,6 +455,7 @@
       var vid = state.video;
       if (!vid) return;
       if (!state.style.isConnected) (document.head || document.documentElement).appendChild(state.style);
+      fitMiniVideo(vid);
       if (vid.paused && !vid.ended && !S.miniPaused && vid.readyState >= 2) resume(vid);
       if (vid.muted && !document.querySelector('.ad-showing, .ad-interrupting')) vid.muted = false;
     }, 500);
@@ -440,7 +468,7 @@
     miniMode = null;
     clearInterval(state.timer);
     restoreAncestors(state);
-    if (state.video) state.video.classList.remove('detox-mini-video');
+    if (state.video) { state.video.classList.remove('detox-mini-video'); unfitMiniVideo(state.video); }
     document.documentElement.classList.remove('detox-mini');
     if (state.style.parentNode) state.style.parentNode.removeChild(state.style);
     S.miniPaused = false;
@@ -1257,6 +1285,24 @@
     try { return matchMedia('(prefers-color-scheme: dark)').matches ? 'rgb(24,25,26)' : 'rgb(255,255,255)'; } catch (e) { return 'rgb(255,255,255)'; }
   }
 
+  // The colour of a bar moved to the bottom: its tabs' own, else the page's around it. (Facebook
+  // sets no colour on its page as a whole: with the phone in dark mode the bar came out black,
+  // the white tabs sitting on it like boxes; Yali, 18:07.) The bar itself is skipped: the app's
+  // own style paints it.
+  function barBackground(bar) {
+    var cands = [];
+    if (bar) {
+      var cells = tabCells(barRow(bar));
+      for (var i = 0; i < cells.length && cands.length < 6; i++) if (!cells[i].hasAttribute(HIDDEN)) cands.push(cells[i]);
+      for (var a = bar.parentElement; a && a !== document.documentElement; a = a.parentElement) cands.push(a);
+    }
+    for (var c = 0; c < cands.length; c++) {
+      var bg = getComputedStyle(cands[c]).backgroundColor;
+      if (opaque(bg)) return bg;
+    }
+    return pageBackground();
+  }
+
   // Height of the home-indicator area: what WebKit reports, or what the app passed in.
   function safeBottom() {
     if (S.safeBottom == null && document.body) {
@@ -1551,12 +1597,13 @@
 
   function updateBars() {
     var root = document.documentElement;
-    var moved = qsa('[data-detox-moved]'), height = 0;
+    var moved = qsa('[data-detox-moved]'), height = 0, refBar = null;
     for (var i = 0; i < moved.length && !height; i++) {
-      if (moved[i].getClientRects().length) height = Math.ceil(moved[i].getBoundingClientRect().height);
+      if (moved[i].getClientRects().length) { height = Math.ceil(moved[i].getBoundingClientRect().height); refBar = moved[i]; }
     }
     if (!height && proxy.el && proxy.el.isConnected) {
       height = parseFloat(proxy.el.style.getPropertyValue('--detox-pin-h')) || 50;
+      refBar = proxy.src;
     }
     if (!height) {
       if (root.hasAttribute('data-detox-bar')) root.removeAttribute('data-detox-bar');
@@ -1564,7 +1611,7 @@
     }
     var b = safeBottom();
     setVar(root, '--detox-safe-b', b + 'px');
-    setVar(root, '--detox-bar-bg', pageBackground());
+    setVar(root, '--detox-bar-bg', barBackground(refBar));
     setVar(root, '--detox-bar-space', (height + b) + 'px');
     if (!root.hasAttribute('data-detox-bar')) root.setAttribute('data-detox-bar', '1');
   }

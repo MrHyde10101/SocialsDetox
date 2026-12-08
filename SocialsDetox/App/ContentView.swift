@@ -240,9 +240,14 @@ struct MiniPlayerView: View {
                     DragGesture(minimumDistance: 6, coordinateSpace: .global)
                         .onChanged { drag = $0.translation }
                         .onEnded { value in
-                            // thrown down off the bottom of the screen: the mini player closes
+                            // thrown down: the mini player closes. A quick enough flick downwards does it from
+                            // anywhere on the screen; a slow drag has to take it past the bottom edge.
                             let landing = baseY + value.predictedEndTranslation.height
-                            if value.translation.height > 20, landing - height / 2 > geo.size.height - 24 {
+                            let down = value.translation.height, across = abs(value.translation.width)
+                            let speed = value.velocity.height
+                            let flicked = down > 24 && speed > 600 && speed > abs(value.velocity.width) * 1.2
+                            let pastEdge = down > 20 && landing - height / 2 > geo.size.height - 24
+                            if (flicked || pastEdge) && down > across * 0.6 {
                                 withAnimation(.easeIn(duration: 0.18)) {
                                     drag = CGSize(width: value.translation.width, height: geo.size.height - baseY + height)
                                 }
