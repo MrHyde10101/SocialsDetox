@@ -14,7 +14,8 @@ struct Prefs: Codable, Equatable {
     var subscriptionShorts = true
     /// Block ads (EasyList/EasyPrivacy, YouTube video ads, Sponsored posts).
     var blockAds = true
-    /// Keep a playing YouTube video going in Picture in Picture when you leave it.
+    /// Keep a playing YouTube video's sound going when you leave the app (no Picture in Picture
+    /// since build 231; the old name keeps the stored choice).
     var pip = true
     /// Shrink YouTube videos into the floating in-app mini player.
     var miniPlayer = true

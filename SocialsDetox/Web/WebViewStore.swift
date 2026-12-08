@@ -20,8 +20,6 @@ final class WebViewStore: NSObject, ObservableObject {
         var started = false
         /// The playing video page itself was moved into the mini player (no reload, no gap in the sound).
         var swapped = false
-        /// Its video floats in Picture in Picture right now (the in-app player hides meanwhile).
-        var floating = false
     }
 
     /// Coming back after this long counts as opening the app fresh: every site on its home page,
@@ -84,8 +82,6 @@ final class WebViewStore: NSObject, ObservableObject {
     private var unmuteAfterLoad = false
     /// What the app did around YouTube video (Settings → Copy YouTube video log).
     private var videoEvents: [String] = []
-    /// Expand the mini player as soon as its video is back from Picture in Picture.
-    private var expandAfterPip = false
 
     private func note(_ event: String) {
         let time = Date().formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
@@ -119,7 +115,9 @@ final class WebViewStore: NSObject, ObservableObject {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         config.allowsInlineMediaPlayback = true
-        config.allowsPictureInPictureMediaPlayback = true
+        // No Picture in Picture (build 231): a floating video isn't detox. Sound can still carry on
+        // in the background (Settings).
+        config.allowsPictureInPictureMediaPlayback = false
         config.mediaTypesRequiringUserActionForPlayback = []
         config.defaultWebpagePreferences.preferredContentMode = .mobile
         // Identify as Safari so the sites (and Google sign-in) treat this like the browser.
@@ -294,17 +292,11 @@ final class WebViewStore: NSObject, ObservableObject {
         for (other, webView) in views {
             // Only one scroll view may claim "tap the status bar to scroll to top".
             webView.scrollView.scrollsToTop = (other == site)
-            if other != site {
-                let allowPip = prefs.pip && other == .youtube && other == previous && mini == nil
-                run("window.__detox && window.__detox.leave(\(allowPip));", in: webView)
-            }
+            // another site's video pauses (its sound would play over this one)
+            if other != site { run("window.__detox && window.__detox.leave();", in: webView) }
         }
-        if site == .youtube {
-            run("window.__detox && window.__detox.inline();", in: views[.youtube])
-            inlineMini()
-        } else if previous == .youtube, mini != nil {
-            // the mini player floats on as PiP while you're in another app (or pauses)
-            run("window.__detox && window.__detox.leave(\(prefs.pip));", in: miniView)
+        if site != .youtube, previous == .youtube, mini != nil {
+            run("window.__detox && window.__detox.leave();", in: miniView)
         }
         checkAlive(site)
     }
@@ -552,33 +544,6 @@ final class WebViewStore: NSObject, ObservableObject {
         run("window.__detox && window.__detox.setMiniVideo && window.__detox.setMiniVideo(\(arg));", in: views[.youtube])
     }
 
-    /// Brings the mini player's video back from Picture in Picture (the app's own doing, so the
-    /// mini player stays small).
-    private func inlineMini() {
-        guard miniView != nil else { return }
-        run("window.__detox && window.__detox.inline();", in: miniView)
-    }
-
-    /// The mini player's video started or stopped floating.
-    private func miniPipChanged(mode: String) {
-        guard mini != nil else { return }
-        let floating = mode == "picture-in-picture"
-        note("mini player video: \(mode)")
-        if floating {
-            if mini?.floating != true { mini?.floating = true }
-            return
-        }
-        guard mini?.floating == true else { return }
-        mini?.floating = false
-        // The video is back in the mini player. (Expanding it right away, build 191, swapped the page
-        // while iOS was still animating the video back: the page was left broken.)
-        if expandAfterPip {
-            expandAfterPip = false
-            // let the video settle back into the page first
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.expandMini() }
-        }
-    }
-
     /// The last page in a video page's history that isn't a video (where you came from).
     private static func browseURL(before webView: WKWebView) -> URL? {
         for item in webView.backForwardList.backList.reversed() {
@@ -612,22 +577,10 @@ final class WebViewStore: NSObject, ObservableObject {
 
     func expandMini() {
         guard let current = mini else { return }
-        if current.floating, miniView != nil {
-            // back from the floating window first; it continues when the video is in the page
-            expandAfterPip = true
-            inlineMini()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
-                guard let self, self.expandAfterPip else { return }
-                self.expandAfterPip = false
-                self.mini?.floating = false
-                self.expandMini()
-            }
-            return
-        }
         run("window.__detox && window.__detox.setMiniVideo && window.__detox.setMiniVideo(null);", in: views[.youtube])
         if current.swapped, let player = miniView {
             // the video page comes back full size, exactly where it was
-            run("window.__detox && window.__detox.exitMini && window.__detox.exitMini(); window.__detox && window.__detox.inline && window.__detox.inline();", in: player)
+            run("window.__detox && window.__detox.exitMini && window.__detox.exitMini();", in: player)
             if let browse = views[.youtube] {
                 browse.scrollView.scrollsToTop = false
                 parkedView = browse
@@ -660,7 +613,6 @@ final class WebViewStore: NSObject, ObservableObject {
 
     func closeMini() {
         guard let current = mini else { return }
-        expandAfterPip = false
         run("window.__detox && window.__detox.setMiniVideo && window.__detox.setMiniVideo(null);", in: views[.youtube])
         if current.swapped, let player = miniView {
             miniView = nil
@@ -687,22 +639,16 @@ final class WebViewStore: NSObject, ObservableObject {
     // MARK: - Background, fresh starts and blank pages
 
     // Notification Center / Control Center only make the app "inactive": the video keeps playing.
-    // Leaving with a YouTube video playing: it goes fullscreen right away, because iOS floats a
-    // fullscreen video in Picture in Picture by itself (never one playing inside a page).
+    // Leaving: the page remembers a video you're watching that's playing.
     @objc private func appWillResignActive() {
         for webView in [views[.youtube], miniView] {
             run("window.__detox && window.__detox.backgrounding && window.__detox.backgrounding();", in: webView)
         }
         note("leaving the app (site: \(activeSite?.rawValue ?? "chooser"), mini player: \(mini == nil ? "no" : mini!.swapped ? "yes" : "separate"))")
-        if prefs.pip, activeSite == .youtube {
-            let playing = mini != nil ? miniView : views[.youtube]
-            evaluate("window.__detox && window.__detox.leaveForPip ? window.__detox.leaveForPip() : 'no script'", in: playing) { [weak self] result in
-                self?.note("float the video: \(result)")
-            }
-        }
     }
 
-    // Really leaving the app: iOS pauses web video, so restart it and the sound carries on.
+    // Really leaving the app: iOS pauses web video, so restart it and the sound carries on
+    // (Settings → "Keep the sound playing when I leave the app").
     @objc private func appDidEnterBackground() {
         wentToBackground = true
         backgroundedAt = Date()
@@ -717,22 +663,11 @@ final class WebViewStore: NSObject, ObservableObject {
         for webView in [views[.youtube], miniView] {
             run("window.__detox && window.__detox.foregrounded && window.__detox.foregrounded();", in: webView)
         }
-        // Coming back from Notification Center leaves a PiP window alone; coming back to the
-        // app after really leaving it brings the video back in.
         let returning = wentToBackground
         wentToBackground = false
         let awayFor = backgroundedAt.map { Date().timeIntervalSince($0) } ?? 0
         backgroundedAt = nil
         note(returning ? "back in the app after \(Int(awayFor)) s" : "active again (Control Center / Notification Center)")
-        if returning, activeSite == .youtube {
-            run("window.__detox && window.__detox.inline();", in: views[.youtube])
-            inlineMini()
-        }
-        // the fullscreen used for leaving goes back into the page (or the mini player); after
-        // Control Center / Notification Center that happens straight away
-        for webView in [views[.youtube], miniView] {
-            run("window.__detox && window.__detox.undoAutoFullscreen && window.__detox.undoAutoFullscreen();", in: webView)
-        }
         guard returning else { return }
         if awayFor >= Self.freshAfter {
             // a moment's wait: a link or quick action that opened the app arrives just after this
@@ -834,11 +769,6 @@ final class WebViewStore: NSObject, ObservableObject {
         }
     }
 
-    /// Floating Picture-in-Picture window for the mini player's video (works outside the app too).
-    func miniPictureInPicture() {
-        run("window.__detox && window.__detox.pip();", in: miniView)
-    }
-
     /// Turning the phone sideways on a YouTube video goes fullscreen; turning it back exits.
     @objc private func deviceRotated() {
         let orientation = UIDevice.current.orientation
@@ -926,7 +856,7 @@ final class WebViewStore: NSObject, ObservableObject {
     /// Everything that happened around YouTube video lately (app and pages), for the clipboard.
     func copyVideoLog() async {
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
-        var parts = ["Socials video log, build \(build), PiP setting \(prefs.pip ? "on" : "off")", "", "App:"] + videoEvents
+        var parts = ["Socials video log, build \(build), background sound \(prefs.pip ? "on" : "off")", "", "App:"] + videoEvents
         for (label, view) in [("YouTube page", views[.youtube]), ("Mini player", miniView)] {
             guard let view else { continue }
             let text: String = await withCheckedContinuation { cont in
@@ -1006,7 +936,6 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
               let webView = message.webView else { return }
         if webView === miniView {
             if type == "miniPlaying", mini != nil { mini?.started = true }
-            if type == "pip" { miniPipChanged(mode: body["mode"] as? String ?? "inline") }
             return
         }
         if webView === parkedView {

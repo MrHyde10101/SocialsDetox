@@ -217,9 +217,6 @@ struct MiniPlayerView: View {
                         store.toggleMiniPlayback()
                     }
                 }
-                .overlay(alignment: .topLeading) {
-                    MiniButton(symbol: "pip.enter") { store.miniPictureInPicture() }
-                }
                 .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
                 .contentShape(Rectangle())
                 .onTapGesture { store.expandMini() }
@@ -237,9 +234,6 @@ struct MiniPlayerView: View {
                 )
                 .position(x: baseX + drag.width, y: baseY + drag.height)
         }
-        // while its video floats in Picture in Picture, only the floating window shows
-        .opacity(store.mini?.floating == true ? 0 : 1)
-        .allowsHitTesting(store.mini?.floating != true)
     }
 }
 

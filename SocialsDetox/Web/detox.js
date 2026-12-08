@@ -26,14 +26,14 @@
   };
   // Height of the home-indicator area in CSS pixels (from the app; WebKit reports 0 to most pages).
   var INSET_BOTTOM = +cfg.insetBottom || 0;
-  // Set while the app itself pauses a video or moves it out of Picture in Picture.
+  // Set while the app itself pauses a video (and while the lock screen's buttons act).
   var own = { mode: false, pause: false };
   function asApp(kind, fn) {
     own[kind] = true;
     try { return fn(); } finally { own[kind] = false; }
   }
   // A short log of what YouTube's video did (Settings → Copy YouTube video log), for fixing
-  // Picture in Picture without a phone to test on.
+  // playback without a phone to test on.
   var vlog = [];
   function vl(msg) {
     if (S.site !== 'youtube') return;
@@ -76,87 +76,42 @@
 
   // ------------------------------------------------------------ YouTube extras
   if (S.site === 'youtube' && S.prefs.blockAds) youtubeAdShield();
+  // S.prefs.pip is the "Keep the sound playing when I leave the app" setting (its old name, so the
+  // stored choice carries over). Picture in Picture itself is gone (build 231, Yali: "this should
+  // be detox anyway"): the app switches it off in its web views.
   if (S.site === 'youtube' && (S.prefs.pip || S.prefs.miniPlayer || cfg.mini)) keepPlayingInBackground();
-  if (S.site === 'youtube' && S.prefs.pip) guardPictureInPicture();
+  if (S.site === 'youtube' && S.prefs.pip) guardBackgroundSound();
 
-  // The app hides its mini player while that video floats in Picture in Picture, and brings it
-  // back (or the full-size page) when the floating window closes.
-  var lastPipMode = null;
-  function reportPip(v) {
-    if (!v || v.tagName !== 'VIDEO') return;
-    setTimeout(function () {
-      var m = modeOf(v);
-      if (m === lastPipMode) return;
-      lastPipMode = m;
-      post({ type: 'pip', mode: m, paused: !!v.paused });
-    }, 0);
-  }
-  if (S.site === 'youtube' && !S.prefs.pip) {
-    window.addEventListener('webkitpresentationmodechanged', function (e) { reportPip(e.target); }, true);
-  }
-
-  // YouTube's mobile site pushes a Picture-in-Picture video straight back into the page (and stops
-  // it) for accounts without Premium: the floating window shows for a second and vanishes. Calls
-  // from the page that end PiP, pause a floating video or forbid PiP are ignored. The app's own
-  // calls, and the buttons on the PiP window (handled by iOS, not the page), still work.
-  function guardPictureInPicture() {
+  // Leaving the app with a video playing: iOS and YouTube's page both try to pause it. Pauses from
+  // the page are ignored while you're outside the app (and for a moment while leaving), so the
+  // sound carries on. The app's own pauses still work, and so do the lock screen's buttons: when
+  // YouTube handles those itself (Media Session), its pause counts as the app's.
+  function guardBackgroundSound() {
     try {
-      var VP = HTMLVideoElement.prototype, MP = HTMLMediaElement.prototype;
-      var floating = function (v) { return modeOf(v) === 'picture-in-picture'; };
-      var setMode = VP.webkitSetPresentationMode;
-      if (setMode) {
-        VP.webkitSetPresentationMode = function (mode) {
-          if (!own.mode && mode !== 'picture-in-picture' && floating(this)) { vl('blocked page: leave PiP'); return; }
-          return setMode.apply(this, arguments);
-        };
-      }
-      var exitPip = Document.prototype.exitPictureInPicture;
-      if (exitPip) {
-        Document.prototype.exitPictureInPicture = function () {
-          if (!own.mode) { vl('blocked page: exitPictureInPicture'); return Promise.resolve(); }
-          return exitPip.apply(this, arguments);
-        };
-      }
-      // the page can't stop a floating video, or one playing while you're outside the app
-      var pause = MP.pause;
+      var MP = HTMLMediaElement.prototype, pause = MP.pause;
       MP.pause = function () {
-        if (!own.pause && (floating(this) || S.inBackground || Date.now() < (S.leavingUntil || 0))) {
-          vl('blocked page: pause');
+        if (!own.pause && (S.inBackground || Date.now() < (S.leavingUntil || 0))) {
+          vl('blocked page: pause (outside the app)');
           return;
         }
         return pause.apply(this, arguments);
       };
-      // YouTube never learns the video floats: it reads "inline", and never hears the change
-      // (this is what the known workaround for YouTube's block does)
-      if (MODE && MODE.get) {
-        Object.defineProperty(VP, 'webkitPresentationMode', {
-          configurable: true,
-          get: function () { var m = MODE.get.call(this); return m === 'picture-in-picture' ? 'inline' : m; }
-        });
+      var ms = navigator.mediaSession;
+      if (ms && ms.setActionHandler) {
+        var setHandler = ms.setActionHandler.bind(ms);
+        ms.setActionHandler = function (action, handler) {
+          if (typeof handler !== 'function') return setHandler(action, handler);
+          return setHandler(action, function () {
+            var self = this, args = arguments;
+            S.remoteAt = Date.now();
+            vl('lock screen: ' + action);
+            return asApp('pause', function () { return handler.apply(self, args); });
+          });
+        };
       }
-      try {
-        Object.defineProperty(Document.prototype, 'pictureInPictureElement', { configurable: true, get: function () { return null; } });
-      } catch (e) { /* ignore */ }
-      ['webkitpresentationmodechanged', 'enterpictureinpicture', 'leavepictureinpicture'].forEach(function (name) {
-        window.addEventListener(name, function (e) {
-          var t = e.target;
-          vl(name + (t && t.tagName === 'VIDEO' ? ' -> ' + modeOf(t) : ''));
-          e.stopImmediatePropagation();
-          if (name === 'webkitpresentationmodechanged') reportPip(t);
-          refitSoon();
-        }, true);
-      });
-      Object.defineProperty(VP, 'disablePictureInPicture', {
-        configurable: true, get: function () { return false; }, set: function () { vl('blocked page: disablePictureInPicture'); }
-      });
-      var setAttr = Element.prototype.setAttribute;
-      Element.prototype.setAttribute = function (name) {
-        if (this instanceof HTMLVideoElement && String(name).toLowerCase() === 'disablepictureinpicture') return;
-        return setAttr.apply(this, arguments);
-      };
-      ['webkitbeginfullscreen', 'webkitendfullscreen', 'play', 'pause', 'ended'].forEach(function (name) {
+      ['play', 'pause', 'ended'].forEach(function (name) {
         document.addEventListener(name, function (e) {
-          if (e.target && e.target.tagName === 'VIDEO') vl(name + ' (' + modeOf(e.target) + (S.inBackground ? ', background' : '') + ')');
+          if (e.target && e.target.tagName === 'VIDEO') vl(name + (S.inBackground ? ' (background)' : ''));
         }, true);
       });
     } catch (e) { vl('guard error ' + e); }
@@ -230,113 +185,27 @@
     window.addEventListener('webkitvisibilitychange', function (e) { e.stopImmediatePropagation(); }, true);
   }
 
-  // ---- Picture in Picture
-  function pipNow() {
-    var v = mainVideo();
-    if (!v || v.paused || !v.webkitSupportsPresentationMode || !v.webkitSupportsPresentationMode('picture-in-picture')) return 'none';
-    try {
-      v.disablePictureInPicture = false;
-      v.removeAttribute('disablepictureinpicture');
-      if (modeOf(v) !== 'picture-in-picture') v.webkitSetPresentationMode('picture-in-picture');
-      return 'pip';
-    } catch (e) { return 'error'; }
-  }
-
-  function inlineNow() {
-    var vids = qsa('video');
-    for (var i = 0; i < vids.length; i++) {
-      if (modeOf(vids[i]) === 'picture-in-picture') {
-        var v = vids[i];
-        asApp('mode', function () { try { v.webkitSetPresentationMode('inline'); } catch (e) { /* ignore */ } });
-      }
-    }
-    return 'ok';
-  }
-
-  function leaveNow(allowPip) {
-    if (allowPip && pipNow() === 'pip') return 'pip';
+  // Switching to another site in the app pauses the video (its sound would play over that site).
+  function leaveNow() {
     var media = qsa('video,audio');
     asApp('pause', function () {
-      for (var i = 0; i < media.length; i++) {
-        if (modeOf(media[i]) !== 'picture-in-picture') { try { media[i].pause(); } catch (e) { /* ignore */ } }
-      }
+      for (var i = 0; i < media.length; i++) { try { media[i].pause(); } catch (e) { /* ignore */ } }
     });
     return 'paused';
   }
 
-  // Leaving the app. iOS floats a video by itself only if it was already fullscreen when you start
-  // leaving (going fullscreen at that moment is too late: tested, the video just paused). So the app
-  // asks for the floating window directly, while it is still on screen.
-  function askToFloat(v, why) {
-    try { v.webkitSetPresentationMode('picture-in-picture'); } catch (e) { vl(why + ': error ' + e); return false; }
-    return true;
-  }
-
-  function floatFromBackground(v, n) {
-    if (!S.inBackground || S.autoPip !== v) return;
-    if (modeOf(v) === 'picture-in-picture') { vl('floating (background try ' + n + ')'); return; }
-    if (n >= 6) { vl('gave up floating after ' + n + ' background tries'); return; }
-    if (v.paused) resume(v);
-    setTimeout(function () {
-      if (!S.inBackground || S.autoPip !== v) return;
-      if (modeOf(v) === 'picture-in-picture') { floatFromBackground(v, n); return; }
-      if (!v.paused) askToFloat(v, 'float in background');
-      vl('background try ' + (n + 1) + ': ' + (v.paused ? 'still paused' : 'asked'));
-      setTimeout(function () { floatFromBackground(v, n + 1); }, 220);
-    }, n === 0 ? 30 : 100);
-  }
-
-  function leaveForPip() {
-    var v = mainVideo();
-    var result = (function () {
-      // only a video you're watching (not a muted preview playing in the home feed)
-      if (!miniMode && !cfg.mini && !/^\/watch/.test(location.pathname)) return 'skip: not a video page';
-      if (!v || v.paused || v.ended) return 'skip: nothing playing';
-      if (modeOf(v) === 'picture-in-picture') return 'skip: already floating';
-      // still loading (no picture yet): iOS accepts the request but shows no window, and the page
-      // then sits on "playing in picture in picture" when you come back (build 181 recording)
-      if (v.readyState < 2 || (v.currentTime || 0) < 0.3) return 'skip: video still loading (t=' + (v.currentTime || 0).toFixed(1) + ', ready ' + v.readyState + ')';
-      if (v.webkitDisplayingFullscreen) return 'already fullscreen (iOS floats it by itself)';
-      S.autoPip = v;
-      S.leavingUntil = Date.now() + 4000;
-      if (!askToFloat(v, 'float')) return 'float request failed';
-      setTimeout(function () {
-        vl('0.4 s after asking: ' + modeOf(v) + (S.inBackground ? ' (in background)' : ''));
-        if (modeOf(v) === 'inline' && !S.inBackground && askToFloat(v, 'float again')) vl('asked again');
-      }, 400);
-      return 'asked to float';
-    })();
-    vl('leaving the app: ' + result);
-    return result;
-  }
-
-  function undoAutoFullscreen() {
-    var floated = S.autoPip;
-    S.autoPip = null;
-    if (floated) {
-      vl('back in the app: ' + modeOf(floated) + (floated.paused ? ', paused' : ', playing'));
-      // back into the page (or the mini player), also right after Control Center
-      if (modeOf(floated) === 'picture-in-picture') {
-        asApp('mode', function () { try { floated.webkitSetPresentationMode('inline'); } catch (e) { /* ignore */ } });
-      }
-    }
-    var v = S.autoFull;
-    S.autoFull = null;
-    if (v && v.webkitDisplayingFullscreen && modeOf(v) !== 'picture-in-picture') {
-      try { v.webkitExitFullscreen(); } catch (e) { /* ignore */ }
-    }
-    refitSoon();
-    return 'ok';
-  }
-
-  // ---- Background playback
+  // ---- Background sound
   // Pulling down Notification Center doesn't touch the video. When the app really goes to the
-  // background, iOS pauses web video; if it was playing, start it again so the sound continues.
+  // background, iOS pauses web video; if a video you were watching was playing, it's started again
+  // so the sound carries on (music and the like). A muted preview in a feed is left alone.
   var bgState = { video: null, until: 0 };
 
   function backgrounding() {
     var v = mainVideo();
-    bgState.video = (v && !v.paused) ? v : null;
+    var watching = !!miniMode || !!cfg.mini || /^\/watch/.test(location.pathname);
+    bgState.video = (v && !v.paused && !v.ended && watching) ? v : null;
+    if (bgState.video && S.prefs.pip) S.leavingUntil = Date.now() + 4000;
+    vl('leaving the app: ' + (bgState.video ? 'video playing' : 'nothing playing'));
     return bgState.video ? 'remembered' : 'idle';
   }
 
@@ -348,13 +217,9 @@
   function enteredBackground() {
     S.inBackground = true;
     var mv = mainVideo();
-    vl('app in background: ' + (mv ? modeOf(mv) + (mv.paused ? ', paused' : ', playing') : 'no video'));
+    vl('app in background: ' + (mv ? (mv.paused ? 'paused' : 'playing') : 'no video'));
     bgState.until = Date.now() + 2500;
-    // The request that works comes right as the app reaches the background, with the video still
-    // playing (iOS pauses web video on the way out, and a paused video can't float). So: keep it
-    // playing, ask, and try again a few times within the first second.
-    if (S.autoPip) floatFromBackground(S.autoPip, 0);
-    else resume(bgState.video);
+    resume(bgState.video);
     return bgState.video ? 'resumed' : 'none';
   }
 
@@ -409,7 +274,7 @@
   }
 
   document.addEventListener('pause', function (e) {
-    if (e.target === bgState.video && Date.now() < bgState.until) {
+    if (e.target === bgState.video && Date.now() < bgState.until && Date.now() - (S.remoteAt || 0) > 1500) {
       setTimeout(function () { resume(bgState.video); }, 60);
     }
   }, true);
@@ -489,10 +354,6 @@
       miniTime: miniTime,
       miniToggle: miniToggle,
       isPlaying: isPlaying,
-      leaveForPip: leaveForPip,
-      undoAutoFullscreen: undoAutoFullscreen,
-      pip: pipNow,
-      inline: inlineNow,
       leave: leaveNow,
       backgrounding: backgrounding,
       enteredBackground: enteredBackground,
@@ -1114,9 +975,9 @@
     removeEnd();
     var notes = qsa('.detox-notice');
     for (var n = 0; n < notes.length; n++) notes[n].remove();
-    var moved = qsa('[data-detox-moved], [data-detox-nomove], [data-detox-tabrow]');
+    var moved = qsa('[data-detox-moved], [data-detox-nomove], [data-detox-tabrow], [data-detox-pinbar], [data-detox-pin]');
     for (var m = 0; m < moved.length; m++) {
-      ['data-detox-moved', 'data-detox-nomove', 'data-detox-tabrow'].forEach(function (a) { moved[m].removeAttribute(a); });
+      ['data-detox-moved', 'data-detox-nomove', 'data-detox-tabrow', 'data-detox-pinbar', 'data-detox-pin'].forEach(function (a) { moved[m].removeAttribute(a); });
     }
     document.documentElement.removeAttribute('data-detox-bar');
     var els = qsa('[' + HIDDEN + ']');
@@ -1152,7 +1013,16 @@
         'bottom:var(--detox-safe-b,0px)!important;width:auto!important;margin:0!important;z-index:2147483000!important;' +
         'background:var(--detox-bar-bg,#fff)!important;border-top:0.5px solid rgba(128,128,128,0.3)!important;' +
         'box-shadow:0 var(--detox-safe-b,0px) 0 0 var(--detox-bar-bg,#fff)!important;transform:none!important}',
-      'html[data-detox-bar] body{padding-bottom:var(--detox-bar-space,0px)!important}'];
+      'html[data-detox-bar] body{padding-bottom:var(--detox-bar-space,0px)!important}',
+      // the tabs of a tabs + header block, each fixed to the bottom (pinTabs), over a strip
+      '[data-detox-pin]{position:fixed!important;top:auto!important;right:auto!important;left:var(--detox-pin-l,0px)!important;' +
+        'width:var(--detox-pin-w,20%)!important;height:var(--detox-pin-h,50px)!important;bottom:var(--detox-safe-b,0px)!important;' +
+        'margin:0!important;z-index:2147483001!important;transform:none!important;translate:none!important}',
+      '[data-detox-pinbar]{height:auto!important;min-height:0!important;transform:none!important}',
+      '[data-detox-pinbar]::after{content:""!important;display:block!important;position:fixed!important;left:0!important;right:0!important;' +
+        'top:auto!important;bottom:0!important;height:calc(var(--detox-pin-h,50px) + var(--detox-safe-b,0px))!important;' +
+        'background:var(--detox-bar-bg,#fff)!important;border-top:0.5px solid rgba(128,128,128,0.3)!important;' +
+        'z-index:2147483000!important;pointer-events:none!important}'];
     list(R().hide).forEach(function (rule) {
       if (!active(rule)) return;
       var prefixes = [''];
@@ -1374,16 +1244,18 @@
       // moved bar that grew a header goes back up, a kept one that lost it can move down.
       var marked = qsa('[data-detox-moved], [data-detox-nomove="mixed"]');
       for (var q = 0; q < marked.length; q++) {
-        var mb = marked[q], mr = mb.getBoundingClientRect();
-        if (!mr.height) continue;   // on a hidden screen
+        var mb = marked[q];
+        if (!barShown(mb)) continue;   // on a hidden screen
+        var mr = mb.getBoundingClientRect();
         // (+2 for rounding only: Facebook's tabs + header block is 94 px against a max of 90)
-        if (mb.hasAttribute('data-detox-moved') && mr.height > max + 2) {
+        if (mb.hasAttribute('data-detox-moved') && (hasHeader(mb) || mr.height > max + 2)) {
           mb.removeAttribute('data-detox-moved');
           if (rule.split && mr.height <= (rule.splitMaxHeight || 130)) markMixed(mb);
-        } else if (mb.getAttribute('data-detox-nomove') === 'mixed' && mr.height <= max &&
+        } else if (mb.getAttribute('data-detox-nomove') === 'mixed' && !hasHeader(mb) &&
                    mb.__detoxMixedAt !== location.pathname) {
           // only on another screen: a header that folds away while you scroll on the same screen
           // must not send the bar back and forth
+          unpinTabs(mb);
           mb.removeAttribute('data-detox-nomove');
         }
       }
@@ -1408,11 +1280,12 @@
           }
           if (!bar) continue;
           var br = bar.getBoundingClientRect();
-          if (br.height > 0 && br.height <= max && br.top < vh / 2) { moveBar(bar); break; }
-          // Facebook's other screens (Marketplace, Friends, Notifications) draw the tabs and the
+          // Facebook's other screens (Marketplace, Groups, Notifications) draw the tabs and the
           // screen's own header (Back, title, Search) in one block: moving it would take the
-          // header along. It stays at the top; its Reels tab still goes (hideTabs below).
-          if (rule.split && br.height > 0 && br.height <= (rule.splitMaxHeight || 130) && br.top < vh / 2 &&
+          // header along. The block stays; its tabs alone go to the bottom (pinTabs below).
+          var mixed = hasHeader(bar) || br.height > max;
+          if (!mixed && br.height > 0 && br.top < vh / 2) { moveBar(bar); break; }
+          if (mixed && rule.split && br.height > 0 && br.height <= (rule.splitMaxHeight || 130) && br.top < vh / 2 &&
               !bar.hasAttribute('data-detox-nomove')) {
             markMixed(bar);
             break;
@@ -1423,8 +1296,14 @@
         // also bars that had to stay at the top: their Video tab goes all the same
         var moved = qsa('[data-detox-moved], [data-detox-nomove]');
         for (var m = 0; m < moved.length; m++) {
-          if (moved[m].getClientRects().length) hideTabs(moved[m], rule.hideTabs);   // not on hidden screens
+          if (barShown(moved[m])) hideTabs(moved[m], rule.hideTabs);   // not on hidden screens
         }
+      }
+      // the tabs of a tabs + header block, each pinned to the bottom (the header stays on top)
+      var mixedBars = qsa('[data-detox-nomove="mixed"]');
+      for (var p = 0; p < mixedBars.length; p++) {
+        if (!rule.pinMixed) { unpinTabs(mixedBars[p]); continue; }
+        if (barShown(mixedBars[p])) pinTabs(mixedBars[p]);
       }
     });
     updateBars();
@@ -1433,6 +1312,98 @@
   function markMixed(bar) {
     bar.setAttribute('data-detox-nomove', 'mixed');
     bar.__detoxMixedAt = location.pathname;
+  }
+
+  // A bar's row: below wrappers that hold nothing else.
+  function barRow(bar) {
+    var row = bar;
+    while (row.children.length === 1) row = row.children[0];
+    return row;
+  }
+
+  // Something in the bar besides its tabs (Facebook's screen header: Back, title, Search).
+  function hasHeader(bar) {
+    var row = barRow(bar), kids = row.children, tabs = 0;
+    for (var i = 0; i < kids.length; i++) if (kids[i].getAttribute('role') === 'tab') tabs++;
+    if (tabs < 3) return false;   // tabs not marked as such: nothing to tell apart
+    for (var k = 0; k < kids.length; k++) {
+      var c = kids[k];
+      if (c.getAttribute('role') === 'tab' || c.hasAttribute(HIDDEN)) continue;
+      if (c.getBoundingClientRect().height >= 20) return true;
+    }
+    return false;
+  }
+
+  // On screen: the bar itself, or (pinned) any of its tabs.
+  function barShown(bar) {
+    if (bar.getClientRects().length) return true;
+    var pinned = bar.querySelectorAll('[data-detox-pin]');
+    for (var i = 0; i < pinned.length; i++) if (pinned[i].getClientRects().length) return true;
+    return false;
+  }
+
+  // Each tab is fixed to the bottom on its own, in even slots across the screen; a strip behind
+  // them (the block's ::after) is the bar's background. Checked like a moved bar: if the tabs
+  // can't sit at the bottom (the screen still sliding in), they go back and it's tried again.
+  var pinTries = new WeakMap();
+  function pinTabs(bar) {
+    var info = pinTries.get(bar);
+    if (info && (info.n >= 8 || Date.now() - info.at < 700)) return;
+    var cells = tabCells(barRow(bar)).filter(function (c) { return !c.hasAttribute(HIDDEN); });
+    if (cells.length < 2) return;
+    var fresh = !bar.hasAttribute('data-detox-pinbar');
+    if (fresh) freeFixed(bar);
+    cells.forEach(function (c) {
+      if (c.hasAttribute('data-detox-pin') && c.__detoxPinW) return;
+      var r = c.getBoundingClientRect();
+      if (r.width && r.height) { c.__detoxPinW = r.width; c.__detoxPinH = r.height; }
+    });
+    var vw = window.innerWidth || 390, slot = vw / cells.length, h = 0;
+    cells.forEach(function (c, k) {
+      var w = Math.min(c.__detoxPinW || slot, slot);
+      h = Math.max(h, c.__detoxPinH || 0);
+      setVar(c, '--detox-pin-l', Math.round(k * slot + (slot - w) / 2) + 'px');
+      setVar(c, '--detox-pin-w', Math.round(w) + 'px');
+      if (c.style.getPropertyValue('translate')) c.style.removeProperty('translate');   // respaceTabs, from before
+      if (!c.hasAttribute('data-detox-pin')) c.setAttribute('data-detox-pin', '1');
+    });
+    setVar(bar, '--detox-pin-h', Math.round(h || 50) + 'px');
+    if (fresh) bar.setAttribute('data-detox-pinbar', '1');
+    updateBars();
+    var target = (window.innerHeight || 800) - safeBottom();
+    var cr = cells[0].getBoundingClientRect();
+    if (Math.abs(cr.bottom - target) > 3) {
+      unpinTabs(bar);
+      info = info || { n: 0, at: 0 };
+      info.n++;
+      info.at = Date.now();
+      pinTries.set(bar, info);
+      bar.setAttribute('data-detox-pintries', String(info.n));   // shows in the outline
+      if (info.n < 8) schedule(800);
+      updateBars();
+    } else if (info) {
+      pinTries.delete(bar);
+      bar.removeAttribute('data-detox-pintries');
+    }
+  }
+
+  function unpinTabs(bar) {
+    if (bar.hasAttribute('data-detox-pinbar')) bar.removeAttribute('data-detox-pinbar');
+    var pinned = bar.querySelectorAll('[data-detox-pin]');
+    for (var i = 0; i < pinned.length; i++) pinned[i].removeAttribute('data-detox-pin');
+  }
+
+  // position:fixed only sticks to the screen if no ancestor creates its own containing block.
+  // Only no-op compositing hints are removed (real offsets are part of how the site animates).
+  function freeFixed(el) {
+    var identity = /^(none|matrix\(1, 0, 0, 1, 0, 0\)|matrix3d\(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1\))$/;
+    for (var a = el.parentElement; a && a !== document.documentElement; a = a.parentElement) {
+      var cs = getComputedStyle(a);
+      if (!identity.test(cs.transform)) continue;
+      if (cs.transform !== 'none') a.style.setProperty('transform', 'none', 'important');
+      if (/transform|filter|perspective/.test(cs.willChange || '')) a.style.setProperty('will-change', 'auto', 'important');
+      if (cs.contain && cs.contain !== 'none') a.style.setProperty('contain', 'none', 'important');
+    }
   }
 
   // A bar that couldn't be pinned yet (on Friends and Marketplace the screen slides in, and while
@@ -1452,16 +1423,7 @@
     updateBars();
     var vh = window.innerHeight || 800, target = vh - safeBottom();
     if (Math.abs(bar.getBoundingClientRect().bottom - target) <= 3) return;
-    // position:fixed only sticks to the screen if no ancestor creates its own containing block.
-    // Only no-op compositing hints are removed (real offsets are part of how the site animates).
-    var identity = /^(none|matrix\(1, 0, 0, 1, 0, 0\)|matrix3d\(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1\))$/;
-    for (var a = bar.parentElement; a && a !== document.documentElement; a = a.parentElement) {
-      var cs = getComputedStyle(a);
-      if (!identity.test(cs.transform)) continue;
-      if (cs.transform !== 'none') a.style.setProperty('transform', 'none', 'important');
-      if (/transform|filter|perspective/.test(cs.willChange || '')) a.style.setProperty('will-change', 'auto', 'important');
-      if (cs.contain && cs.contain !== 'none') a.style.setProperty('contain', 'none', 'important');
-    }
+    freeFixed(bar);
     if (Math.abs(bar.getBoundingClientRect().bottom - target) > 3) {
       // can't be pinned here (yet): leave it where the site put it rather than mid-page
       bar.removeAttribute('data-detox-moved');
@@ -1481,16 +1443,24 @@
 
   function updateBars() {
     var root = document.documentElement;
-    var moved = qsa('[data-detox-moved]'), shown = null;
-    for (var i = 0; i < moved.length; i++) if (moved[i].getClientRects().length) { shown = moved[i]; break; }
-    if (!shown) {
+    var moved = qsa('[data-detox-moved]'), height = 0;
+    for (var i = 0; i < moved.length && !height; i++) {
+      if (moved[i].getClientRects().length) height = Math.ceil(moved[i].getBoundingClientRect().height);
+    }
+    if (!height) {
+      var pinned = qsa('[data-detox-pinbar]');
+      for (var p = 0; p < pinned.length && !height; p++) {
+        if (barShown(pinned[p])) height = parseFloat(pinned[p].style.getPropertyValue('--detox-pin-h')) || 50;
+      }
+    }
+    if (!height) {
       if (root.hasAttribute('data-detox-bar')) root.removeAttribute('data-detox-bar');
       return;
     }
     var b = safeBottom();
     setVar(root, '--detox-safe-b', b + 'px');
     setVar(root, '--detox-bar-bg', pageBackground());
-    setVar(root, '--detox-bar-space', (Math.ceil(shown.getBoundingClientRect().height) + b) + 'px');
+    setVar(root, '--detox-bar-space', (height + b) + 'px');
     if (!root.hasAttribute('data-detox-bar')) root.setAttribute('data-detox-bar', '1');
   }
 
@@ -1518,7 +1488,7 @@
       drop = [];
     }
     drop.forEach(function (cell) { mark(cell, 'tab'); hid = true; });
-    if (hid) respaceTabs(row);
+    if (hid && !bar.hasAttribute('data-detox-pinbar')) respaceTabs(row);
   }
 
   // Facebook places each tab at a fixed spot, so a hidden tab leaves a gap. The remaining tabs are
@@ -1850,14 +1820,22 @@
     return (block.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING) ? item : null;
   }
 
-  // backstop: if the page still has room below the end, don't let it scroll into it
-  function clampEnd() {
-    var n = S.endNote;
-    if (!n || !n.isConnected || S.lastPage !== 'home') return;
-    var r = n.getBoundingClientRect();
-    if (r.height <= 0) return;
-    var room = (window.innerHeight || 800) - r.bottom - 120;   // 120 ≈ the bottom bar plus a little air
-    if (room > 30) window.scrollBy(0, -room);
+  // Past the end: once you've stopped scrolling out beyond the notice (it's gone off the top of
+  // the screen), the page glides back so the notice sits at the bottom. Nothing moves while your
+  // finger is down or the page is still coasting. (Builds up to 221 pulled the page back on every
+  // scroll event, fighting iOS's own scrolling: the Instagram feed jumped about.)
+  var endSettle = { timer: null, touching: false };
+  function settleEnd() {
+    if (!S.endNote) return;
+    clearTimeout(endSettle.timer);
+    endSettle.timer = setTimeout(function () {
+      var n = S.endNote;
+      if (endSettle.touching || !n || !n.isConnected || S.lastPage !== 'home') return;
+      var r = n.getBoundingClientRect();
+      if (r.height <= 0 || r.bottom > 0) return;   // the notice is still on screen (or below it)
+      var y = (window.scrollY || 0) + r.bottom - ((window.innerHeight || 800) - 120);   // 120 ≈ the tab bar plus air
+      try { window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' }); } catch (e) { window.scrollTo(0, Math.max(0, y)); }
+    }, 450);
   }
 
   // ---- The end of the feed when the site gives no marker
@@ -2591,7 +2569,15 @@
     if (!document.hidden) { S.edges = null; schedule(50); edgesSoon(); refitSoon(); }
   });
   window.addEventListener('scroll', edgesSoon, { passive: true, capture: true });
-  window.addEventListener('scroll', clampEnd, { passive: true });
+  window.addEventListener('scroll', settleEnd, { passive: true });
+  window.addEventListener('touchstart', function () { endSettle.touching = true; clearTimeout(endSettle.timer); }, { passive: true, capture: true });
+  ['touchend', 'touchcancel'].forEach(function (name) {
+    window.addEventListener(name, function (e) {
+      if (e.touches && e.touches.length) return;
+      endSettle.touching = false;
+      settleEnd();
+    }, { passive: true, capture: true });
+  });
   // the feed's own end (no marker): keep the notice in place and the scroll stopped at it
   window.addEventListener('scroll', function () {
     var page = S.lastPage, rule = page && blankEndRule(page);
@@ -2642,8 +2628,6 @@
       return enterFullscreen();
     },
     exitFullscreen: exitFullscreen,
-    pip: function () { var r = pipNow(); return r; },
-    inline: function () { var r = inlineNow(); refitSoon(); return r; },
     leave: leaveNow,
     backgrounding: backgrounding,
     enteredBackground: enteredBackground,
@@ -2665,8 +2649,6 @@
     minimize: minimizeOrBack,
     // the app tells the page you browse which video is in the mini player (null when none)
     setMiniVideo: function (id) { S.miniId = id || null; return 'ok'; },
-    leaveForPip: leaveForPip,
-    undoAutoFullscreen: undoAutoFullscreen,
     videoLog: videoLog,
     // the app's blank-page check: undo all hiding on this page
     unhideAll: function () {

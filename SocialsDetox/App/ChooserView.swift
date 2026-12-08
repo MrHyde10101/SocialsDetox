@@ -274,10 +274,14 @@ struct SettingsSheet: View {
                     Text("Home is Instagram's normal feed with stories, ending when you're caught up. \"Only people I follow\" opens the Following feed instead (newest first, no stories row: a Stories button opens them).")
                 }
 
-                Section("YouTube") {
+                Section {
                     Toggle("Shorts from my subscriptions", isOn: $store.prefs.subscriptionShorts)
                     Toggle("Mini player when I leave a video", isOn: $store.prefs.miniPlayer)
-                    Toggle("Keep playing when I leave YouTube", isOn: $store.prefs.pip)
+                    Toggle("Keep the sound playing when I leave the app", isOn: $store.prefs.pip)
+                } header: {
+                    Text("YouTube")
+                } footer: {
+                    Text("Sound only, for music and the like: no floating video. Opening another site in Socials pauses it.")
                 }
 
                 Section {
