@@ -619,12 +619,224 @@
     }, { passive: true, capture: true });
     document.addEventListener('touchmove', function (e) {
       if (!start || !e.touches.length) return;
+      if (PG.touch && (PG.touch.scrub || PG.touch.mine)) { start = null; return; }
       var t = e.touches[0];
       if (t.clientY - start.y > 70 && Math.abs(t.clientX - start.x) < 50) {
         start = null;
         minimizeNow(true);
       }
     }, { passive: true, capture: true });
+  }
+
+  // ---- Double-tap to skip, drag to scrub (the video page's player)
+  // YouTube's own double-tap and progress-bar drag don't respond inside the app, so the app does
+  // both itself: double-tap the left or right side to go back or forward 10 s (each extra quick tap
+  // adds 10 s), and drag sideways across the player to move through the video (the player's width
+  // stands for the whole video, the same scale as the progress bar). Only those touches are kept
+  // from the page; single taps still reach YouTube (controls, play/pause, its buttons).
+  // The listeners can cancel touches, which makes scrolling wait for them, so they're only
+  // attached on video pages.
+  var PG = { on: false, lastTap: null, run: null, touch: null, ui: null, fade: null, synth: false };
+
+  function syncPlayerGestures() {
+    var want = S.site === 'youtube' && !cfg.mini && /^\/watch/.test(location.pathname);
+    if (want === PG.on) return;
+    PG.on = want;
+    var opts = { passive: false, capture: true };
+    [['touchstart', pgStart], ['touchmove', pgMove], ['touchend', pgEnd], ['touchcancel', pgCancel]].forEach(function (p) {
+      if (want) window.addEventListener(p[0], p[1], opts); else window.removeEventListener(p[0], p[1], opts);
+    });
+    if (!want) { PG.touch = null; PG.lastTap = null; PG.run = null; }
+  }
+
+  function playerAt(x, y) {
+    if (miniMode || !/^\/watch/.test(location.pathname)) return null;
+    var v = mainVideo();
+    if (!v || v.webkitDisplayingFullscreen || modeOf(v) === 'picture-in-picture') return null;
+    if (!isFinite(v.duration) || v.duration <= 0) return null;          // live streams, not loaded yet
+    if (document.querySelector('.ad-showing, .ad-interrupting')) return null;
+    var box = v.closest('#player-container-id, .player-container, ytm-player, #player') || v;
+    var r = box.getBoundingClientRect();
+    if (r.height > r.width) r = v.getBoundingClientRect();
+    if (r.width < 120 || r.height < 60) return null;
+    if (x < r.left || x > r.right || y < r.top || y > r.bottom) return null;
+    return { v: v, r: r };
+  }
+
+  // left or right part of the player, away from the top buttons and the progress bar
+  function sideAt(r, x, y) {
+    if (y < r.top + r.height * 0.15 || y > r.bottom - 36) return null;
+    var f = (x - r.left) / r.width;
+    return f < 0.38 ? 'back' : f > 0.62 ? 'fwd' : null;
+  }
+
+  function keepTouch(e) {
+    if (e.cancelable) e.preventDefault();
+    e.stopImmediatePropagation();
+  }
+
+  function pgStart(e) {
+    PG.touch = null;
+    if (e.touches.length !== 1) { PG.lastTap = null; return; }
+    var t = e.touches[0], p = playerAt(t.clientX, t.clientY);
+    if (!p) return;
+    var now = Date.now(), side = sideAt(p.r, t.clientX, t.clientY);
+    var c = { x: t.clientX, y: t.clientY, t0: now, v: p.v, r: p.r, side: side, mine: false, scrub: null, dead: false };
+    var inRun = PG.run && now < PG.run.until;
+    var last = PG.lastTap;
+    var second = last && now - last.t < 320 && last.side === side &&
+      Math.abs(c.x - last.x) < 70 && Math.abs(c.y - last.y) < 70;
+    if (side && (inRun || second)) {
+      c.mine = true;            // part of a double tap: the page never sees this touch (and no click)
+      keepTouch(e);
+    }
+    PG.touch = c;
+  }
+
+  function pgMove(e) {
+    var c = PG.touch;
+    if (!c || !e.touches.length) return;
+    if (c.mine) { keepTouch(e); return; }
+    if (c.dead) return;
+    var t = e.touches[0], dx = t.clientX - c.x, dy = t.clientY - c.y;
+    if (!c.scrub) {
+      if (Math.abs(dy) > 12 && Math.abs(dy) >= Math.abs(dx)) { c.dead = true; return; }   // scrolling / pull-down
+      if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+      c.scrub = { from: c.v.currentTime, to: c.v.currentTime, d: c.v.duration, x0: t.clientX };
+      PG.lastTap = null;
+      cancelForPage(e);
+    }
+    keepTouch(e);
+    var s = c.scrub;
+    s.to = Math.max(0, Math.min(s.d - 0.5, s.from + (t.clientX - s.x0) / c.r.width * s.d));
+    showScrub(c.r, s.to, s.d);
+  }
+
+  function pgEnd(e) {
+    var c = PG.touch;
+    if (!c || e.touches.length) return;
+    PG.touch = null;
+    var now = Date.now();
+    if (c.scrub) {
+      keepTouch(e);
+      seekVideo(c.v, c.scrub.to);
+      vl('drag: ' + clock(c.scrub.from) + ' -> ' + clock(c.scrub.to));
+      fadeSeekLayer(250);
+      return;
+    }
+    if (c.mine) {
+      keepTouch(e);
+      var run = PG.run && now < PG.run.until && PG.run.side === c.side ? PG.run : { side: c.side, total: 0 };
+      run.total += 10;
+      run.until = now + 700;
+      PG.run = run;
+      PG.lastTap = null;
+      seekVideo(c.v, c.v.currentTime + (c.side === 'fwd' ? 10 : -10));
+      vl('double tap: ' + (c.side === 'fwd' ? '+' : '-') + run.total + ' s (now ' + clock(c.v.currentTime) + ')');
+      showSkip(c.r, c.side, run.total);
+      return;
+    }
+    // an ordinary tap: it went to YouTube, and may be the first half of a double tap
+    var ct = e.changedTouches && e.changedTouches[0];
+    var still = ct && Math.abs(ct.clientX - c.x) < 12 && Math.abs(ct.clientY - c.y) < 12 && now - c.t0 < 300;
+    var btn = e.target && e.target.closest && e.target.closest('button, a[href], input');
+    var onButton = btn && btn.getBoundingClientRect().width < c.r.width * 0.4;   // a real button, not a tap layer
+    PG.lastTap = still && c.side && !onButton ? { x: c.x, y: c.y, t: now, side: c.side } : null;
+  }
+
+  // YouTube saw this touch begin; tell it the touch is over, so it doesn't act on it later
+  function cancelForPage(e) {
+    var t = e.changedTouches && e.changedTouches[0], target = e.target;
+    if (!t || !target || !target.dispatchEvent) return;
+    PG.synth = true;
+    try {
+      target.dispatchEvent(new TouchEvent('touchcancel', { bubbles: true, cancelable: false, touches: [], targetTouches: [], changedTouches: [t] }));
+    } catch (err) { /* no synthetic touches */ }
+    PG.synth = false;
+  }
+
+  function pgCancel() {
+    if (PG.synth) return;
+    var c = PG.touch;
+    PG.touch = null;
+    if (c && c.scrub) fadeSeekLayer(0);
+  }
+
+  function seekVideo(v, t) {
+    var d = v.duration;
+    if (!isFinite(d)) return;
+    try { v.currentTime = Math.max(0, Math.min(d - 0.5, t)); } catch (e) { /* ignore */ }
+  }
+
+  function clock(s) {
+    s = Math.max(0, Math.floor(s || 0));
+    var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
+    return (h ? h + ':' + (m < 10 ? '0' : '') + m : m) + ':' + (sec < 10 ? '0' : '') + sec;
+  }
+
+  // the overlay drawn on top of the player (built with DOM calls: YouTube enforces Trusted Types)
+  function seekLayer(r, mode) {
+    var L = PG.ui;
+    if (!L || !L.isConnected) {
+      L = PG.ui = document.createElement('div');
+      L.className = 'detox-seek';
+      (document.body || document.documentElement).appendChild(L);
+    }
+    clearTimeout(PG.fade);
+    L.style.cssText = 'position:fixed;z-index:2147483600;pointer-events:none;overflow:hidden;opacity:1;' +
+      'font:600 15px -apple-system,system-ui,sans-serif;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,0.5);' +
+      'left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px';
+    if (L.getAttribute('data-mode') !== mode) {
+      L.textContent = '';
+      L.setAttribute('data-mode', mode);
+    }
+    return L;
+  }
+
+  function fadeSeekLayer(ms) {
+    clearTimeout(PG.fade);
+    PG.fade = setTimeout(function () {
+      var L = PG.ui;
+      if (!L) return;
+      L.style.transition = 'opacity 0.25s';
+      L.style.opacity = '0';
+    }, ms);
+  }
+
+  function part(parent, css, text) {
+    var d = document.createElement('div');
+    d.style.cssText = css;
+    if (text != null) d.textContent = text;
+    parent.appendChild(d);
+    return d;
+  }
+
+  function showSkip(r, side, total) {
+    var L = seekLayer(r, 'skip-' + side), fwd = side === 'fwd';
+    if (!L.firstChild) {
+      part(L, 'position:absolute;top:-25%;height:150%;width:62%;border-radius:50%;background:rgba(255,255,255,0.16);' +
+        (fwd ? 'right:-20%' : 'left:-20%'));
+      part(L, 'position:absolute;top:0;bottom:0;width:42%;display:flex;align-items:center;justify-content:center;' +
+        (fwd ? 'right:0' : 'left:0'), '');
+    }
+    L.lastChild.textContent = fwd ? total + ' seconds  »' : '«  ' + total + ' seconds';
+    fadeSeekLayer(650);
+  }
+
+  function showScrub(r, to, d) {
+    var L = seekLayer(r, 'scrub');
+    if (!L.firstChild) {
+      part(L, 'position:absolute;inset:0;background:rgba(0,0,0,0.35)');
+      part(L, 'position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;font-size:20px', '');
+      var track = part(L, 'position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(255,255,255,0.35)');
+      part(track, 'position:absolute;left:0;top:0;bottom:0;width:0;background:#f00');
+      part(track, 'position:absolute;top:-5px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#f00');
+    }
+    var f = d > 0 ? to / d : 0;
+    L.children[1].textContent = clock(to) + ' / ' + clock(d);
+    var track2 = L.children[2];
+    track2.children[0].style.width = (f * 100) + '%';
+    track2.children[1].style.left = (f * 100) + '%';
   }
 
   if (cfg.mini) {
@@ -1088,16 +1300,22 @@
     var row = bar;
     while (row.children.length === 1) row = row.children[0];
     if (row.children.length < 3) return;
-    var hid = false;
-    for (var i = 0; i < row.children.length; i++) {
-      var cell = row.children[i];
-      if (cell.hasAttribute(HIDDEN)) { hid = true; continue; }
+    // a tab holding something a rule hid (a Reels icon) goes too, but not one whose thin edge line
+    // the app hid itself (respaceTabs below): counting those emptied the whole bar in build 171
+    var ruleHidden = '[' + HIDDEN + ']:not([' + HIDDEN + '="line"])';
+    var cells = Array.prototype.slice.call(row.children), drop = [], shown = 0, hid = false;
+    cells.forEach(function (cell) {
+      if (cell.hasAttribute(HIDDEN)) { hid = true; return; }
+      shown++;
       // the whole tab goes, not just its icon (an empty button could still be tapped)
-      if (S.tabRx.re.test(describe(cell)) || cell.querySelector('[' + HIDDEN + ']')) {
-        mark(cell, 'tab');
-        hid = true;
-      }
+      if (S.tabRx.re.test(describe(cell)) || cell.querySelector(ruleHidden)) drop.push(cell);
+    });
+    // never empty the bar: if nearly every tab matches, the match is wrong, so leave them all
+    if (drop.length && shown - drop.length < 2) {
+      bar.setAttribute('data-detox-tabguard', drop.length + ' of ' + shown + ' matched');   // shows in the outline
+      drop = [];
     }
+    drop.forEach(function (cell) { mark(cell, 'tab'); hid = true; });
     if (hid) respaceTabs(row);
   }
 
@@ -1712,6 +1930,7 @@
     S.freshUntil = Date.now() + 1500;
     S.layoutAt = 0;   // check the new page's layout on the next scan
     setPage();
+    if (S.site === 'youtube') syncPlayerGestures();
     schedule();
     edgesSoon();
   }
