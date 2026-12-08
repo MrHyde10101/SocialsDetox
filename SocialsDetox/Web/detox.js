@@ -102,6 +102,10 @@
           vl('blocked page: pause (outside the app)');
           return;
         }
+        if (!own.pause && S.awayVideo && this === S.awayVideo) {
+          vl('blocked page: pause (another site in the app)');
+          return;
+        }
         return pause.apply(this, arguments);
       };
       var ms = navigator.mediaSession;
@@ -194,12 +198,39 @@
   }
 
   // Switching to another site in the app pauses the video (its sound would play over that site).
-  function leaveNow() {
-    var media = qsa('video,audio');
+  // Another site in the app: everything pauses, except (keepWatching, with "keep the sound
+  // playing" on) a video you're watching, which plays on like it does when you leave the app
+  // (Yali, Dec 8). A muted preview in a feed pauses.
+  function leaveNow(keepWatching) {
+    var media = qsa('video,audio'), keep = null;
+    if (keepWatching === true && S.prefs.pip) {
+      var v = mainVideo(), watching = !!miniMode || !!cfg.mini || /^\/watch/.test(location.pathname);
+      if (v && watching && !v.paused && !v.ended) keep = v;
+    }
     asApp('pause', function () {
-      for (var i = 0; i < media.length; i++) { try { media[i].pause(); } catch (e) { /* ignore */ } }
+      for (var i = 0; i < media.length; i++) { if (media[i] !== keep) { try { media[i].pause(); } catch (e) { /* ignore */ } } }
     });
-    return 'paused';
+    S.awayVideo = keep;
+    S.awayAt = Date.now();
+    if (keep) {
+      vl('another site in the app: the video plays on');
+      clearInterval(S.awayTimer);
+      // the page itself may pause it once it's out of sight: start it again (not after the lock
+      // screen's pause, and not once it has ended)
+      S.awayTimer = setInterval(function () {
+        var kv = S.awayVideo;
+        if (!kv || !kv.isConnected || kv.ended || (S.remoteAt || 0) > S.awayAt) { clearInterval(S.awayTimer); S.awayVideo = null; return; }
+        if (kv.paused) { vl('another site in the app: the video stopped, starting it again'); resume(kv); }
+      }, 1000);
+    }
+    return keep ? 'kept' : 'paused';
+  }
+
+  // back on this site
+  function cameBack() {
+    S.awayVideo = null;
+    clearInterval(S.awayTimer);
+    return 'ok';
   }
 
   // ---- Background sound
@@ -212,7 +243,13 @@
     var v = mainVideo();
     var watching = !!miniMode || !!cfg.mini || /^\/watch/.test(location.pathname);
     bgState.video = (v && !v.paused && !v.ended && watching) ? v : null;
-    if (bgState.video && S.prefs.pip) S.leavingUntil = Date.now() + 4000;
+    if (bgState.video && S.prefs.pip) {
+      S.leavingUntil = Date.now() + 4000;
+      // armed already now: iOS pauses the video as the app goes to the background, often before
+      // the app's "in the background" call reaches the page; the pause itself restarts it at once
+      // (the split-second gap in the sound, Yali Dec 8)
+      bgState.until = Date.now() + 6000;
+    }
     vl('leaving the app: ' + (bgState.video ? 'video playing' : 'nothing playing'));
     return bgState.video ? 'remembered' : 'idle';
   }
@@ -226,7 +263,7 @@
     S.inBackground = true;
     var mv = mainVideo();
     vl('app in background: ' + (mv ? (mv.paused ? 'paused' : 'playing') : 'no video'));
-    bgState.until = Date.now() + 2500;
+    bgState.until = Math.max(bgState.until, Date.now() + 2500);
     resume(bgState.video);
     return bgState.video ? 'resumed' : 'none';
   }
@@ -283,7 +320,10 @@
 
   document.addEventListener('pause', function (e) {
     if (e.target === bgState.video && Date.now() < bgState.until && Date.now() - (S.remoteAt || 0) > 1500) {
-      setTimeout(function () { resume(bgState.video); }, 60);
+      vl('paused while leaving: started again');
+      resume(bgState.video);
+      // (if iOS refuses while the app is still on its way out, once more a moment later)
+      setTimeout(function () { resume(bgState.video); }, 120);
     }
   }, true);
 
@@ -306,8 +346,9 @@
     var css = [
       'html,body{background:#000!important;overflow:hidden!important}',
       'body *{visibility:hidden!important}',
+      MINI_ANCESTORS,
       'video[data-detox-mini]{position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;' +
-        'object-fit:contain!important;z-index:2147483647!important;background:#000!important;visibility:visible!important;' +
+        'object-fit:cover!important;z-index:2147483647!important;background:#000!important;visibility:visible!important;' +
         'transform:none!important;margin:0!important}'
     ].join('\n');
     var st = document.createElement('style');
@@ -442,6 +483,7 @@
           }
           line('still visible besides the video: ' + (seen.length ? seen.join(' ; ') : 'nothing'));
         }
+        if (vlog.length) { line('page video log (latest):'); vlog.slice(-25).forEach(function (e) { line('  ' + e); }); }
       });
 
       if (S.site === 'instagram') part(function () {
@@ -499,6 +541,7 @@
   function miniApi() {
     return {
       diagnose: diagnose,
+      cameBack: cameBack,
       videoLog: videoLog,
       miniTime: miniTime,
       miniToggle: miniToggle,
@@ -526,14 +569,25 @@
   // attribute. (Up to build 281 both were classes, and YouTube rewrites the classes of <html> and of
   // its video as it updates the page: mini mode went off by itself, and the mini player showed the
   // normal page squeezed small, its dark top bar as a black band above a cut-off video. Yali, 21:02.)
+  // Everything around the mini video, by style sheet: nothing that would make a box the video is
+  // fixed to, or clip it. In Yali's diagnostics (build 301) YouTube had put a transform back on its
+  // player box (393 x 125, 48 px down, overflow hidden): the video was fixed to that box and cut
+  // to it, a black bar above and below. The inline fixes of build 271 were lost whenever YouTube
+  // set its own transform again; a style sheet rule with !important wins over that.
+  var MINI_ANCESTORS = 'body *:has(video[data-detox-mini]){transform:none!important;translate:none!important;rotate:none!important;' +
+    'scale:none!important;filter:none!important;perspective:none!important;contain:none!important;container-type:normal!important;' +
+    'content-visibility:visible!important;will-change:auto!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;' +
+    'clip-path:none!important;-webkit-mask:none!important;mask:none!important;overflow:visible!important}';
+
   function miniModeCSS() {
     return [
       'html,body{background:#000!important;overflow:hidden!important}',
       'body *{visibility:hidden!important}',
+      MINI_ANCESTORS,
       'video[data-detox-mini]{visibility:visible!important;position:fixed!important;left:0!important;top:0!important;' +
         'right:auto!important;bottom:auto!important;width:100vw!important;height:100vh!important;max-width:none!important;' +
-        'max-height:none!important;object-fit:contain!important;z-index:2147483647!important;background:#000!important;' +
-        'transform:none!important;margin:0!important}'
+        'max-height:none!important;object-fit:cover!important;z-index:2147483647!important;background:#000!important;' +
+        'transform:none!important;margin:0!important;clip-path:none!important}'
     ].join('\n');
   }
 
@@ -1136,20 +1190,73 @@
 
   // force: hide even if it's on screen (used below the end of the feed, where nothing can shift)
   function hideItem(el, why, force) {
-    if (!el || el.hasAttribute(HIDDEN)) return;
+    if (!el || el.hasAttribute(HIDDEN) || el.hasAttribute(VEIL)) return;
     var key = itemKey(el);
-    if (!force && (!key || !S.hiddenKeys[key])) {
-      // never something you're reading or have scrolled past (the feed would shift under your
-      // thumb); one just coming in at the bottom of the screen goes (Instagram adds posts as they
-      // come into view, so a suggested post used to stay: Yali's 18:15 recording)
+    if (!force && (!key || !S.hiddenKeys[key]) && Date.now() > S.freshUntil) {
+      // Something on the screen, or already scrolled past, never collapses there and then: the
+      // feed would move under your thumb. It's made invisible where it is (its space stays, so
+      // nothing moves), and collapses later where you can't see it (settleVeils). Build 281
+      // collapsed posts in the lower part of the screen at once, and Instagram's feed jumped each
+      // time one went (with 2 or 3 suggested posts for every real one, all the time).
       var r = el.getBoundingClientRect();
-      var inView = r.height > 0 && r.top < (window.innerHeight || 800) * 0.6;
-      if (inView && Date.now() > S.freshUntil) return;
+      if (r.height > 0 && r.top < (window.innerHeight || 800)) { veil(el, why, key); return; }
     }
+    hideNow(el, why, key);
+  }
+
+  function hideNow(el, why, key) {
     if (key) S.hiddenKeys[key] = true;
     mark(el, why);
     el.__detoxKey = key;
     collapseRow(el);
+  }
+
+  var VEIL = 'data-detox-veil';
+  function veil(el, why, key) {
+    el.setAttribute(VEIL, why || '1');
+    el.style.setProperty('visibility', 'hidden', 'important');
+    el.__detoxVeilKey = key;
+    (S.veiled = S.veiled || []).push(el);
+    S.veilCount = (S.veilCount || 0) + 1;
+  }
+
+  function unveil(el) {
+    el.removeAttribute(VEIL);
+    el.style.removeProperty('visibility');
+  }
+
+  // Invisible posts collapse once they're out of sight: below the screen at once; above it only
+  // while the page is still (finger up, not scrolling), with the page moved by the same amount in
+  // the same instant, so what you're looking at stays exactly where it is.
+  function settleVeils() {
+    var list = S.veiled;
+    if (!list || !list.length) return;
+    var vh = window.innerHeight || 800, idle = !endSettle.touching && Date.now() - (S.scrollAt || 0) > 400, keep = [];
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i];
+      if (!el.isConnected || !el.hasAttribute(VEIL)) continue;
+      var r = el.getBoundingClientRect();
+      var why = el.getAttribute(VEIL) || 'item';
+      if (r.top >= vh) { unveil(el); hideNow(el, why, el.__detoxVeilKey); continue; }
+      if (r.bottom <= 0 && idle) {
+        keepInPlace(function () { unveil(el); hideNow(el, why, el.__detoxVeilKey); });
+        S.veilAbove = (S.veilAbove || 0) + 1;
+        continue;
+      }
+      keep.push(el);
+    }
+    S.veiled = keep;
+  }
+
+  // runs fn, then scrolls by however far it moved what's in the middle of the screen
+  function keepInPlace(fn) {
+    var a = null, before = 0;
+    try { a = document.elementFromPoint((window.innerWidth || 390) / 2, (window.innerHeight || 800) / 2); } catch (e) { a = null; }
+    if (a) before = a.getBoundingClientRect().top;
+    fn();
+    if (!a || !a.isConnected) return;
+    var moved = a.getBoundingClientRect().top - before;
+    if (Math.abs(moved) > 0.5) { try { window.scrollBy(0, moved); } catch (e) { /* ignore */ } }
   }
 
   // A hidden post can leave its row behind: the wrapper the site keeps around each post, with
@@ -1197,6 +1304,9 @@
     document.documentElement.removeAttribute('data-detox-bar');
     var els = qsa('[' + HIDDEN + ']');
     for (var i = 0; i < els.length; i++) unmark(els[i]);
+    var veiled = qsa('[data-detox-veil]');
+    for (var v = 0; v < veiled.length; v++) unveil(veiled[v]);
+    S.veiled = [];
   }
 
   // Also hide wrappers that only existed for a hidden element, so neighbours re-space evenly.
@@ -1356,6 +1466,12 @@
       // a row whose hidden post is gone (the site put another post in it)
       var row = root.closest('[' + HIDDEN + '="row"]');
       if (row && !(row.__detoxRowOf && row.contains(row.__detoxRowOf) && row.__detoxRowOf.hasAttribute(HIDDEN))) unmark(row);
+      // an invisible one too
+      var veiled = root.closest('[data-detox-veil]');
+      if (veiled && veiled.__detoxVeilKey && veiled.__detoxVeilKey.charAt(0) === '/') {
+        var k2 = itemKey(veiled);
+        if (k2 && k2.charAt(0) === '/' && k2 !== veiled.__detoxVeilKey) unveil(veiled);
+      }
       var held = root.closest('[' + HIDDEN + '="item"],[' + HIDDEN + '="text"],[' + HIDDEN + '="link"]');
       if (!held || !held.__detoxKey || held.__detoxKey.charAt(0) !== '/') return;
       var now = itemKey(held);
@@ -1595,6 +1711,7 @@
         if (!rule.pinMixed) { unpinTabs(mixedBars[p]); continue; }
         if (barShown(mixedBars[p])) pinTabs(mixedBars[p]);
       }
+      if (rule.pinMixed) keepBarWhileScrolling();
     });
     updateBars();
   }
@@ -1637,12 +1754,9 @@
   var proxy = { el: null, src: null, sig: '', misses: 0 };
   var PIN_CSS = ['display', 'flex-direction', 'flex-wrap', 'align-items', 'justify-content', 'align-content', 'box-sizing',
     'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'overflow', 'background-color'];
-  function pinTabs(bar) {
-    if (S.proxyOff) { unpinTabs(bar); return; }
-    var cells = tabCells(barRow(bar)).filter(function (c) { return !c.hasAttribute(HIDDEN); });
-    if (cells.length < 2) { unpinTabs(bar); return; }
-    // each tab's size and own layout, read while it still shows in the block (a copy has to lay
-    // out its insides exactly like the real tab: Facebook places the icon and badge with offsets)
+  // each tab's size and own layout, read while it still shows (a copy has to lay out its insides
+  // exactly like the real tab: Facebook places the icon and badge with offsets)
+  function measureCells(cells) {
     cells.forEach(function (c) {
       if (c.__detoxPinW) return;
       var r = c.getBoundingClientRect();
@@ -1653,6 +1767,46 @@
       var cs = getComputedStyle(c);
       c.__detoxPinCSS = PIN_CSS.map(function (p) { return [p, cs.getPropertyValue(p)]; });
     });
+  }
+
+  // Facebook hides its whole header, tab bar included, once you've scrolled down a long way, and
+  // shows it again only near the top (Yali, 22:49: the bar at the bottom disappeared and switching
+  // tabs meant scrolling all the way up). The bar moved to the bottom went with it. While it's
+  // hidden on the same screen, the app's own bar stands in: copies of the tabs, taps go to the
+  // real ones (as on Marketplace and Groups).
+  function keepBarWhileScrolling() {
+    var moved = qsa('[data-detox-moved]');
+    for (var i = 0; i < moved.length; i++) {
+      if (!barShown(moved[i])) continue;
+      measureCells(tabCells(barRow(moved[i])).filter(function (c) { return !c.hasAttribute(HIDDEN); }));
+      S.barSeen = { bar: moved[i], path: location.pathname };
+      return;   // a moved bar shows: nothing to stand in for
+    }
+    var seen = S.barSeen;
+    if (!seen || S.proxyOff || !seen.bar.isConnected || !seen.bar.hasAttribute('data-detox-moved') || seen.path !== location.pathname) return;
+    if (proxy.el && proxy.el.isConnected && !proxy.standIn) return;   // a tabs + header block has the app's bar already
+    var cells = tabCells(barRow(seen.bar)).filter(function (c) { return !c.hasAttribute(HIDDEN) && c.__detoxPinW; });
+    if (cells.length < 2) return;
+    buildProxy(seen.bar, cells);
+    proxy.standIn = true;
+    proxy.path = location.pathname;
+    updateBars();
+  }
+
+  function pinTabs(bar) {
+    if (S.proxyOff) { unpinTabs(bar); return; }
+    var cells = tabCells(barRow(bar)).filter(function (c) { return !c.hasAttribute(HIDDEN); });
+    if (cells.length < 2) { unpinTabs(bar); return; }
+    measureCells(cells);
+    proxy.standIn = false;
+    buildProxy(bar, cells);
+    // the real tabs go from the block (the header stays); hidden, they still take taps from the copies
+    cells.forEach(function (c) { if (!c.hasAttribute('data-detox-proxied')) c.setAttribute('data-detox-proxied', '1'); });
+    if (!bar.hasAttribute('data-detox-pinbar')) bar.setAttribute('data-detox-pinbar', '1');
+    updateBars();
+  }
+
+  function buildProxy(bar, cells) {
     var h = 0;
     cells.forEach(function (c) { h = Math.max(h, c.__detoxPinH || 0); });
     h = h || 50;
@@ -1694,10 +1848,6 @@
       proxy.sig = sig;
     }
     proxy.el.style.setProperty('--detox-pin-h', h + 'px');
-    // the real tabs go from the block (the header stays); hidden, they still take taps from the copies
-    cells.forEach(function (c) { if (!c.hasAttribute('data-detox-proxied')) c.setAttribute('data-detox-proxied', '1'); });
-    if (!bar.hasAttribute('data-detox-pinbar')) bar.setAttribute('data-detox-pinbar', '1');
-    updateBars();
   }
 
   function onProxyTap(e) {
@@ -1729,6 +1879,7 @@
     proxy.el = null;
     proxy.src = null;
     proxy.sig = '';
+    proxy.standIn = false;
   }
 
   function unpinTabs(bar) {
@@ -1741,6 +1892,16 @@
   // the bar the copies show: the mixed bar on screen (none → no copies)
   function syncProxy() {
     if (!proxy.el) return;
+    if (proxy.standIn) {
+      // standing in for a moved bar Facebook hid while you scrolled: until it shows again, or
+      // you're on another screen
+      if (!proxy.src || !proxy.src.isConnected || barShown(proxy.src) || !proxy.src.hasAttribute('data-detox-moved') ||
+          proxy.path !== location.pathname) {
+        removeProxyBar();
+        updateBars();
+      }
+      return;
+    }
     if (!proxy.src || !proxy.src.isConnected || !barShown(proxy.src) ||
         proxy.src.getAttribute('data-detox-nomove') !== 'mixed') {
       if (proxy.src && proxy.src.isConnected && proxy.src.getAttribute('data-detox-nomove') !== 'mixed') unpinTabs(proxy.src);
@@ -1769,7 +1930,9 @@
     if (bar.getAttribute('data-detox-nomove') === 'mixed') return false;
     var info = moveTries.get(bar);
     if (!info) return false;
-    if (info.n >= 8 || Date.now() - info.at < 700) return false;
+    if (info.n >= 8) return false;
+    var since = Date.now() - info.at;
+    if (since < 700) { schedule(720 - since); return false; }   // (a sooner scan came first: come back for it)
     bar.removeAttribute('data-detox-nomove');
     return true;
   }
@@ -2167,8 +2330,9 @@
     S.endFinal = !(S.endSoft && waiting);
     S.endQuietAt = Date.now();
     S.endCount = -1;
+    S.endReachAt = 0;
     noticeFinal(S.endNote, S.endFinal);
-    endLog((S.endSoft ? 'end (waiting) ' : 'end (final) ') + why + ', after ' + nameOf(S.endAfter));
+    endLog((S.endFinal ? 'end (final) ' : 'end (waiting) ') + why + ', after ' + nameOf(S.endAfter));
     keepEnd();
     if (S.endSoft) reviewEnd(rule);
   }
@@ -2235,7 +2399,7 @@
     if (!n || !n.isConnected || !S.endSoft || S.endFinal) return;
     var sel = rule.container || 'article', arts = qsa(sel), last = -1, hidden = 0;
     for (var i = 0; i < arts.length; i++) {
-      if (arts[i].closest('[' + HIDDEN + ']')) { if (last >= 0) hidden++; continue; }
+      if (gone(arts[i])) { if (last >= 0) hidden++; continue; }
       if (arts[i].getBoundingClientRect().height < 40) continue;
       last = i;
       hidden = 0;
@@ -2243,12 +2407,29 @@
     if (hidden >= (rule.finalAfter || 8)) { makeFinal(hidden + ' hidden posts after the last real one'); return; }
     // reached: the end of the real posts is in the upper half of the screen, or above it (you're
     // looking at the room after them, where Instagram would load more)
-    var vh = window.innerHeight || 800, now = Date.now(), r = n.getBoundingClientRect();
+    var vh = window.innerHeight || 800, vw = window.innerWidth || 390, now = Date.now(), r = n.getBoundingClientRect();
     var onScreen = r.top < vh * 0.5, loading = false;
-    var spins = qsa(SPINNER);
+    // (more than a screen past the last post, a spinner only loads more of what's hidden)
+    var spins = r.top < -vh ? [] : qsa(SPINNER);
     for (var k = 0; k < spins.length; k++) {
       var sr = spins[k].getBoundingClientRect();
-      if (sr.height > 0 && sr.top < vh && sr.bottom > 0 && !spins[k].closest('[' + HIDDEN + '], .detox-notice')) { loading = true; break; }
+      if (sr.height > 0 && !spins[k].closest('[' + HIDDEN + '], .detox-notice') &&
+          (n.compareDocumentPosition(spins[k]) & Node.DOCUMENT_POSITION_FOLLOWING)) { loading = true; break; }
+    }
+    // the barrier: as soon as the room after the last real post shows on the screen (its top in
+    // the upper 60%), nothing in it, nothing loading and your finger up for half a second, the
+    // end is final: the room goes and the notice shows (Yali on 301: the end came only a second
+    // after scrolling into the empty part)
+    var top = Math.max(r.top + 40, vh * 0.15), bottom = vh - 110, empty = false;
+    if (r.top < vh * 0.6 && top < bottom && !loading) {
+      empty = emptyAt(vw / 2, top, sel) && emptyAt(vw / 2, (top + bottom) / 2, sel) && emptyAt(vw / 2, bottom, sel);
+    }
+    if (empty && !endSettle.touching) {
+      if (!S.endReachAt) S.endReachAt = now;
+      if (now - S.endReachAt >= (rule.reachFinal || 500)) { makeFinal('reached the empty room after the last post'); return; }
+      schedule(200);
+    } else {
+      S.endReachAt = 0;
     }
     // (a spinner that keeps going without bringing anything gets longer, not forever)
     if (!onScreen || arts.length !== S.endCount) {
@@ -2290,7 +2471,7 @@
         var pos = getComputedStyle(sib).position;
         if (pos === 'fixed' || pos === 'sticky') continue;
         var posts = sib.querySelectorAll(sel), real = false;
-        for (var q = 0; q < posts.length; q++) if (!posts[q].closest('[' + HIDDEN + ']')) { real = true; break; }
+        for (var q = 0; q < posts.length; q++) if (!gone(posts[q])) { real = true; break; }
         if (!real) mark(sib, 'end');
       }
     }
@@ -2370,7 +2551,7 @@
       if (endSettle.touching || !n || !n.isConnected || S.lastPage !== 'home' || (S.endSoft && !S.endFinal)) return;
       var sel = (S.endRule && S.endRule.container) || 'article', posts = qsa(sel);
       for (var i = 0; i < posts.length; i++) {
-        if ((n.compareDocumentPosition(posts[i]) & Node.DOCUMENT_POSITION_FOLLOWING) && !posts[i].closest('[' + HIDDEN + ']')) return;   // a post below it is showing: it's moving down
+        if ((n.compareDocumentPosition(posts[i]) & Node.DOCUMENT_POSITION_FOLLOWING) && !gone(posts[i])) return;   // a post below it is showing: it's moving down
       }
       var r = n.getBoundingClientRect();
       if (r.height <= 0 || r.bottom > 0) return;   // the notice is still on screen (or below it)
@@ -2532,7 +2713,8 @@
   // dark from its page, so nothing ever looked empty.)
   var SPINNER = '[role="progressbar"], [data-visualcompletion="loading-state"], svg[aria-label*="oading"]';
   function emptyAt(x, y, sel) {
-    var el = document.elementFromPoint(x, y);
+    var el;
+    try { el = document.elementFromPoint(x, y); } catch (e) { return false; }
     if (!el || el === document.body || el === document.documentElement) return true;
     if (el.closest('#detox-tabbar, .detox-notice')) return false;
     try { if (el.closest(SPINNER)) return true; } catch (e) { /* ignore */ }
@@ -2560,6 +2742,8 @@
     return pageBackground();
   }
 
+  function gone(el) { return !!el.closest('[' + HIDDEN + '], [data-detox-veil]'); }
+
   function runDeadEnd(page) {
     var rule = deadEndRule(page);
     if (!rule) { DE.since = 0; return; }
@@ -2572,7 +2756,7 @@
     if ((window.scrollY || 0) < 400) { DE.since = 0; return; }
     var sel = rule.container || 'article', arts = qsa(sel), lastVis = -1;
     for (var i = 0; i < arts.length; i++) {
-      if (arts[i].closest('[' + HIDDEN + ']')) continue;
+      if (gone(arts[i])) continue;
       var r = arts[i].getBoundingClientRect();
       if (r.height < 40) continue;
       if (r.bottom > 70 && r.top < vh - 70) { DE.since = 0; return; }   // a post on screen
@@ -2584,11 +2768,11 @@
     // already dropped those) right after that last post
     var anchor = null, at = -1;
     for (var j = lastVis + 1; j < arts.length; j++) {
-      if (arts[j].closest('[' + HIDDEN + ']')) { anchor = arts[j]; at = j; break; }
+      if (gone(arts[j])) { anchor = arts[j]; at = j; break; }
     }
     if (!anchor && lastVis < 0) { DE.since = 0; return; }
     for (var k = (anchor ? at : lastVis) + 1; k < arts.length; k++) {
-      if (!arts[k].closest('[' + HIDDEN + ']') && arts[k].getBoundingClientRect().height >= 40) { DE.since = 0; return; }   // real posts further down
+      if (!gone(arts[k]) && arts[k].getBoundingClientRect().height >= 40) { DE.since = 0; return; }   // real posts further down
     }
     // a spinner right below the last post may be loading real posts: wait. Deep in the empty part
     // (more than a screen past it) it only loads more of what's hidden.
@@ -2605,8 +2789,8 @@
       if (!emptyAt(vw * spots[p][0], vh * spots[p][1], sel)) { DE.since = 0; return; }
     }
     // empty for a moment: the time counts while you flick too, but the end waits for your finger to lift
-    if (!DE.since) { DE.since = now; schedule(1300); return; }
-    if (now - DE.since < 1200 || endSettle.touching) { schedule(400); return; }
+    if (!DE.since) { DE.since = now; schedule(600); return; }
+    if (now - DE.since < 500 || endSettle.touching) { schedule(250); return; }
     DE.since = 0;
     if (anchor) endFeed(anchor, rule, true); else endFeedAfter(arts[lastVis], rule, true);
   }
@@ -2619,13 +2803,13 @@
   function wallAhead(rule, vh, now) {
     var sel = rule.container || 'article', arts = qsa(sel), last = -1, hidden = 0;
     for (var i = 0; i < arts.length; i++) {
-      if (arts[i].closest('[' + HIDDEN + ']')) { if (last >= 0) hidden++; continue; }
+      if (gone(arts[i])) { if (last >= 0) hidden++; continue; }
       var r = arts[i].getBoundingClientRect();
       if (r.height < 40) continue;
       last = i;
       hidden = 0;   // count only what comes after the last real one
     }
-    if (last < 0 || hidden < (rule.wallAfter || 3)) return false;
+    if (last < 0 || hidden < (rule.wallAfter || 0)) return false;
     var lr = arts[last].getBoundingClientRect();
     if (lr.top > vh * 2.5) return false;
     // a page just opened is still loading: look again once it has settled (if you're not
@@ -2662,7 +2846,7 @@
   function ruleHidden(el) {
     for (var a = el; a && a !== document.body; a = a.parentElement) {
       var why = a.getAttribute(HIDDEN);
-      if (why && why !== 'end') return true;
+      if ((why && why !== 'end') || a.hasAttribute(VEIL)) return true;
       if (a === S.endList) break;
     }
     return false;
@@ -3037,6 +3221,7 @@
       var page = setPage();
       reportIcon();
       holdEnd(page);
+      try { settleVeils(); } catch (e) { noteError('settleVeils', e); }
       var steps = [runSelectors, runContainers, runBranches, runChildText, runItemsWithText, runBanners,
                    runMoveToBottom, runAfterText, runBlankEnd, runDeadEnd, runStoryAds, reportUnread, reportLayout];
       if (page !== 'stories') steps.push(applyEdgeBars, reportEdges);
@@ -3052,10 +3237,17 @@
   // On heavy pages (Facebook keeps every screen it showed) a scan can take long; the page's own
   // changes would then keep the engine busy. The next scan waits about 8× as long as the last one
   // took (at most 3 s), so the engine stays a small share of the work.
+  // A scan asked for sooner than the one already planned brings it forward (a long wait asked
+  // for earlier, e.g. until a page has settled, used to hold back every scan after it).
   function schedule(delay) {
-    if (S.timer) return;
     var wait = Math.max(delay || 300, Math.min(3000, (S.scanCost || 0) * 8) - (Date.now() - (S.scanAt || 0)));
-    S.timer = setTimeout(scan, Math.max(delay || 0, wait));
+    var due = Date.now() + Math.max(delay || 0, wait);
+    if (S.timer) {
+      if (due >= (S.timerAt || 0) - 5) return;
+      clearTimeout(S.timer);
+    }
+    S.timerAt = due;
+    S.timer = setTimeout(scan, Math.max(0, due - Date.now()));
   }
 
   function changed() {
@@ -3330,7 +3522,19 @@
   window.addEventListener('scroll', edgesSoon, { passive: true, capture: true });
   window.addEventListener('scroll', settleEnd, { passive: true });
   window.addEventListener('scroll', function () {
+    var now = Date.now(), y = window.scrollY || 0;
+    // big jumps between two scroll events close together, for the diagnostics
+    if (S.scrollAt && now - S.scrollAt < 120 && Math.abs(y - (S.scrollY || 0)) > 500) {
+      (S.jumps = S.jumps || []).push(new Date().toISOString().slice(11, 19) + ' ' + Math.round(S.scrollY) + ' -> ' + Math.round(y) + (endSettle.touching ? ' (finger down)' : ''));
+      if (S.jumps.length > 12) S.jumps.shift();
+    }
+    S.scrollAt = now;
+    S.scrollY = y;
     if (S.lastPage) { try { runDeadEnd(S.lastPage); } catch (e) { /* never break the page */ } }
+    if (S.veiled && S.veiled.length) {
+      clearTimeout(S.veilTimer);
+      S.veilTimer = setTimeout(function () { try { settleVeils(); } catch (e) { /* ignore */ } }, 450);
+    }
   }, { passive: true });
   window.addEventListener('touchstart', function () { endSettle.touching = true; clearTimeout(endSettle.timer); }, { passive: true, capture: true });
   ['touchend', 'touchcancel'].forEach(function (name) {
@@ -3393,6 +3597,7 @@
     },
     exitFullscreen: exitFullscreen,
     leave: leaveNow,
+    cameBack: cameBack,
     backgrounding: backgrounding,
     enteredBackground: enteredBackground,
     foregrounded: foregrounded,

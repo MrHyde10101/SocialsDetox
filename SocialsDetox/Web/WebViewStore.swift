@@ -306,15 +306,25 @@ final class WebViewStore: NSObject, ObservableObject {
         let previous = activeSite
         activeSite = site
         loadIfNeeded(site)
+        // A YouTube video you're watching plays on in another site of the app when "keep the sound
+        // playing" is on, as it does when you leave the app (Yali, Dec 8); anything else pauses.
+        let keep = prefs.pip ? "true" : "false"
         for (other, webView) in views {
             // Only one scroll view may claim "tap the status bar to scroll to top".
             webView.scrollView.scrollsToTop = (other == site)
             // another site's video pauses (its sound would play over this one)
-            if other != site { run("window.__detox && window.__detox.leave();", in: webView) }
+            if other != site {
+                run("window.__detox && window.__detox.leave(\(other == .youtube ? keep : "false"));", in: webView)
+            }
         }
         if site != .youtube, previous == .youtube, mini != nil {
-            run("window.__detox && window.__detox.leave();", in: miniView)
+            run("window.__detox && window.__detox.leave(\(keep));", in: miniView)
         }
+        if site == .youtube {
+            run("window.__detox && window.__detox.cameBack && window.__detox.cameBack();", in: views[.youtube])
+            run("window.__detox && window.__detox.cameBack && window.__detox.cameBack();", in: miniView)
+        }
+        if site != .youtube, previous == .youtube { note("switched to \(site.title): \(prefs.pip ? "a playing video plays on" : "video paused")") }
         checkAlive(site)
     }
 
