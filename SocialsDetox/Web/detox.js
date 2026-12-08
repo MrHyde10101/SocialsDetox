@@ -493,6 +493,8 @@
         line('end: ' + (n ? (n.isConnected ? 'on page' : 'detached') + (S.endSoft ? ', app\'s own' : ', Instagram\'s') + (S.endFinal ? ', final' : ', waiting') +
           ' at ' + rr(n) + ', after ' + nameOf(S.endAfter) + ', in ' + nameOf(S.endList) : 'none') + ' | marker: ' + (S.markers && Object.keys(S.markers).map(function (k) { return S.markers[k] ? nm(S.markers[k]) : '-'; }).join(',')));
         (S.endEvents || []).forEach(function (e) { line('  ' + e); });
+        line('made invisible on screen so far: ' + (S.veilCount || 0) + ', collapsed while still: ' + (S.veilIdle || 0) +
+          ', invisible now: ' + qsa('[data-detox-veil]').length + (S.jumps && S.jumps.length ? ' | scroll jumps: ' + S.jumps.join(', ') : ''));
         var rule = deadEndRule(S.lastPage || 'home') || {}, arts = qsa(rule.container || 'article');
         line(arts.length + ' posts on the page:');
         for (var j = 0; j < arts.length && j < 60; j++) {
@@ -508,7 +510,8 @@
           }
           var txt = art.textContent || '', follow = false, btns = art.querySelectorAll('button, [role="button"]');
           for (var b = 0; b < btns.length; b++) if (/^(Follow|עקוב|עקבי|עקוב\/י)$/.test(norm(btns[b].textContent || ''))) { follow = true; break; }
-          line('  ' + j + ' ' + (why.length ? 'HIDDEN(' + why.join(',') + ')' : 'shown') + ' ' + rr(art) + ' ' + author +
+          var veiledNow = art.closest('[data-detox-veil]');
+          line('  ' + j + ' ' + (why.length ? 'HIDDEN(' + why.join(',') + ')' : veiledNow ? 'INVISIBLE' : 'shown') + ' ' + rr(art) + ' ' + author +
             (follow ? ' [Follow button]' : '') + (/Suggested|מוצע/.test(txt) ? ' [Suggested]' : '') + (/Sponsored|ממומן/.test(txt) ? ' [Sponsored]' : '') +
             (art.querySelector('img, video') ? '' : ' [no picture yet]') + (n && n.isConnected && (n.compareDocumentPosition(art) & Node.DOCUMENT_POSITION_FOLLOWING) ? ' (below the end)' : ''));
         }
@@ -1225,36 +1228,54 @@
     el.style.removeProperty('visibility');
   }
 
-  // Invisible posts collapse once they're out of sight: below the screen at once; above it only
-  // while the page is still (finger up, not scrolling), with the page moved by the same amount in
-  // the same instant, so what you're looking at stays exactly where it is.
+  // Invisible posts collapse: below the screen at once (nothing you see moves); anywhere else as
+  // soon as the page is still (finger up, no scrolling for 0.4 s), all together, with the page
+  // moved by however far that moved what you're looking at, in the same instant. (Build 311 left
+  // the ones on screen until they were above it: blank stretches the height of a post or more,
+  // Yali's 23:55 screenshots.)
   function settleVeils() {
     var list = S.veiled;
     if (!list || !list.length) return;
-    var vh = window.innerHeight || 800, idle = !endSettle.touching && Date.now() - (S.scrollAt || 0) > 400, keep = [];
+    var vh = window.innerHeight || 800, idle = !endSettle.touching && Date.now() - (S.scrollAt || 0) > 400, keep = [], now = [];
     for (var i = 0; i < list.length; i++) {
       var el = list[i];
       if (!el.isConnected || !el.hasAttribute(VEIL)) continue;
       var r = el.getBoundingClientRect();
-      var why = el.getAttribute(VEIL) || 'item';
-      if (r.top >= vh) { unveil(el); hideNow(el, why, el.__detoxVeilKey); continue; }
-      if (r.bottom <= 0 && idle) {
-        keepInPlace(function () { unveil(el); hideNow(el, why, el.__detoxVeilKey); });
-        S.veilAbove = (S.veilAbove || 0) + 1;
-        continue;
-      }
+      if (r.top >= vh) { collapseVeil(el); continue; }
+      if (idle) { now.push(el); continue; }
       keep.push(el);
     }
     S.veiled = keep;
+    if (now.length) {
+      keepInPlace(function () { now.forEach(collapseVeil); });
+      S.veilIdle = (S.veilIdle || 0) + now.length;
+    }
   }
 
-  // runs fn, then scrolls by however far it moved what's in the middle of the screen
+  function collapseVeil(el) {
+    var why = el.getAttribute(VEIL) || 'item';
+    unveil(el);
+    hideNow(el, why, el.__detoxVeilKey);
+  }
+
+  // runs fn, then scrolls by however far it moved what you're looking at: a post (or other box
+  // smaller than the screen) near the middle, not a container around everything
   function keepInPlace(fn) {
-    var a = null, before = 0;
-    try { a = document.elementFromPoint((window.innerWidth || 390) / 2, (window.innerHeight || 800) / 2); } catch (e) { a = null; }
+    var a = null, before = 0, vh = window.innerHeight || 800, vw = window.innerWidth || 390;
+    var spots = [0.5, 0.35, 0.65, 0.2, 0.8];
+    for (var i = 0; i < spots.length && !a; i++) {
+      var el = null;
+      try { el = document.elementFromPoint(vw / 2, vh * spots[i]); } catch (e) { el = null; }
+      for (var b = el, d = 0; b && b !== document.body && d < 12; b = b.parentElement, d++) {
+        var br = b.getBoundingClientRect();
+        if (br.height >= vh * 0.95) break;   // a container around the whole feed: no good
+        if (b.hasAttribute(VEIL) || b.querySelector('[data-detox-veil]')) break;   // it goes itself
+        if (b.matches('article, [role="article"]') || !b.parentElement || b.parentElement.getBoundingClientRect().height >= vh * 0.95) { a = b; break; }
+      }
+    }
     if (a) before = a.getBoundingClientRect().top;
     fn();
-    if (!a || !a.isConnected) return;
+    if (!a || !a.isConnected || !a.getBoundingClientRect().height) return;
     var moved = a.getBoundingClientRect().top - before;
     if (Math.abs(moved) > 0.5) { try { window.scrollBy(0, moved); } catch (e) { /* ignore */ } }
   }
@@ -2413,7 +2434,9 @@
     var spins = r.top < -vh ? [] : qsa(SPINNER);
     for (var k = 0; k < spins.length; k++) {
       var sr = spins[k].getBoundingClientRect();
-      if (sr.height > 0 && !spins[k].closest('[' + HIDDEN + '], .detox-notice') &&
+      // (only one you can see: one far below, past posts made invisible, kept the end from coming
+      // while the screen was empty; Yali's 23:55 screenshots)
+      if (sr.height > 0 && sr.top < vh && sr.bottom > 0 && !spins[k].closest('[' + HIDDEN + '], .detox-notice') &&
           (n.compareDocumentPosition(spins[k]) & Node.DOCUMENT_POSITION_FOLLOWING)) { loading = true; break; }
     }
     // the barrier: as soon as the room after the last real post shows on the screen (its top in

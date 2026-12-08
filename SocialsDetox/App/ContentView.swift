@@ -300,19 +300,34 @@ struct MiniPlayerView: View {
                     DragGesture(minimumDistance: 6, coordinateSpace: .global)
                         .onChanged { drag = $0.translation }
                         .onEnded { value in
-                            // thrown down: the mini player closes. A quick enough flick downwards does it from
-                            // anywhere on the screen; a slow drag has to take it past the bottom edge.
+                            // Thrown down from the bottom third of the screen, or dragged past the bottom
+                            // edge: the mini player closes. Thrown down from higher up, it lands at the
+                            // bottom (Yali, Dec 8).
                             let landing = baseY + value.predictedEndTranslation.height
                             let down = value.translation.height, across = abs(value.translation.width)
                             let speed = value.velocity.height
-                            let flicked = down > 24 && speed > 600 && speed > abs(value.velocity.width) * 1.2
-                            let pastEdge = down > 20 && landing - height / 2 > geo.size.height - 24
-                            if (flicked || pastEdge) && down > across * 0.6 {
+                            let flicked = down > 24 && speed > 600 && speed > abs(value.velocity.width) * 1.2 && down > across * 0.6
+                            let fromLow = baseY > geo.size.height * 2 / 3
+                            // past the edge: from the bottom third, where it would land; from higher up,
+                            // only if your finger took it right down to the edge (a throw lands it at the bottom)
+                            let pastEdge = down > 20 && down > across * 0.6 &&
+                                (fromLow ? landing - height / 2 > geo.size.height - 24 : baseY + down > geo.size.height - 40)
+                            if (flicked && fromLow) || pastEdge {
                                 withAnimation(.easeIn(duration: 0.18)) {
                                     drag = CGSize(width: value.translation.width, height: geo.size.height - baseY + height)
                                 }
                                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
                                     store.closeMini()
+                                    drag = .zero
+                                }
+                                return
+                            }
+                            if flicked {
+                                // to the bottom, on the side it was thrown towards
+                                let left = baseX + value.predictedEndTranslation.width < geo.size.width / 2
+                                withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                                    onLeft = left
+                                    savedY = Double(defaultY)
                                     drag = .zero
                                 }
                                 return
