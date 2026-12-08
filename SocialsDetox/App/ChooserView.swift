@@ -37,8 +37,6 @@ struct SiteIcon: View {
                 .scaledToFill()
                 .frame(width: size, height: size)
                 .clipShape(RoundedRectangle(cornerRadius: size * 0.25, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
-                    .strokeBorder(Color.white.opacity(onCard ? 0.25 : 0.08), lineWidth: 0.5))
         } else {
             Image(systemName: site.symbol)
                 .font(.system(size: size * 0.44, weight: .semibold))
@@ -116,6 +114,9 @@ struct MessagesSummary: View {
     @EnvironmentObject private var store: WebViewStore
     private let sites = Site.allCases.filter { $0.inboxURL != nil }
 
+    /// After a while without an answer from a site, stop saying "Checking…".
+    @State private var waited = false
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
         Text("Messages")
@@ -153,6 +154,10 @@ struct MessagesSummary: View {
         }
         .padding(.top, 6)
         .animation(.easeOut(duration: 0.2), value: store.unread)
+        .task {
+            try? await Task.sleep(nanoseconds: 15_000_000_000)
+            waited = true
+        }
     }
 
     @ViewBuilder
@@ -171,7 +176,7 @@ struct MessagesSummary: View {
                     .foregroundStyle(.secondary)
             }
         } else {
-            Text("Checking…")
+            Text(waited ? "Open to check" : "Checking…")
                 .font(.subheadline)
                 .foregroundStyle(.tertiary)
         }

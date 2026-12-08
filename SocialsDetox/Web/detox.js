@@ -255,6 +255,20 @@
     return true;
   }
 
+  function floatFromBackground(v, n) {
+    if (!S.inBackground || S.autoPip !== v) return;
+    if (modeOf(v) === 'picture-in-picture') { vl('floating (background try ' + n + ')'); return; }
+    if (n >= 6) { vl('gave up floating after ' + n + ' background tries'); return; }
+    if (v.paused) resume(v);
+    setTimeout(function () {
+      if (!S.inBackground || S.autoPip !== v) return;
+      if (modeOf(v) === 'picture-in-picture') { floatFromBackground(v, n); return; }
+      if (!v.paused) askToFloat(v, 'float in background');
+      vl('background try ' + (n + 1) + ': ' + (v.paused ? 'still paused' : 'asked'));
+      setTimeout(function () { floatFromBackground(v, n + 1); }, 220);
+    }, n === 0 ? 30 : 100);
+  }
+
   function leaveForPip() {
     var v = mainVideo();
     var result = (function () {
@@ -315,13 +329,12 @@
     S.inBackground = true;
     var mv = mainVideo();
     vl('app in background: ' + (mv ? modeOf(mv) + (mv.paused ? ', paused' : ', playing') : 'no video'));
-    // one last try (iOS usually refuses once the app is in the background, but it costs nothing)
-    if (S.autoPip && modeOf(S.autoPip) !== 'picture-in-picture' && askToFloat(S.autoPip, 'float in background')) {
-      var last = S.autoPip;
-      setTimeout(function () { vl('0.4 s after asking in background: ' + modeOf(last)); }, 400);
-    }
     bgState.until = Date.now() + 2500;
-    resume(bgState.video);
+    // The request that works comes right as the app reaches the background, with the video still
+    // playing (iOS pauses web video on the way out, and a paused video can't float). So: keep it
+    // playing, ask, and try again a few times within the first second.
+    if (S.autoPip) floatFromBackground(S.autoPip, 0);
+    else resume(bgState.video);
     return bgState.video ? 'resumed' : 'none';
   }
 
@@ -1085,7 +1098,32 @@
         hid = true;
       }
     }
-    void hid;   // (spreading the remaining tabs out broke Facebook's bar: it places every element itself)
+    if (hid) respaceTabs(row);
+  }
+
+  // Facebook places each tab at a fixed spot, so a hidden tab leaves a gap. The remaining tabs are
+  // shifted into even slots with the separate CSS 'translate' property, which leaves the site's own
+  // positioning and inner layout alone (changing their layout instead broke the bar).
+  function respaceTabs(row) {
+    var cells = Array.prototype.slice.call(row.children);
+    var shown = cells.filter(function (c) { return !c.hasAttribute(HIDDEN); });
+    if (shown.length < 2 || shown.length === cells.length) return;
+    var rr = row.getBoundingClientRect();
+    if (!rr.width) return;
+    var slot = rr.width / shown.length;
+    shown.forEach(function (c, i) {
+      if (c.style.getPropertyValue('translate')) c.style.removeProperty('translate');
+      var r = c.getBoundingClientRect();
+      if (!r.width) return;
+      var dx = Math.round(rr.left + i * slot + (slot - r.width) / 2 - r.left);
+      if (Math.abs(dx) >= 1) c.style.setProperty('translate', dx + 'px 0px', 'important');
+      // each tab draws its own piece of a thin edge line; with the tabs spread out it would show gaps
+      var parts = c.querySelectorAll('*');
+      for (var k = 0; k < parts.length && k < 60; k++) {
+        var pr = parts[k].getBoundingClientRect();
+        if (pr.height > 0 && pr.height <= 3 && pr.width >= r.width * 0.8) mark(parts[k], 'line');
+      }
+    });
   }
 
   function describe(el) {
@@ -1647,18 +1685,11 @@
       var page = setPage();
       reportIcon();
       if (S.endBlock && (!S.endBlock.isConnected || page !== 'home')) removeEnd();
-      runSelectors(page);
-      runContainers(page);
-      runBranches(page);
-      runChildText(page);
-      runItemsWithText(page);
-      runBanners(page);
-      runMoveToBottom(page);
-      runAfterText(page);
-      runStoryAds(page);
-      reportUnread();
-      reportLayout(page);
-      if (page !== 'stories') { applyEdgeBars(); reportEdges(); }
+      var steps = [runSelectors, runContainers, runBranches, runChildText, runItemsWithText, runBanners,
+                   runMoveToBottom, runAfterText, runStoryAds, reportUnread, reportLayout];
+      if (page !== 'stories') steps.push(applyEdgeBars, reportEdges);
+      // each step on its own: one failing never skips the rest
+      steps.forEach(function (step) { try { step(page); } catch (e) { /* keep going */ } });
     } catch (e) { /* never break the page */ }
   }
 
