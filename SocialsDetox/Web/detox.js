@@ -984,9 +984,12 @@
     if (!el || el.hasAttribute(HIDDEN)) return;
     var key = itemKey(el);
     if (!force && (!key || !S.hiddenKeys[key])) {
+      // never something you're reading or have scrolled past (the feed would shift under your
+      // thumb); one just coming in at the bottom of the screen goes (Instagram adds posts as they
+      // come into view, so a suggested post used to stay: Yali's 18:15 recording)
       var r = el.getBoundingClientRect();
-      var onOrAboveScreen = r.height > 0 && r.top < (window.innerHeight || 800) + 40;
-      if (onOrAboveScreen && Date.now() > S.freshUntil) return;
+      var inView = r.height > 0 && r.top < (window.innerHeight || 800) * 0.6;
+      if (inView && Date.now() > S.freshUntil) return;
     }
     if (key) S.hiddenKeys[key] = true;
     mark(el, why);
@@ -2194,27 +2197,43 @@
   }
 
   // a spot showing nothing. elementFromPoint gives the innermost box at the spot: if that's a
-  // plain container (no text of its own, no picture, button, link or post, no coloured box), the
-  // spot is empty
-  function emptyAt(x, y, bg, sel) {
+  // plain container (no text of its own, no picture, button, link or post, no box standing out in
+  // colour from what's around it), the spot is empty. A loading spinner counts as empty. (Build
+  // 261 compared colours with the page's own: in dark mode Instagram's feed area is a different
+  // dark from its page, so nothing ever looked empty.)
+  var SPINNER = '[role="progressbar"], [data-visualcompletion="loading-state"], svg[aria-label*="oading"]';
+  function emptyAt(x, y, sel) {
     var el = document.elementFromPoint(x, y);
     if (!el || el === document.body || el === document.documentElement) return true;
     if (el.closest('#detox-tabbar, .detox-notice')) return false;
+    try { if (el.closest(SPINNER)) return true; } catch (e) { /* ignore */ }
     try { if (el.closest(sel)) return false; } catch (e) { return false; }
+    var vw = window.innerWidth || 390, vh = window.innerHeight || 800;
     for (var a = el, d = 0; a && a !== document.body && d < 4; a = a.parentElement, d++) {
       if (/^(IMG|VIDEO|CANVAS|PICTURE|SVG|ARTICLE|BUTTON|A|INPUT|TEXTAREA)$/i.test(a.tagName)) return false;
       var cs = getComputedStyle(a);
       if (cs.backgroundImage && cs.backgroundImage !== 'none') return false;
-      if (opaque(cs.backgroundColor) && cs.backgroundColor !== bg) return false;
+      if (!opaque(cs.backgroundColor)) continue;
+      var r = a.getBoundingClientRect();
+      if (r.width >= vw * 0.9 && r.height >= vh * 0.4) continue;   // a big area: the feed's own background
+      if (cs.backgroundColor !== behind(a)) return false;           // a box that stands out (a placeholder)
     }
     for (var c = el.firstChild; c; c = c.nextSibling) if (c.nodeType === 3 && norm(c.nodeValue)) return false;
     return true;
   }
 
+  // the colour showing behind an element: its nearest ancestor's with a colour, else the page's
+  function behind(el) {
+    for (var a = el.parentElement; a && a !== document.documentElement; a = a.parentElement) {
+      var bg = getComputedStyle(a).backgroundColor;
+      if (opaque(bg)) return bg;
+    }
+    return pageBackground();
+  }
+
   function runDeadEnd(page) {
     var rule = deadEndRule(page);
     if (!rule || (S.endNote && S.endNote.isConnected)) { DE.since = 0; return; }
-    if (endSettle.touching) { DE.since = 0; return; }
     var now = Date.now();
     if (now - DE.at < 250) return;
     DE.at = now;
@@ -2228,28 +2247,59 @@
       if (r.bottom > 70 && r.top < vh - 70) { DE.since = 0; return; }   // a post on screen
       lastVis = i;
     }
-    if (lastVis >= 0 && arts[lastVis].getBoundingClientRect().bottom > 70) { DE.since = 0; return; }   // below: not past it
+    var lastBottom = lastVis >= 0 ? arts[lastVis].getBoundingClientRect().bottom : null;
+    if (lastBottom !== null && lastBottom > 70) { DE.since = 0; return; }   // below: not past it
+    // where the end goes: before the first hidden post after the last one you saw, or (the site
+    // already dropped those) right after that last post
     var anchor = null, at = -1;
     for (var j = lastVis + 1; j < arts.length; j++) {
       if (arts[j].closest('[' + HIDDEN + ']')) { anchor = arts[j]; at = j; break; }
     }
-    if (!anchor) { DE.since = 0; return; }
-    for (var k = at + 1; k < arts.length; k++) {
+    if (!anchor && lastVis < 0) { DE.since = 0; return; }
+    for (var k = (anchor ? at : lastVis) + 1; k < arts.length; k++) {
       if (!arts[k].closest('[' + HIDDEN + ']') && arts[k].getBoundingClientRect().height >= 40) { DE.since = 0; return; }   // real posts further down
     }
-    var spins = qsa('[role="progressbar"], [data-visualcompletion="loading-state"], svg[aria-label*="oading"]');
-    for (var s = 0; s < spins.length; s++) {
-      var sr = spins[s].getBoundingClientRect();
-      if (sr.height > 0 && sr.top < vh && sr.bottom > 0 && !spins[s].closest('[' + HIDDEN + ']')) { DE.since = 0; return; }   // still loading
+    // a spinner right below the last post may be loading real posts: wait. Deep in the empty part
+    // (more than a screen past it) it only loads more of what's hidden.
+    var deep = lastBottom !== null && lastBottom < -vh;
+    if (!deep) {
+      var spins = qsa(SPINNER);
+      for (var s2 = 0; s2 < spins.length; s2++) {
+        var sr = spins[s2].getBoundingClientRect();
+        if (sr.height > 0 && sr.top < vh && sr.bottom > 0 && !spins[s2].closest('[' + HIDDEN + ']')) { DE.since = 0; return; }
+      }
     }
-    var bg = pageBackground(), spots = [[0.5, 0.3], [0.5, 0.5], [0.5, 0.7], [0.25, 0.5], [0.75, 0.5]];
+    var spots = [[0.5, 0.3], [0.5, 0.5], [0.5, 0.7], [0.25, 0.5], [0.75, 0.5]];
     for (var p = 0; p < spots.length; p++) {
-      if (!emptyAt(vw * spots[p][0], vh * spots[p][1], bg, sel)) { DE.since = 0; return; }
+      if (!emptyAt(vw * spots[p][0], vh * spots[p][1], sel)) { DE.since = 0; return; }
     }
-    if (!DE.since) { DE.since = now; schedule(1600); return; }
-    if (now - DE.since < 1500) { schedule(400); return; }
+    // empty for a moment: the time counts while you flick too, but the end waits for your finger to lift
+    if (!DE.since) { DE.since = now; schedule(1300); return; }
+    if (now - DE.since < 1200 || endSettle.touching) { schedule(400); return; }
     DE.since = 0;
-    endFeed(anchor, rule);
+    if (anchor) endFeed(anchor, rule); else endFeedAfter(arts[lastVis], rule);
+  }
+
+  // the end right after a post (its feed row), when nothing hidden is left below it to mark the spot
+  function endFeedAfter(post, rule) {
+    var sel = rule.container || 'article', block = post, host = null;
+    for (var d = 0; block && block.parentElement && d < 14; d++) {
+      var p = block.parentElement;
+      if (p === document.body || p === document.documentElement) return;
+      var items = p.querySelectorAll(sel), other = false;
+      for (var i = 0; i < items.length; i++) if (!block.contains(items[i])) { other = true; break; }
+      if (other) { host = p; break; }
+      block = p;
+    }
+    if (!host) return;
+    removeEnd();
+    S.endBlock = block;
+    S.endList = host;
+    S.endRule = rule;
+    S.endNote = endNotice(rule);
+    host.insertBefore(S.endNote, block.nextSibling);
+    S.endAfter = block;
+    keepEnd();
   }
 
   // ---- Instagram: sponsored stories are skipped (they're blank with the ad blocker anyway)
