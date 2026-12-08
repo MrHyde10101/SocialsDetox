@@ -1812,6 +1812,110 @@
     if (room > 30) window.scrollBy(0, -room);
   }
 
+  // ---- The end of the feed when the site gives no marker
+  // Past the last post you'd see, Instagram keeps an endless empty stretch: room it reserves for
+  // the suggested posts the app hides, and it keeps loading more of them. The text marker above
+  // didn't catch it (build 191). So: when you've scrolled into empty space with no post on
+  // screen, past the last post you saw, and it stays empty for a moment, the feed ends right
+  // below that post: the same notice there, and the scroll stops at it. A real post showing up
+  // below the end later undoes it.
+  var BE = { lastBottom: null, blankSince: 0, endY: null, note: null, scroller: null, at: 0 };
+  var BE_NOTE_H = 190;
+
+  function blankEndRule(page) {
+    var rules = list(R().hideAfterText);
+    for (var i = 0; i < rules.length; i++) if (rules[i].endNotice && active(rules[i]) && onPage(rules[i], page)) return rules[i];
+    return null;
+  }
+
+  function isDocScroller(sc) { return !sc || sc === document.scrollingElement || sc === document.documentElement || sc === document.body; }
+  function scrollerOf(el) {
+    for (var a = el && el.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+      var oy = getComputedStyle(a).overflowY;
+      if ((oy === 'auto' || oy === 'scroll') && a.scrollHeight > a.clientHeight + 50) return a;
+    }
+    return document.scrollingElement || document.documentElement;
+  }
+  function scTop(sc) { return isDocScroller(sc) ? (window.scrollY || 0) : sc.scrollTop; }
+  function scViewTop(sc) { return isDocScroller(sc) ? 0 : sc.getBoundingClientRect().top; }
+  function scViewH(sc) { return isDocScroller(sc) ? (window.innerHeight || 800) : sc.clientHeight; }
+  function scSet(sc, y) { if (isDocScroller(sc)) window.scrollTo(0, y); else sc.scrollTop = y; }
+
+  function dropBlankEnd() {
+    if (BE.note && BE.note.parentNode) BE.note.parentNode.removeChild(BE.note);
+    BE.note = null;
+    BE.endY = null;
+    BE.blankSince = 0;
+  }
+
+  function resetBlankEnd() {
+    dropBlankEnd();
+    BE.lastBottom = null;
+    BE.scroller = null;
+  }
+
+  function runBlankEnd(page) {
+    var rule = blankEndRule(page);
+    if (!rule || (S.endNote && S.endNote.isConnected)) { if (BE.endY !== null || BE.note) dropBlankEnd(); return; }
+    var now = Date.now();
+    if (now - BE.at < 200) return;
+    BE.at = now;
+    var arts = qsa(rule.container || 'article'), vh = window.innerHeight || 800;
+    var inView = false, last = null, lastEl = null, anyEl = null;
+    for (var i = 0; i < arts.length; i++) {
+      var a = arts[i];
+      anyEl = anyEl || a;
+      if (a.closest('[' + HIDDEN + ']')) continue;
+      var r = a.getBoundingClientRect();
+      if (r.height < 40) continue;
+      if (r.bottom > 70 && r.top < vh - 70) inView = true;
+      if (last === null || r.bottom > last) { last = r.bottom; lastEl = a; }
+    }
+    if (!anyEl) return;
+    var sc = BE.scroller && BE.scroller.isConnected ? BE.scroller : (BE.scroller = scrollerOf(lastEl || anyEl));
+    var st = scTop(sc), vt = scViewTop(sc), h = scViewH(sc);
+    var lastAbs = lastEl ? st + (last - vt) : null;
+    if (BE.endY !== null) {
+      // a real post below the end after all: the feed goes on
+      if (lastAbs !== null && lastAbs > BE.endY + 40) { dropBlankEnd(); BE.lastBottom = lastAbs; return; }
+      placeBlankEnd(rule);
+      return;
+    }
+    if (lastAbs !== null && (BE.lastBottom === null || lastAbs > BE.lastBottom)) BE.lastBottom = lastAbs;
+    var spinner = false, spins = qsa('[role="progressbar"], [data-visualcompletion="loading-state"], svg[aria-label*="oading"]');
+    for (var s = 0; s < spins.length; s++) {
+      var sr = spins[s].getBoundingClientRect();
+      if (sr.height > 0 && sr.top < vh && sr.bottom > 0 && !spins[s].closest('[' + HIDDEN + ']')) { spinner = true; break; }
+    }
+    var pastLast = BE.lastBottom !== null && st + h * 0.5 > BE.lastBottom;
+    if (inView || spinner || !pastLast || st < 400) { BE.blankSince = 0; return; }
+    if (!BE.blankSince) { BE.blankSince = now; schedule(1300); return; }
+    if (now - BE.blankSince < 1200) { schedule(400); return; }
+    BE.endY = BE.lastBottom;
+    placeBlankEnd(rule);
+  }
+
+  // the notice sits right below the last post (drawn over the empty space, outside the site's
+  // own list), and the scroll can't go past it
+  function placeBlankEnd(rule) {
+    var sc = BE.scroller;
+    if (BE.endY === null || !sc) return;
+    if (!BE.note || !BE.note.isConnected) {
+      BE.note = endNotice(rule);
+      BE.note.setAttribute('data-detox-blank-end', '1');
+      (document.body || document.documentElement).appendChild(BE.note);
+    }
+    var st = scTop(sc), vt = scViewTop(sc), h = scViewH(sc);
+    var bottomSpace = 110;   // Instagram's tab bar plus a little air
+    var maxTop = Math.max(0, BE.endY + BE_NOTE_H + bottomSpace - h);
+    if (st > maxTop + 2) { scSet(sc, maxTop); st = scTop(sc); }
+    var y = vt + BE.endY - st;
+    BE.note.style.cssText = 'position:fixed;left:0;right:0;top:' + Math.round(y) + 'px;height:' + BE_NOTE_H + 'px;z-index:1;' +
+      'pointer-events:none;box-sizing:border-box;display:' + (y < h + vt && y + BE_NOTE_H > 0 ? 'flex' : 'none') + ';' +
+      'flex-direction:column;align-items:center;justify-content:flex-start;gap:6px;padding:28px 28px 0;' +
+      'text-align:center;font:15px/1.4 -apple-system,system-ui,sans-serif;color:rgb(142,142,142)';
+  }
+
   // ---- Instagram: sponsored stories are skipped (they're blank with the ad blocker anyway)
   function runStoryAds(page) {
     var rule = R().skipStoryAds;
@@ -2143,7 +2247,7 @@
       reportIcon();
       if (S.endBlock && (!S.endBlock.isConnected || page !== 'home')) removeEnd();
       var steps = [runSelectors, runContainers, runBranches, runChildText, runItemsWithText, runBanners,
-                   runMoveToBottom, runAfterText, runStoryAds, reportUnread, reportLayout];
+                   runMoveToBottom, runAfterText, runBlankEnd, runStoryAds, reportUnread, reportLayout];
       if (page !== 'stories') steps.push(applyEdgeBars, reportEdges);
       else steps.push(clearEdges);
       steps.push(runStoriesButton);
@@ -2170,6 +2274,7 @@
     S.checks = new WeakMap();
     S.freshUntil = Date.now() + 1500;
     S.layoutAt = 0;   // check the new page's layout on the next scan
+    resetBlankEnd();
     setPage();
     if (S.site === 'youtube') syncPlayerGestures();
     schedule();
@@ -2245,15 +2350,43 @@
       (data.length ? ' ' + data.join(' ') : '') + '}';
   }
 
+  // what decides whether a fixed bar can sit at the bottom: each ancestor's position/transform
+  function chainInfo(el) {
+    var out = [];
+    for (var a = el.parentElement, d = 0; a && a !== document.documentElement && d < 14; a = a.parentElement, d++) {
+      var cs = getComputedStyle(a), bits = [];
+      if (cs.position !== 'static') bits.push(cs.position);
+      if (cs.transform !== 'none') bits.push('transform:' + cs.transform);
+      if (cs.willChange && cs.willChange !== 'auto') bits.push('will-change:' + cs.willChange);
+      if (cs.contain && cs.contain !== 'none') bits.push('contain:' + cs.contain);
+      if (cs.filter && cs.filter !== 'none') bits.push('filter');
+      if (cs.display === 'none') bits.push('display:none');
+      if (cs.visibility === 'hidden') bits.push('hidden');
+      var r = a.getBoundingClientRect();
+      out.push('   ^ ' + sig(a).slice(0, 60) + ' {' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + (bits.length ? ' ' + bits.join(' ') : '') + '}');
+    }
+    return out;
+  }
+
   function focusSections(lines) {
     var bars = qsa('[data-detox-moved], [data-detox-nomove]');
     for (var b = 0; b < bars.length && b < 3; b++) {
-      lines.push('== moved bar ' + b);
+      lines.push('== moved bar ' + b + (bars[b].hasAttribute('data-detox-nomove') ? ' (could not pin, try ' + bars[b].getAttribute('data-detox-nomove') + ')' : ''));
       (function dump(el, depth) {
         if (depth > 6 || lines.length > 260) return;
         lines.push(new Array(depth + 2).join(' ') + sig(el) + ownText(el) + boxInfo(el));
         for (var c = 0; c < el.children.length; c++) dump(el.children[c], depth + 1);
       })(bars[b], 0);
+    }
+    // every visible tab bar, moved or not, with its ancestors (Facebook's other screens)
+    var lists = qsa('[role="tablist"]'), n = 0;
+    for (var t = 0; t < lists.length && n < 4; t++) {
+      if (!lists[t].getClientRects().length) continue;
+      n++;
+      var tabs = qsa('[role="tab"]', lists[t]);
+      lines.push('== visible tab bar ' + n + ': ' + sig(lists[t]) + boxInfo(lists[t]) + ' tabs=' + tabs.length);
+      for (var k = 0; k < tabs.length && k < 8; k++) lines.push('   tab ' + sig(tabs[k]).slice(0, 90) + boxInfo(tabs[k]));
+      lines.push.apply(lines, chainInfo(lists[t]));
     }
     var texts = [];
     list(R().hideItemsWithText).forEach(function (r) { texts = texts.concat(list(r.texts)); });
@@ -2270,7 +2403,7 @@
   }
 
   function outline(maxLines) {
-    maxLines = maxLines || 700;
+    maxLines = maxLines || 900;
     var lines = ['detox outline | ' + S.site + ' | ' + location.pathname + ' | page=' + pageOf(location.pathname) +
                  ' | rules v' + (S.rules.version || '?')];
     try { focusSections(lines); } catch (e) { lines.push('focus error ' + e); }
@@ -2280,6 +2413,11 @@
       var tag = el.tagName.toLowerCase();
       if (['script', 'style', 'noscript', 'link', 'meta', 'template'].indexOf(tag) >= 0) return;
       var pad = new Array(depth + 1).join(' ');
+      // screens the site keeps hidden (Facebook keeps every earlier screen) take one line
+      if (depth > 0 && !el.getClientRects().length && getComputedStyle(el).display !== 'contents') {
+        lines.push(pad + sig(el) + ' (hidden, ' + el.getElementsByTagName('*').length + ' inside)');
+        return;
+      }
       lines.push(pad + sig(el) + ownText(el));
       if (tag === 'svg' || depth > 45) return;
       var kids = el.children;
@@ -2372,6 +2510,12 @@
   });
   window.addEventListener('scroll', edgesSoon, { passive: true, capture: true });
   window.addEventListener('scroll', clampEnd, { passive: true });
+  // the feed's own end (no marker): keep the notice in place and the scroll stopped at it
+  window.addEventListener('scroll', function () {
+    var page = S.lastPage, rule = page && blankEndRule(page);
+    if (!rule) return;
+    try { if (BE.endY !== null) placeBlankEnd(rule); else runBlankEnd(page); } catch (e) { /* never break the page */ }
+  }, { passive: true, capture: true });
   window.addEventListener('scroll', function () {
     var b = S.storiesBtn;
     if (!b || !b.isConnected) return;

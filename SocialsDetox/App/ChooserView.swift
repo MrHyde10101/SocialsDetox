@@ -265,13 +265,13 @@ struct SettingsSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Toggle("Home: only people I follow", isOn: $store.prefs.followingFeed)
+                    Toggle("Home: only people I follow", isOn: $store.prefs.followingOnly)
                     Toggle("Reels from people I follow", isOn: $store.prefs.followedReels)
                     Toggle("Explore grid", isOn: $store.prefs.exploreGrid)
                 } header: {
                     Text("Instagram")
                 } footer: {
-                    Text("\"Only people I follow\" opens Instagram's Following feed: newest first, no suggested posts, and it ends when you're caught up.")
+                    Text("Home is Instagram's normal feed with stories, ending when you're caught up. \"Only people I follow\" opens the Following feed instead (newest first, no stories row: a Stories button opens them).")
                 }
 
                 Section("YouTube") {
@@ -302,6 +302,16 @@ struct SettingsSheet: View {
                         }
                     } label: {
                         Label("Copy YouTube video log", systemImage: "play.rectangle.on.rectangle")
+                    }
+                    Button {
+                        if let report = CrashReports.shared.lastReport {
+                            UIPasteboard.general.string = report
+                            note = "Crash report copied. Paste it to Claude."
+                        } else {
+                            note = "No crash report yet. iOS hands one over the next time Socials opens after a crash."
+                        }
+                    } label: {
+                        Label("Copy last crash report", systemImage: "exclamationmark.triangle")
                     }
                     ForEach(Site.allCases) { site in
                         Button {

@@ -6,9 +6,10 @@ struct Prefs: Codable, Equatable {
     var followedReels = true
     /// Show Instagram's Explore grid (strangers' posts). Search works either way.
     var exploreGrid = false
-    /// Instagram's home opens its own Following feed: only accounts you follow, newest first,
-    /// no suggested posts (so it ends instead of scrolling on forever).
-    var followingFeed = true
+    /// Instagram's home opens its own Following feed instead of the normal home (which has the
+    /// stories row): only accounts you follow, newest first. Off by default (Yali, Dec 8: home
+    /// with stories). A new name, so the old "on" setting from builds 141–191 doesn't carry over.
+    var followingOnly = false
     /// Keep the Shorts shelf on YouTube's Subscriptions feed and channel pages.
     var subscriptionShorts = true
     /// Block ads (EasyList/EasyPrivacy, YouTube video ads, Sponsored posts).
@@ -28,7 +29,7 @@ struct Prefs: Codable, Equatable {
         let d = Prefs()
         followedReels = try c.decodeIfPresent(Bool.self, forKey: .followedReels) ?? d.followedReels
         exploreGrid = try c.decodeIfPresent(Bool.self, forKey: .exploreGrid) ?? d.exploreGrid
-        followingFeed = try c.decodeIfPresent(Bool.self, forKey: .followingFeed) ?? d.followingFeed
+        followingOnly = try c.decodeIfPresent(Bool.self, forKey: .followingOnly) ?? d.followingOnly
         subscriptionShorts = try c.decodeIfPresent(Bool.self, forKey: .subscriptionShorts) ?? d.subscriptionShorts
         blockAds = try c.decodeIfPresent(Bool.self, forKey: .blockAds) ?? d.blockAds
         pip = try c.decodeIfPresent(Bool.self, forKey: .pip) ?? d.pip
@@ -55,7 +56,7 @@ struct Prefs: Codable, Equatable {
     }
 
     var dict: [String: Bool] {
-        ["followedReels": followedReels, "exploreGrid": exploreGrid, "followingFeed": followingFeed,
+        ["followedReels": followedReels, "exploreGrid": exploreGrid, "followingOnly": followingOnly,
          "subscriptionShorts": subscriptionShorts,
          "blockAds": blockAds, "pip": pip, "miniPlayer": miniPlayer, "edgeToEdge": edgeToEdge]
     }
