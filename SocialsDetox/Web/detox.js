@@ -490,8 +490,8 @@
         line('');
         line('== Instagram feed end');
         var n = S.endNote;
-        line('end: ' + (n ? (n.isConnected ? 'on page' : 'detached') + (S.endSoft ? ', app\'s own' : ', Instagram\'s') + (S.endFinal ? ', final' : ', waiting') +
-          ' at ' + rr(n) + ', after ' + nameOf(S.endAfter) + ', in ' + nameOf(S.endList) : 'none') + ' | marker: ' + (S.markers && Object.keys(S.markers).map(function (k) { return S.markers[k] ? nm(S.markers[k]) : '-'; }).join(',')));
+        line('end: ' + (n ? (S.endPending ? 'not on the page (waiting)' : n.isConnected ? 'on page' : 'detached') + (S.endSoft ? ', app\'s own' : ', Instagram\'s') + (S.endFinal ? ', final' : ', waiting') +
+          ' at ' + (S.endPending ? 'the bottom of ' + rr(S.endAfter) : rr(n)) + ', after ' + nameOf(S.endAfter) + ', in ' + nameOf(S.endList) : 'none') + ' | marker: ' + (S.markers && Object.keys(S.markers).map(function (k) { return S.markers[k] ? nm(S.markers[k]) : '-'; }).join(',')));
         (S.endEvents || []).forEach(function (e) { line('  ' + e); });
         line('made invisible on screen so far: ' + (S.veilCount || 0) + ', collapsed while still: ' + (S.veilIdle || 0) +
           ', invisible now: ' + qsa('[data-detox-veil]').length + (S.jumps && S.jumps.length ? ' | scroll jumps: ' + S.jumps.join(', ') : ''));
@@ -513,7 +513,7 @@
           var veiledNow = art.closest('[data-detox-veil]');
           line('  ' + j + ' ' + (why.length ? 'HIDDEN(' + why.join(',') + ')' : veiledNow ? 'INVISIBLE' : 'shown') + ' ' + rr(art) + ' ' + author +
             (follow ? ' [Follow button]' : '') + (/Suggested|מוצע/.test(txt) ? ' [Suggested]' : '') + (/Sponsored|ממומן/.test(txt) ? ' [Sponsored]' : '') +
-            (art.querySelector('img, video') ? '' : ' [no picture yet]') + (n && n.isConnected && (n.compareDocumentPosition(art) & Node.DOCUMENT_POSITION_FOLLOWING) ? ' (below the end)' : ''));
+            (art.querySelector('img, video') ? '' : ' [no picture yet]') + (endPresent() && belowEnd(art) ? ' (below the end)' : ''));
         }
       });
 
@@ -2306,11 +2306,11 @@
   // Past the posts from accounts you follow, the site keeps going with suggestions (hidden here).
   // Instead of an endless blank area, the feed ends with a notice and stops scrolling there.
   function endFeed(marker, rule, soft) {
-    if (S.endNote && S.endNote.isConnected && S.endBlock && S.endBlock.isConnected && S.endBlock.contains(marker)) {
+    if (endPresent() && S.endBlock && S.endBlock.isConnected && S.endBlock.contains(marker)) {
       if (!soft && S.endSoft) { S.endSoft = false; makeFinal("Instagram's own end"); }
       keepEnd(); return;
     }
-    if (S.endNote && S.endNote.isConnected && (S.endNote.compareDocumentPosition(marker) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+    if (endPresent() && belowEnd(marker)) {
       // already ended above it. The app's own guess gives way to Instagram's own end further down.
       if (soft || !S.endSoft) { keepEnd(); return; }
       endLog("Instagram's own end below the app's: the end moves there");
@@ -2342,6 +2342,34 @@
     S.endAfter = S.endNote.previousElementSibling;   // the last thing above the end (a post's row)
     S.endSoft = !!soft;
     startEnd(rule, soft ? 'empty screen past the last post' : "Instagram's own end", false);
+  }
+
+  // The app's end while it's only waiting isn't on the page at all: just a note of the feed row it
+  // follows (S.endAfter, S.endPending). Anything put into Instagram's list, even an empty marker
+  // with no height, throws off the heights it lays its posts out with when it re-adds them: the
+  // feed emptied and refilled and the page jumped (Yali's 00:57 diagnostics on 321, every jump
+  // with the marker being moved; posts vanishing in the 301 recording). The notice goes in only
+  // once the end is final, when you're there.
+  function endPresent() {
+    if (!S.endNote) return false;
+    if (S.endPending) return !!(S.endAfter && S.endAfter.isConnected);
+    return S.endNote.isConnected;
+  }
+
+  // is el below the end?
+  function belowEnd(el) {
+    if (!el || !S.endNote) return false;
+    if (S.endPending) {
+      var a = S.endAfter;
+      return !!(a && a !== el && !a.contains(el) && (a.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING));
+    }
+    return !!(S.endNote.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+  }
+
+  // the end's top on the screen
+  function endTop() {
+    if (S.endPending) return S.endAfter ? S.endAfter.getBoundingClientRect().bottom : Infinity;
+    return S.endNote.getBoundingClientRect().top;
   }
 
   // A new end: Instagram's own, and the app's after you've scrolled into an empty screen, are final
@@ -2406,6 +2434,13 @@
 
   function makeFinal(why) {
     if (!S.endNote) return;
+    if (S.endPending) {
+      var after = S.endAfter;
+      if (!after || !after.isConnected || !after.parentNode) { endLog('end removed: the post above it is gone'); removeEnd(); return; }
+      after.parentNode.insertBefore(S.endNote, after.nextSibling);
+      S.endList = after.parentNode;
+      S.endPending = false;
+    }
     S.endFinal = true;
     noticeFinal(S.endNote, true);
     endLog('caught up: ' + why);
@@ -2416,8 +2451,7 @@
   // real one (Instagram is only sending suggestions now), or once the end has been on screen for a
   // while with nothing new coming in and nothing loading.
   function reviewEnd(rule) {
-    var n = S.endNote;
-    if (!n || !n.isConnected || !S.endSoft || S.endFinal) return;
+    if (!endPresent() || !S.endSoft || S.endFinal) return;
     var sel = rule.container || 'article', arts = qsa(sel), last = -1, hidden = 0;
     for (var i = 0; i < arts.length; i++) {
       if (gone(arts[i])) { if (last >= 0) hidden++; continue; }
@@ -2428,7 +2462,7 @@
     if (hidden >= (rule.finalAfter || 8)) { makeFinal(hidden + ' hidden posts after the last real one'); return; }
     // reached: the end of the real posts is in the upper half of the screen, or above it (you're
     // looking at the room after them, where Instagram would load more)
-    var vh = window.innerHeight || 800, vw = window.innerWidth || 390, now = Date.now(), r = n.getBoundingClientRect();
+    var vh = window.innerHeight || 800, vw = window.innerWidth || 390, now = Date.now(), r = { top: endTop() };
     var onScreen = r.top < vh * 0.5, loading = false;
     // (more than a screen past the last post, a spinner only loads more of what's hidden)
     var spins = r.top < -vh ? [] : qsa(SPINNER);
@@ -2437,7 +2471,7 @@
       // (only one you can see: one far below, past posts made invisible, kept the end from coming
       // while the screen was empty; Yali's 23:55 screenshots)
       if (sr.height > 0 && sr.top < vh && sr.bottom > 0 && !spins[k].closest('[' + HIDDEN + '], .detox-notice') &&
-          (n.compareDocumentPosition(spins[k]) & Node.DOCUMENT_POSITION_FOLLOWING)) { loading = true; break; }
+          belowEnd(spins[k])) { loading = true; break; }
     }
     // the barrier: as soon as the room after the last real post shows on the screen (its top in
     // the upper 60%), nothing in it, nothing loading and your finger up for half a second, the
@@ -2528,6 +2562,7 @@
     S.endNote = S.endBlock = S.endList = S.endAfter = null;
     S.endSoft = false;
     S.endFinal = false;
+    S.endPending = false;
     var pads = qsa('[data-detox-endpad], [data-detox-endtrim]');
     for (var i = 0; i < pads.length; i++) { pads[i].removeAttribute('data-detox-endpad'); pads[i].removeAttribute('data-detox-endtrim'); }
     // whatever the end itself hid comes back (a new end hides again what's below it)
@@ -2540,7 +2575,10 @@
   function holdEnd(page) {
     if (!S.endNote) return;
     if (page !== 'home') { endLog('end removed: left the home page'); removeEnd(); return; }
-    if (!S.endNote.isConnected) {
+    if (S.endPending) {
+      if (!S.endAfter || !S.endAfter.isConnected || !S.endAfter.parentNode) { endLog('end removed: the post above it is gone'); removeEnd(); return; }
+      S.endList = S.endAfter.parentNode;
+    } else if (!S.endNote.isConnected) {
       var after = S.endAfter;
       if (after && after.isConnected && after.parentNode) {
         after.parentNode.insertBefore(S.endNote, after.nextSibling);
@@ -2653,7 +2691,7 @@
 
   function runBlankEnd(page) {
     var rule = blankEndRule(page);
-    if (!rule || (S.endNote && S.endNote.isConnected)) { if (BE.endY !== null || BE.note) dropBlankEnd(); return; }
+    if (!rule || endPresent()) { if (BE.endY !== null || BE.note) dropBlankEnd(); return; }
     var now = Date.now();
     if (now - BE.at < 200) return;
     BE.at = now;
@@ -2770,7 +2808,7 @@
   function runDeadEnd(page) {
     var rule = deadEndRule(page);
     if (!rule) { DE.since = 0; return; }
-    if (S.endNote && S.endNote.isConnected) { DE.since = 0; if (S.endSoft && !S.endFinal) reviewEnd(rule); return; }
+    if (endPresent()) { DE.since = 0; if (S.endSoft && !S.endFinal) reviewEnd(rule); return; }
     var now = Date.now();
     if (now - DE.at < 250) return;
     DE.at = now;
@@ -2839,7 +2877,7 @@
     // scrolling, nothing else would start a scan)
     if (now < S.freshUntil) { schedule(S.freshUntil - now + 60); return false; }
     endFeedAfter(arts[last], rule, true, 'wall: ' + hidden + ' hidden posts after post ' + last, true);
-    return !!(S.endNote && S.endNote.isConnected);
+    return endPresent();
   }
 
   // the end right after a post (its feed row), when nothing hidden is left below it to mark the spot
@@ -2859,9 +2897,10 @@
     S.endList = host;
     S.endRule = rule;
     S.endNote = endNotice(rule);
-    host.insertBefore(S.endNote, block.nextSibling);
     S.endAfter = block;
     S.endSoft = soft !== false;
+    S.endPending = !!waiting && S.endSoft;
+    if (!S.endPending) host.insertBefore(S.endNote, block.nextSibling);
     startEnd(rule, why || 'after the last post', !!waiting);
   }
 
@@ -2888,11 +2927,12 @@
   // A post still loading (no picture yet, or flat) is waited for.
   function followPosts() {
     var n = S.endNote, host = S.endList;
-    if (!n || !n.isConnected || !host || !host.contains(n)) return;
+    if (!n || !host || !host.isConnected) return;
+    if (S.endPending ? !(S.endAfter && host.contains(S.endAfter)) : !(n.isConnected && host.contains(n))) return;
     var sel = (S.endRule && S.endRule.container) || 'article', posts = host.querySelectorAll(sel), target = null;
     for (var i = 0; i < posts.length; i++) {
       var p = posts[i];
-      if (!(n.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING) || ruleHidden(p)) continue;
+      if (!belowEnd(p) || ruleHidden(p)) continue;
       var held = p.closest('[' + HIDDEN + '="end"]');
       if (held && host.contains(held)) unmark(held);
       if (p.getBoundingClientRect().height < 40 || !p.querySelector('img, video')) continue;
@@ -2901,13 +2941,17 @@
     if (!target) return;
     var item = target;
     while (item.parentElement && item.parentElement !== host) item = item.parentElement;
-    host.insertBefore(n, item.nextSibling);
+    if (item === S.endAfter) return;
+    // a final end with a real post below it goes back to waiting, off the page: Instagram may have
+    // more (nothing is moved inside its list while it's loading)
+    if (S.endFinal) { S.endFinal = false; noticeFinal(n, false); relaxEnd(); }
+    if (n.parentNode) n.parentNode.removeChild(n);
+    S.endPending = true;
     S.endAfter = item;
     S.endBlock = null;
     var ends = qsa('[' + HIDDEN + '="end"]');
-    for (var e = 0; e < ends.length; e++) if (n.compareDocumentPosition(ends[e]) & Node.DOCUMENT_POSITION_PRECEDING) unmark(ends[e]);
-    endLog('a real post came in below: the end moved under it (' + nameOf(item) + ')');
-    if (S.endFinal) { S.endFinal = false; noticeFinal(n, false); relaxEnd(); }   // Instagram may have more
+    for (var e = 0; e < ends.length; e++) if (!belowEnd(ends[e])) unmark(ends[e]);
+    endLog('a real post came in below: the end now follows it (' + nameOf(item) + ')');
     S.endQuietAt = Date.now();
     S.endCount = -1;
   }
@@ -3546,13 +3590,18 @@
   window.addEventListener('scroll', settleEnd, { passive: true });
   window.addEventListener('scroll', function () {
     var now = Date.now(), y = window.scrollY || 0;
-    // big jumps between two scroll events close together, for the diagnostics
+    var se = document.scrollingElement || document.documentElement, h = se ? se.scrollHeight : 0;
+    // big jumps between two scroll events close together, for the diagnostics (with the page's
+    // height before and after: a feed that emptied and refilled shows as the height dropping)
     if (S.scrollAt && now - S.scrollAt < 120 && Math.abs(y - (S.scrollY || 0)) > 500) {
-      (S.jumps = S.jumps || []).push(new Date().toISOString().slice(11, 19) + ' ' + Math.round(S.scrollY) + ' -> ' + Math.round(y) + (endSettle.touching ? ' (finger down)' : ''));
+      (S.jumps = S.jumps || []).push(new Date().toTimeString().slice(0, 8) + ' ' + Math.round(S.scrollY) + ' -> ' + Math.round(y) +
+        ' (page ' + Math.round(S.docH || 0) + ' -> ' + Math.round(h) + ' tall, ' + document.getElementsByTagName('article').length + ' posts' +
+        (endSettle.touching ? ', finger down' : '') + ')');
       if (S.jumps.length > 12) S.jumps.shift();
     }
     S.scrollAt = now;
     S.scrollY = y;
+    S.docH = h;
     if (S.lastPage) { try { runDeadEnd(S.lastPage); } catch (e) { /* never break the page */ } }
     if (S.veiled && S.veiled.length) {
       clearTimeout(S.veilTimer);
