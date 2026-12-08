@@ -634,7 +634,7 @@ final class WebViewStore: NSObject, ObservableObject {
         if prefs.pip, activeSite == .youtube {
             let playing = mini != nil ? miniView : views[.youtube]
             evaluate("window.__detox && window.__detox.leaveForPip ? window.__detox.leaveForPip() : 'no script'", in: playing) { [weak self] result in
-                self?.note("go fullscreen to float: \(result)")
+                self?.note("float the video: \(result)")
             }
         }
     }

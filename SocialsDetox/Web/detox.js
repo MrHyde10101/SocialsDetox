@@ -247,30 +247,47 @@
     return 'paused';
   }
 
-  // Leaving the app: iOS floats a fullscreen video in Picture in Picture by itself, but never one
-  // playing inside the page. So a playing video goes fullscreen the moment you start leaving, and
-  // comes back into the page (or the mini player) when you return.
+  // Leaving the app. iOS floats a video by itself only if it was already fullscreen when you start
+  // leaving (going fullscreen at that moment is too late: tested, the video just paused). So the app
+  // asks for the floating window directly, while it is still on screen.
+  function askToFloat(v, why) {
+    try { v.webkitSetPresentationMode('picture-in-picture'); } catch (e) { vl(why + ': error ' + e); return false; }
+    return true;
+  }
+
   function leaveForPip() {
     var v = mainVideo();
     var result = (function () {
       // only a video you're watching (not a muted preview playing in the home feed)
       if (!miniMode && !cfg.mini && !/^\/watch/.test(location.pathname)) return 'skip: not a video page';
       if (!v || v.paused || v.ended) return 'skip: nothing playing';
-      if (v.webkitDisplayingFullscreen || modeOf(v) === 'picture-in-picture') return 'skip: already fullscreen/floating';
-      if (v.webkitSupportsFullscreen === false) return 'unsupported';
-      S.autoFull = v;
+      if (modeOf(v) === 'picture-in-picture') return 'skip: already floating';
+      if (v.webkitDisplayingFullscreen) return 'already fullscreen (iOS floats it by itself)';
+      S.autoPip = v;
       S.leavingUntil = Date.now() + 4000;
-      try { v.webkitEnterFullscreen(); } catch (e) { S.autoFull = null; return 'error: ' + e; }
-      return 'fullscreen';
+      if (!askToFloat(v, 'float')) return 'float request failed';
+      setTimeout(function () {
+        vl('0.4 s after asking: ' + modeOf(v) + (S.inBackground ? ' (in background)' : ''));
+        if (modeOf(v) === 'inline' && !S.inBackground && askToFloat(v, 'float again')) vl('asked again');
+      }, 400);
+      return 'asked to float';
     })();
     vl('leaving the app: ' + result);
     return result;
   }
 
   function undoAutoFullscreen() {
+    var floated = S.autoPip;
+    S.autoPip = null;
+    if (floated) {
+      vl('back in the app: ' + modeOf(floated) + (floated.paused ? ', paused' : ', playing'));
+      // back into the page (or the mini player), also right after Control Center
+      if (modeOf(floated) === 'picture-in-picture') {
+        asApp('mode', function () { try { floated.webkitSetPresentationMode('inline'); } catch (e) { /* ignore */ } });
+      }
+    }
     var v = S.autoFull;
     S.autoFull = null;
-    if (v) vl('back in the app: ' + (v.webkitDisplayingFullscreen ? 'fullscreen' : modeOf(v)) + (v.paused ? ', paused' : ', playing'));
     if (v && v.webkitDisplayingFullscreen && modeOf(v) !== 'picture-in-picture') {
       try { v.webkitExitFullscreen(); } catch (e) { /* ignore */ }
     }
@@ -298,6 +315,11 @@
     S.inBackground = true;
     var mv = mainVideo();
     vl('app in background: ' + (mv ? modeOf(mv) + (mv.paused ? ', paused' : ', playing') : 'no video'));
+    // one last try (iOS usually refuses once the app is in the background, but it costs nothing)
+    if (S.autoPip && modeOf(S.autoPip) !== 'picture-in-picture' && askToFloat(S.autoPip, 'float in background')) {
+      var last = S.autoPip;
+      setTimeout(function () { vl('0.4 s after asking in background: ' + modeOf(last)); }, 400);
+    }
     bgState.until = Date.now() + 2500;
     resume(bgState.video);
     return bgState.video ? 'resumed' : 'none';
@@ -756,10 +778,7 @@
         'bottom:var(--detox-safe-b,0px)!important;width:auto!important;margin:0!important;z-index:2147483000!important;' +
         'background:var(--detox-bar-bg,#fff)!important;border-top:0.5px solid rgba(128,128,128,0.3)!important;' +
         'box-shadow:0 var(--detox-safe-b,0px) 0 0 var(--detox-bar-bg,#fff)!important;transform:none!important}',
-      'html[data-detox-bar] body{padding-bottom:var(--detox-bar-space,0px)!important}',
-      '[data-detox-tabrow]{display:flex!important;flex-direction:row!important;justify-content:space-around!important}',
-      '[data-detox-tabrow]>*{flex:1 1 0!important;position:relative!important;left:auto!important;right:auto!important;' +
-        'top:auto!important;transform:none!important;width:auto!important;min-width:0!important;max-width:none!important}'];
+      'html[data-detox-bar] body{padding-bottom:var(--detox-bar-space,0px)!important}'];
     list(R().hide).forEach(function (rule) {
       if (!active(rule)) return;
       var prefixes = [''];
@@ -889,7 +908,7 @@
           var rule = byText[norm(v)];
           if (!rule) continue;
           var item = (rule.container && t.parentElement.closest(rule.container)) || feedItemOf(t.parentElement, rule);
-          if (item) hide.push([item, 'item', false]);
+          if (item) hide.push([item, 'item', !!rule.evenOnScreen]);
         }
       });
     }
@@ -1066,8 +1085,7 @@
         hid = true;
       }
     }
-    // the remaining tabs share the bar evenly (the site places them itself, which left a gap)
-    if (hid && !row.hasAttribute('data-detox-tabrow')) row.setAttribute('data-detox-tabrow', '1');
+    void hid;   // (spreading the remaining tabs out broke Facebook's bar: it places every element itself)
   }
 
   function describe(el) {
@@ -1184,7 +1202,7 @@
       S.markerAt[key] = now;
       findTextAll(list(rule.texts)).forEach(function (el) {
         var item = (rule.container && el.closest(rule.container)) || feedItemOf(el, rule);
-        if (item) hideItem(item, 'item');
+        if (item) hideItem(item, 'item', !!rule.evenOnScreen);
       });
     });
   }
@@ -1723,10 +1741,49 @@
     return t ? ' "' + t.slice(0, 24) + (t.length > 24 ? '…' : '') + '"' : '';
   }
 
+  // position and data-* details for the focus sections of the outline
+  function boxInfo(el) {
+    var r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    var data = [];
+    for (var a = 0; a < el.attributes.length; a++) {
+      var n = el.attributes[a].name, v = el.attributes[a].value;
+      if (/^data-/.test(n) && !/^data-detox-(edge)/.test(n)) data.push(n + (v && v.length < 24 ? '=' + v : ''));
+    }
+    return ' {' + Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) +
+      (cs.position !== 'static' ? ' ' + cs.position : '') + (cs.display === 'none' ? ' display:none' : '') +
+      (data.length ? ' ' + data.join(' ') : '') + '}';
+  }
+
+  function focusSections(lines) {
+    var bars = qsa('[data-detox-moved], [data-detox-nomove]');
+    for (var b = 0; b < bars.length && b < 3; b++) {
+      lines.push('== moved bar ' + b);
+      (function dump(el, depth) {
+        if (depth > 6 || lines.length > 260) return;
+        lines.push(new Array(depth + 2).join(' ') + sig(el) + ownText(el) + boxInfo(el));
+        for (var c = 0; c < el.children.length; c++) dump(el.children[c], depth + 1);
+      })(bars[b], 0);
+    }
+    var texts = [];
+    list(R().hideItemsWithText).forEach(function (r) { texts = texts.concat(list(r.texts)); });
+    if (!document.body || !texts.length) return;
+    var w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), n, found = 0;
+    while ((n = w.nextNode()) && found < 3) {
+      if (!n.nodeValue || texts.indexOf(norm(n.nodeValue)) < 0 || !n.parentElement) continue;
+      found++;
+      lines.push('== text "' + norm(n.nodeValue) + '" and its ancestors');
+      for (var el = n.parentElement, d = 0; el && el !== document.body && d < 16; el = el.parentElement, d++) {
+        lines.push('  ' + sig(el) + ' kids=' + el.children.length + boxInfo(el));
+      }
+    }
+  }
+
   function outline(maxLines) {
     maxLines = maxLines || 700;
     var lines = ['detox outline | ' + S.site + ' | ' + location.pathname + ' | page=' + pageOf(location.pathname) +
                  ' | rules v' + (S.rules.version || '?')];
+    try { focusSections(lines); } catch (e) { lines.push('focus error ' + e); }
+    lines.push('== page');
     function walk(el, depth) {
       if (lines.length >= maxLines) return;
       var tag = el.tagName.toLowerCase();
