@@ -47,6 +47,9 @@ final class WebViewStore: NSObject, ObservableObject {
     @Published private(set) var viewGeneration = 0
     /// Bumped when the app should look freshly opened (shows the chooser).
     @Published private(set) var freshStart = 0
+    /// A short message shown at the top for a moment (e.g. "Diagnostics copied").
+    @Published private(set) var toast: String?
+    private var toastToken = 0
     @Published var prefs: Prefs = Prefs.load() {
         didSet {
             guard prefs != oldValue else { return }
@@ -231,6 +234,14 @@ final class WebViewStore: NSObject, ObservableObject {
             webView.backgroundColor = under
             webView.scrollView.backgroundColor = under
         }
+    }
+
+    /// Below the page (under a short page and its bottom bar, and when it bounces): the page's own
+    /// bottom colour. WebKit's default there follows the phone's dark mode, which left a black
+    /// strip under Facebook's white comment bar on a post (Yali, build 291).
+    private func applyBottomColour(_ site: Site, webView: WKWebView) {
+        guard webView === views[site], let bottom = edges[site]?.bottom else { return }
+        if webView.underPageBackgroundColor != bottom { webView.underPageBackgroundColor = bottom }
     }
 
     private func progressChanged(_ site: Site) {
@@ -897,6 +908,110 @@ final class WebViewStore: NSObject, ObservableObject {
         UIPasteboard.general.string = parts.joined(separator: "\n")
     }
 
+    // MARK: - Diagnostics (the dock's ladybug)
+
+    func showToast(_ text: String) {
+        toastToken += 1
+        let token = toastToken
+        withAnimation(.easeOut(duration: 0.2)) { toast = text }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [weak self] in
+            guard let self, self.toastToken == token else { return }
+            withAnimation(.easeIn(duration: 0.25)) { self.toast = nil }
+        }
+    }
+
+    /// Everything about the screen you're on, from the app and from the page, copied for pasting to
+    /// Claude: sizes, insets, colours, the mini player, the feed end. No crash data and no post texts.
+    func copyDiagnostics(current: Site?) async -> String {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let build = info["CFBundleVersion"] as? String ?? "?"
+        var lines: [String] = ["Socials diagnostics, build \(build), iOS \(UIDevice.current.systemVersion), \(Self.deviceModel())",
+                               "time: \(Date().formatted(date: .abbreviated, time: .standard))"]
+        if let window = Self.keyWindow {
+            let dark = window.traitCollection.userInterfaceStyle == .dark
+            lines.append("window: \(Self.text(window.bounds.size)), safe area \(Self.text(window.safeAreaInsets)), scale \(Self.num(window.traitCollection.displayScale)), \(dark ? "dark" : "light") mode")
+        }
+        lines.append("settings: \(prefs.json)")
+        lines.append("filters: v\(filters.version) (\(filters.source))")
+        if let site = current {
+            let e = edges[site]
+            lines.append("showing: \(site.title), ready \(ready.contains(site)), inside the safe area \(fitSafeArea.contains(site)), edge-to-edge \(prefs.edgeToEdge), page top \(Self.text(e?.top)), page bottom \(Self.text(e?.bottom)), background \(Self.text(backgrounds[site]))")
+        } else {
+            lines.append("showing: the app chooser")
+        }
+        if let mini {
+            lines.append("mini player: video \(mini.videoID), \(mini.swapped ? "the video page itself" : "a separate page"), started \(mini.started), paused \(mini.paused)")
+        }
+        var targets: [(String, WKWebView)] = []
+        if let site = current, let view = views[site] { targets.append(("\(site.title) page", view)) }
+        if let view = miniView { targets.append(("Mini player page", view)) }
+        let js = "(function(){ try { return window.__detox && window.__detox.diagnose ? String(window.__detox.diagnose()) : 'engine not running here (' + location.pathname + ')'; } catch (e) { return 'diagnose failed: ' + e; } })()"
+        for (label, view) in targets {
+            lines.append("")
+            lines.append("==== \(label)")
+            lines += Self.nativeInfo(view)
+            let text: String = await withCheckedContinuation { cont in
+                evaluate(js, in: view) { cont.resume(returning: $0) }
+            }
+            lines.append(text)
+        }
+        if current == .youtube || mini != nil {
+            lines.append("")
+            lines.append("==== App video log (latest)")
+            lines += videoEvents.suffix(25)
+        }
+        let report = lines.joined(separator: "\n")
+        UIPasteboard.general.string = report
+        let count = report.split(separator: "\n", omittingEmptySubsequences: false).count
+        return "Diagnostics copied (\(count) lines). Paste them to Claude."
+    }
+
+    private static func nativeInfo(_ view: WKWebView) -> [String] {
+        let sv = view.scrollView
+        var out: [String] = []
+        let holder = view.superview.map { text($0.bounds.size) } ?? "nothing"
+        out.append("view: bounds \(text(view.bounds.size)), scaled \(num(view.transform.a, 3)), on screen \(view.window != nil), holder \(holder), safe area \(text(view.safeAreaInsets)), touches \(view.isUserInteractionEnabled)")
+        if let window = view.window {
+            let r = view.convert(view.bounds, to: window)
+            out.append("drawn at: \(num(r.minX)),\(num(r.minY)) \(num(r.width))x\(num(r.height)) on screen")
+        }
+        out.append("scroll: content \(text(sv.contentSize)), offset \(num(sv.contentOffset.x)),\(num(sv.contentOffset.y)), inset \(text(sv.contentInset)), adjusted \(text(sv.adjustedContentInset)), zoom \(num(sv.zoomScale, 3)) (\(num(sv.minimumZoomScale, 2))-\(num(sv.maximumZoomScale, 2))), inset rule \(sv.contentInsetAdjustmentBehavior.rawValue), scrolls \(sv.isScrollEnabled)")
+        out.append("colours: view \(text(view.backgroundColor)), scroll \(text(sv.backgroundColor)), under page \(text(view.underPageBackgroundColor)), theme \(text(view.themeColor))")
+        out.append("address: \(view.url?.host ?? "")\(view.url?.path ?? "")")
+        return out
+    }
+
+    private static var keyWindow: UIWindow? {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+            .first { $0.isKeyWindow }
+    }
+
+    private static func deviceModel() -> String {
+        var info = utsname()
+        uname(&info)
+        let bytes = Mirror(reflecting: info.machine).children.compactMap { $0.value as? Int8 }
+        return String(bytes.prefix { $0 != 0 }.map { Character(UnicodeScalar(UInt8(bitPattern: $0))) })
+    }
+
+    private static func num(_ value: CGFloat, _ digits: Int = 0) -> String {
+        value.isFinite ? String(format: "%.\(digits)f", Double(value)) : "?"
+    }
+
+    private static func text(_ size: CGSize) -> String { "\(num(size.width))x\(num(size.height))" }
+
+    private static func text(_ insets: UIEdgeInsets) -> String {
+        "t\(num(insets.top)) l\(num(insets.left)) b\(num(insets.bottom)) r\(num(insets.right))"
+    }
+
+    private static func text(_ color: UIColor?) -> String {
+        guard let color else { return "none" }
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard color.getRed(&r, green: &g, blue: &b, alpha: &a) else { return "\(color)" }
+        return "rgb(\(num(r * 255)),\(num(g * 255)),\(num(b * 255)))" + (a < 0.99 ? " alpha \(num(a, 2))" : "")
+    }
+
     /// Copies the page outline and says what was copied (or what went wrong), for Settings.
     func copyOutline(_ site: Site) async -> String {
         let js = "(function(){ try { return window.__detox && window.__detox.outline ? String(window.__detox.outline()) : 'filters not running on this page (' + location.pathname + ')'; } catch (e) { return 'outline failed: ' + e + ' (' + location.pathname + ')'; } })()"
@@ -978,6 +1093,7 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
             let colors = EdgeColors(top: UIColor(css: body["top"] as? String ?? ""),
                                     bottom: UIColor(css: body["bottom"] as? String ?? ""))
             if edges[site] != colors { edges[site] = colors }
+            applyBottomColour(site, webView: webView)
         case "fullscreen":
             note("page video fullscreen: \(body["on"] as? Bool ?? false)")
             setVideoFullscreen(body["on"] as? Bool ?? false)

@@ -3,13 +3,16 @@ import SwiftUI
 /// Items in the edge-swipe dock.
 enum DockItem: Hashable {
     case site(Site)
+    /// Copies a report about the screen you're on, for pasting to Claude.
+    case diagnose
     case settings
 
-    static var all: [DockItem] { Site.allCases.map { DockItem.site($0) } + [.settings] }
+    static var all: [DockItem] { Site.allCases.map { DockItem.site($0) } + [.diagnose, .settings] }
 
     var symbol: String {
         switch self {
         case .site(let site): return site.symbol
+        case .diagnose: return "ladybug"
         case .settings: return "gearshape"
         }
     }
@@ -17,6 +20,7 @@ enum DockItem: Hashable {
     var title: String {
         switch self {
         case .site(let site): return site.title
+        case .diagnose: return "Copy diagnostics"
         case .settings: return "Settings"
         }
     }

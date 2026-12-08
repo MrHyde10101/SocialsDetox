@@ -32,6 +32,14 @@
     own[kind] = true;
     try { return fn(); } finally { own[kind] = false; }
   }
+  // errors the engine caught (it never lets one break the page), for the diagnostics
+  var errLog = [];
+  function noteError(where, e) {
+    var line = where + ': ' + (e && e.message ? e.message : String(e));
+    if (errLog.length && errLog[errLog.length - 1].indexOf(line) >= 0) return;
+    errLog.push(new Date().toISOString().slice(11, 19) + ' ' + line);
+    if (errLog.length > 20) errLog.shift();
+  }
   // A short log of what YouTube's video did (Settings → Copy YouTube video log), for fixing
   // playback without a phone to test on.
   var vlog = [];
@@ -349,8 +357,148 @@
     return lines.concat(vlog).join('\n');
   }
 
+
+  // ---- Diagnostics (the dock's ladybug): what the page looks like to the engine, as text the
+  // user pastes to Claude. Structure, sizes and colours; post texts are left out.
+  function diagnose() {
+    var out = [], vh = window.innerHeight || 0, vw = window.innerWidth || 0;
+    function line(t) { out.push(t); }
+    function efp(x, y) { try { return document.elementFromPoint(x, y); } catch (e) { return null; } }
+    function safe(fn) { try { return fn(); } catch (e) { return '(' + e.message + ')'; } }
+    function part(fn) { try { fn(); } catch (e) { line('(this part failed: ' + e.message + ')'); } }
+    function rr(el) {
+      try { var r = el.getBoundingClientRect(); return Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height); } catch (e) { return '?'; }
+    }
+    function nm(el) {
+      if (!el || el.nodeType !== 1) return String(el);
+      var o = el.tagName.toLowerCase();
+      if (el.id) o += '#' + el.id.slice(0, 30);
+      var cls = (typeof el.className === 'string' ? el.className : (el.getAttribute('class') || '')).trim().split(/\s+/).filter(Boolean).slice(0, 3);
+      if (cls.length) o += '.' + cls.join('.').slice(0, 50);
+      ['role', 'aria-label', HIDDEN, 'data-detox-mini', 'data-detox-moved', 'data-detox-nomove', 'data-detox-pending', 'data-detox-endtrim'].forEach(function (a) {
+        var v = el.getAttribute(a); if (v !== null) o += '[' + a.replace('data-detox-', '') + (v ? '=' + v.slice(0, 24) : '') + ']';
+      });
+      return o;
+    }
+    function css(el, props) {
+      try { var cs = getComputedStyle(el); return props.map(function (p) { return p + ':' + cs.getPropertyValue(p); }).join('; '); } catch (e) { return '?'; }
+    }
+    function chain(el, n) {
+      var parts = [];
+      for (var a = el, d = 0; a && a.nodeType === 1 && d < (n || 6); a = a.parentElement, d++) parts.push(nm(a));
+      return parts.join(' < ');
+    }
+    try {
+      line('page: ' + S.site + ' ' + location.pathname + location.search.slice(0, 60) + ' (' + (S.lastPage || pageOf(location.pathname)) + ')' +
+        (cfg.mini ? ' [separate mini page]' : '') + (miniMode ? ' [mini mode]' : ''));
+      line('rules v' + (S.rules.version || '?') + ', hidden now: ' + qsa('[' + HIDDEN + ']').length);
+      var vv = window.visualViewport;
+      line('viewport: inner ' + vw + 'x' + vh + ', visual ' + (vv ? Math.round(vv.width) + 'x' + Math.round(vv.height) + ' scale ' + vv.scale.toFixed(2) +
+        ' offset ' + Math.round(vv.offsetLeft) + ',' + Math.round(vv.offsetTop) : 'n/a') + ', client ' + document.documentElement.clientWidth + 'x' +
+        document.documentElement.clientHeight + ', dpr ' + window.devicePixelRatio + ', scroll ' + Math.round(window.scrollX) + ',' + Math.round(window.scrollY) +
+        ' of ' + (document.scrollingElement ? document.scrollingElement.scrollHeight : '?'));
+      var meta = document.querySelector('meta[name="viewport"]'), scheme = document.querySelector('meta[name="color-scheme"]');
+      line('meta viewport: ' + (meta ? meta.getAttribute('content') : 'none') + ' | color-scheme: ' + (scheme ? scheme.getAttribute('content') : 'none') +
+        ' | dark phone: ' + (window.matchMedia ? matchMedia('(prefers-color-scheme: dark)').matches : '?'));
+      if (!cfg.mini) {
+        line('colours: html ' + css(document.documentElement, ['background-color', 'color-scheme']) + ' | body ' + (document.body ? css(document.body, ['background-color', 'padding-bottom']) : '-') +
+          ' | page ' + safe(pageBackground) + ' | top ' + safe(function () { return bgAt(vw / 2, 1); }) + ' | bottom ' + safe(function () { return bgAt(vw / 2, vh - 1); }) + ' | bar ' + document.documentElement.style.getPropertyValue('--detox-bar-bg'));
+      }
+      line('at the top: ' + chain(efp(vw / 2, 2), 5));
+      line('at the bottom: ' + chain(efp(vw / 2, vh - 2), 5) + ' | ' + rr(efp(vw / 2, vh - 2) || document.body));
+      if (errLog.length) { line('engine errors:'); errLog.forEach(function (e) { line('  ' + e); }); }
+
+      if (S.site === 'youtube') part(function () {
+        line('');
+        line('== YouTube');
+        var st = document.getElementById('detox-mini-mode');
+        line('mini mode: ' + (miniMode ? 'on' : 'off') + ', style ' + (st ? (st.isConnected ? 'in page' : 'detached') + ' ' + st.textContent.length + ' chars' : 'none') +
+          ', html class "' + (document.documentElement.getAttribute('class') || '').slice(0, 80) + '"');
+        var vids = qsa('video');
+        for (var i = 0; i < vids.length && i < 4; i++) {
+          var v = vids[i];
+          line('video ' + i + ': ' + nm(v) + ' ' + rr(v) + ' intrinsic ' + v.videoWidth + 'x' + v.videoHeight + ' ready ' + v.readyState + (v.paused ? ' paused' : ' playing'));
+          line('  computed: ' + css(v, ['position', 'top', 'left', 'width', 'height', 'object-fit', 'visibility', 'display', 'transform', 'z-index']));
+          line('  inline: ' + (v.getAttribute('style') || '').slice(0, 300));
+          for (var a = v.parentElement, d = 0; a && a !== document.documentElement && d < 14; a = a.parentElement, d++) {
+            line('  up ' + d + ': ' + nm(a) + ' ' + rr(a) + ' | ' + css(a, ['position', 'transform', 'overflow', 'contain', 'visibility', 'display']));
+          }
+        }
+        // what's on top at points across the screen (in the mini player: is it the video?)
+        [[0.5, 0.05], [0.5, 0.25], [0.5, 0.5], [0.5, 0.75], [0.5, 0.95], [0.1, 0.5], [0.9, 0.5]].forEach(function (pt) {
+          var el = efp(vw * pt[0], vh * pt[1]);
+          line('point ' + pt[0] + ',' + pt[1] + ': ' + (el ? nm(el) + ' ' + rr(el) + ' | ' + css(el, ['visibility', 'background-color']) : 'nothing'));
+        });
+        if (miniMode || cfg.mini) {
+          var seen = [], all = document.body ? document.body.getElementsByTagName('*') : [];
+          for (var k = 0; k < all.length && seen.length < 12; k++) {
+            var e = all[k];
+            if (e.tagName === 'VIDEO' || e.tagName === 'SCRIPT' || e.tagName === 'STYLE') continue;
+            var cs = getComputedStyle(e);
+            if (cs.visibility !== 'visible' || cs.display === 'none') continue;
+            var r = e.getBoundingClientRect();
+            if (r.width < 2 || r.height < 2 || r.bottom <= 0 || r.top >= vh) continue;
+            seen.push(nm(e) + ' ' + rr(e));
+          }
+          line('still visible besides the video: ' + (seen.length ? seen.join(' ; ') : 'nothing'));
+        }
+      });
+
+      if (S.site === 'instagram') part(function () {
+        line('');
+        line('== Instagram feed end');
+        var n = S.endNote;
+        line('end: ' + (n ? (n.isConnected ? 'on page' : 'detached') + (S.endSoft ? ', app\'s own' : ', Instagram\'s') + (S.endFinal ? ', final' : ', waiting') +
+          ' at ' + rr(n) + ', after ' + nameOf(S.endAfter) + ', in ' + nameOf(S.endList) : 'none') + ' | marker: ' + (S.markers && Object.keys(S.markers).map(function (k) { return S.markers[k] ? nm(S.markers[k]) : '-'; }).join(',')));
+        (S.endEvents || []).forEach(function (e) { line('  ' + e); });
+        var rule = deadEndRule(S.lastPage || 'home') || {}, arts = qsa(rule.container || 'article');
+        line(arts.length + ' posts on the page:');
+        for (var j = 0; j < arts.length && j < 60; j++) {
+          var art = arts[j], why = [];
+          for (var up = art, dd = 0; up && up !== document.body && dd < 8; up = up.parentElement, dd++) {
+            var hv = up.getAttribute(HIDDEN); if (hv) why.push(hv + (dd ? '@' + dd : ''));
+          }
+          var author = '';
+          var links = art.querySelectorAll('a[href]');
+          for (var q = 0; q < links.length; q++) {
+            var href = links[q].getAttribute('href') || '';
+            if (/^\/[A-Za-z0-9._]+\/$/.test(href)) { author = href; break; }
+          }
+          var txt = art.textContent || '', follow = false, btns = art.querySelectorAll('button, [role="button"]');
+          for (var b = 0; b < btns.length; b++) if (/^(Follow|עקוב|עקבי|עקוב\/י)$/.test(norm(btns[b].textContent || ''))) { follow = true; break; }
+          line('  ' + j + ' ' + (why.length ? 'HIDDEN(' + why.join(',') + ')' : 'shown') + ' ' + rr(art) + ' ' + author +
+            (follow ? ' [Follow button]' : '') + (/Suggested|מוצע/.test(txt) ? ' [Suggested]' : '') + (/Sponsored|ממומן/.test(txt) ? ' [Sponsored]' : '') +
+            (art.querySelector('img, video') ? '' : ' [no picture yet]') + (n && n.isConnected && (n.compareDocumentPosition(art) & Node.DOCUMENT_POSITION_FOLLOWING) ? ' (below the end)' : ''));
+        }
+      });
+
+      if (S.site === 'facebook') part(function () {
+        line('');
+        line('== Facebook');
+        var tabs = qsa('[role="tablist"]');
+        for (var t = 0; t < tabs.length && t < 6; t++) line('tablist ' + t + ': ' + nm(tabs[t]) + ' ' + rr(tabs[t]) + ' tabs ' + tabs[t].querySelectorAll('[role="tab"]').length);
+        var bar = document.getElementById('detox-tabbar');
+        line('app tab bar: ' + (bar ? rr(bar) + ' ' + css(bar, ['background-color', 'bottom']) : 'none'));
+        line('safe bottom: ' + document.documentElement.style.getPropertyValue('--detox-safe-b') + ', app inset ' + INSET_BOTTOM);
+        var fixed = [], els = document.body ? document.body.getElementsByTagName('*') : [];
+        for (var f = 0; f < els.length && fixed.length < 8; f++) {
+          var fe = els[f], fr = fe.getBoundingClientRect();
+          if (fr.height < 20 || fr.width < vw * 0.6 || fr.bottom < vh - 4 || fr.top > vh) continue;
+          var pos = getComputedStyle(fe).position;
+          if (pos !== 'fixed' && pos !== 'sticky') continue;
+          fixed.push(nm(fe) + ' ' + rr(fe) + ' ' + css(fe, ['position', 'bottom', 'background-color', 'padding-bottom']));
+        }
+        line('fixed at the bottom: ' + (fixed.length ? fixed.join(' ; ') : 'nothing'));
+      });
+    } catch (e) {
+      line('diagnostics failed: ' + e);
+    }
+    return out.join('\n');
+  }
+
   function miniApi() {
     return {
+      diagnose: diagnose,
       videoLog: videoLog,
       miniTime: miniTime,
       miniToggle: miniToggle,
@@ -1222,8 +1370,9 @@
       var item = afterEnd(root);
       if (!item) return;
       if (S.endSoft) {
+        if (!S.endFinal) return;   // still waiting: Instagram may be loading posts you follow
         var ps = (S.endRule && S.endRule.container) || 'article';
-        if (item.matches(ps) || item.querySelector(ps)) return;   // the rules decide; a real one lifts the end
+        if (item.matches(ps) || item.querySelector(ps)) return;   // the rules decide; a real one moves the end down
       }
       hide.push([item, 'end', true]);
     });
@@ -1795,8 +1944,10 @@
     try {
       if (!document.body || document.hidden) return;
       var w = window.innerWidth, h = window.innerHeight;
-      var top = bgAt(w / 2, 1) || bgAt(6, 1);
-      var bottom = bgAt(w / 2, h - 1) || bgAt(6, h - 1);
+      // with no colour anywhere there, the page's own (Facebook sets none: what shows is the
+      // browser's white, and the app's dark-mode black at the bottom of a post page was wrong)
+      var top = bgAt(w / 2, 1) || bgAt(6, 1) || pageBackground();
+      var bottom = bgAt(w / 2, h - 1) || bgAt(6, h - 1) || pageBackground();
       var key = top + '|' + bottom;
       if (key !== S.edges) {
         S.edges = key;
@@ -1946,12 +2097,41 @@
     });
   }
 
+  // what happened to the end lately (for the diagnostics)
+  function endLog(text) {
+    var t = new Date(), pad = function (v) { return (v < 10 ? '0' : '') + v; };
+    S.endEvents = S.endEvents || [];
+    S.endEvents.push(pad(t.getHours()) + ':' + pad(t.getMinutes()) + ':' + pad(t.getSeconds()) + ' ' + text);
+    if (S.endEvents.length > 40) S.endEvents.shift();
+  }
+
+  // a short name for an element: tag#id.class [role] [label]
+  function nameOf(el) {
+    if (!el || el.nodeType !== 1) return String(el);
+    var out = el.tagName.toLowerCase();
+    if (el.id) out += '#' + el.id;
+    var cls = (typeof el.className === 'string' ? el.className : '').trim().split(/\s+/).filter(Boolean).slice(0, 3);
+    if (cls.length) out += '.' + cls.join('.').slice(0, 40);
+    var role = el.getAttribute('role'); if (role) out += '[role=' + role + ']';
+    var label = el.getAttribute('aria-label'); if (label) out += '[label=' + label.slice(0, 30) + ']';
+    var hid = el.getAttribute(HIDDEN); if (hid) out += '[hidden:' + hid + ']';
+    return out;
+  }
+
   // ---- The end of the feed
   // Past the posts from accounts you follow, the site keeps going with suggestions (hidden here).
   // Instead of an endless blank area, the feed ends with a notice and stops scrolling there.
   function endFeed(marker, rule, soft) {
-    if (S.endNote && S.endNote.isConnected && S.endBlock && S.endBlock.isConnected && S.endBlock.contains(marker)) { keepEnd(); return; }
-    if (S.endNote && S.endNote.isConnected && (S.endNote.compareDocumentPosition(marker) & Node.DOCUMENT_POSITION_FOLLOWING)) { keepEnd(); return; }   // already ended above it
+    if (S.endNote && S.endNote.isConnected && S.endBlock && S.endBlock.isConnected && S.endBlock.contains(marker)) {
+      if (!soft && S.endSoft) { S.endSoft = false; makeFinal("Instagram's own end"); }
+      keepEnd(); return;
+    }
+    if (S.endNote && S.endNote.isConnected && (S.endNote.compareDocumentPosition(marker) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+      // already ended above it. The app's own guess gives way to Instagram's own end further down.
+      if (soft || !S.endSoft) { keepEnd(); return; }
+      endLog("Instagram's own end below the app's: the end moves there");
+      removeEnd();
+    }
     var sel = rule.container || 'article';
     // the feed-level block holding the marker: the first ancestor whose parent also holds posts
     var block = marker, host = null;
@@ -1977,7 +2157,20 @@
     host.insertBefore(S.endNote, block);
     S.endAfter = S.endNote.previousElementSibling;   // the last thing above the end (a post's row)
     S.endSoft = !!soft;
+    startEnd(rule, soft ? 'empty screen past the last post' : "Instagram's own end", false);
+  }
+
+  // A new end: Instagram's own, and the app's after you've scrolled into an empty screen, are final
+  // at once. The wall (placed ahead of time, before you get there) starts as a quiet loading
+  // footer, and only says "You're all caught up" once it's sure (reviewEnd).
+  function startEnd(rule, why, waiting) {
+    S.endFinal = !(S.endSoft && waiting);
+    S.endQuietAt = Date.now();
+    S.endCount = -1;
+    noticeFinal(S.endNote, S.endFinal);
+    endLog((S.endSoft ? 'end (waiting) ' : 'end (final) ') + why + ', after ' + nameOf(S.endAfter));
     keepEnd();
+    if (S.endSoft) reviewEnd(rule);
   }
 
   function endNotice(rule) {
@@ -1998,11 +2191,79 @@
     n.appendChild(tick);
     n.appendChild(title);
     n.appendChild(sub);
+    n.__parts = { tick: tick, title: title, sub: sub };
     return n;
+  }
+
+  // Final: the tick and "You're all caught up". Waiting: an invisible marker that takes no room,
+  // and nothing else on the page is touched. (Build 291 showed the notice, hid and trimmed the
+  // room after it, then took it all back a second later when a real post came in below: the end
+  // showed after the first post, and Instagram's feed jumped about, worse than before; Yali,
+  // 21:02 and the 21:59 recording.)
+  function noticeFinal(n, final) {
+    if (!n || !n.__parts) return;
+    var p = n.__parts;
+    [p.tick, p.title, p.sub].forEach(function (el) { el.style.display = final ? '' : 'none'; });
+    n.style.padding = final ? '40px 28px 56px' : '0';
+    n.style.height = final ? '' : '0';
+    n.style.overflow = final ? '' : 'hidden';
+    if (final) n.removeAttribute('data-detox-pending'); else n.setAttribute('data-detox-pending', '1');
+  }
+
+  // back to waiting (a real post turned up below a final end): whatever the end hid or trimmed
+  // comes back
+  function relaxEnd() {
+    var pads = qsa('[data-detox-endpad], [data-detox-endtrim]');
+    for (var i = 0; i < pads.length; i++) { pads[i].removeAttribute('data-detox-endpad'); pads[i].removeAttribute('data-detox-endtrim'); }
+    var ends = qsa('[' + HIDDEN + '="end"]');
+    for (var e = 0; e < ends.length; e++) unmark(ends[e]);
+  }
+
+  function makeFinal(why) {
+    if (!S.endNote) return;
+    S.endFinal = true;
+    noticeFinal(S.endNote, true);
+    endLog('caught up: ' + why);
+    keepEnd();
+  }
+
+  // The app's own end, still waiting: final once enough hidden posts have piled up after the last
+  // real one (Instagram is only sending suggestions now), or once the end has been on screen for a
+  // while with nothing new coming in and nothing loading.
+  function reviewEnd(rule) {
+    var n = S.endNote;
+    if (!n || !n.isConnected || !S.endSoft || S.endFinal) return;
+    var sel = rule.container || 'article', arts = qsa(sel), last = -1, hidden = 0;
+    for (var i = 0; i < arts.length; i++) {
+      if (arts[i].closest('[' + HIDDEN + ']')) { if (last >= 0) hidden++; continue; }
+      if (arts[i].getBoundingClientRect().height < 40) continue;
+      last = i;
+      hidden = 0;
+    }
+    if (hidden >= (rule.finalAfter || 8)) { makeFinal(hidden + ' hidden posts after the last real one'); return; }
+    // reached: the end of the real posts is in the upper half of the screen, or above it (you're
+    // looking at the room after them, where Instagram would load more)
+    var vh = window.innerHeight || 800, now = Date.now(), r = n.getBoundingClientRect();
+    var onScreen = r.top < vh * 0.5, loading = false;
+    var spins = qsa(SPINNER);
+    for (var k = 0; k < spins.length; k++) {
+      var sr = spins[k].getBoundingClientRect();
+      if (sr.height > 0 && sr.top < vh && sr.bottom > 0 && !spins[k].closest('[' + HIDDEN + '], .detox-notice')) { loading = true; break; }
+    }
+    // (a spinner that keeps going without bringing anything gets longer, not forever)
+    if (!onScreen || arts.length !== S.endCount) {
+      S.endCount = arts.length;
+      S.endQuietAt = now;
+    } else if (now - S.endQuietAt >= (rule.quietFinal || 4000) * (loading ? 2.5 : 1)) {
+      makeFinal('on screen ' + Math.round((now - S.endQuietAt) / 1000) + ' s with nothing new');
+      return;
+    }
+    if (onScreen) schedule(500);
   }
 
   function keepEnd() {
     if (!S.endNote || !S.endNote.isConnected) return;
+    if (S.endSoft && !S.endFinal) return;   // waiting: nothing on the page is touched
     var postSel = (S.endRule && S.endRule.container) || 'article';
     for (var s = S.endNote.nextElementSibling; s; s = s.nextElementSibling) {
       if (s.hasAttribute(HIDDEN)) continue;
@@ -2010,7 +2271,7 @@
       mark(s, 'end');
     }
     // the "loading more" spinner below the end (it would load suggestions forever)
-    var spinners = qsa('[data-visualcompletion="loading-state"], [role="progressbar"], svg[aria-label*="oading"]');
+    var spinners = qsa(SPINNER);
     for (var p = 0; p < spinners.length; p++) {
       if (!spinners[p].closest('[' + HIDDEN + ']') &&
           (S.endNote.compareDocumentPosition(spinners[p]) & Node.DOCUMENT_POSITION_FOLLOWING)) mark(spinners[p], 'end');
@@ -2062,23 +2323,27 @@
     if (S.endNote && S.endNote.parentNode) S.endNote.parentNode.removeChild(S.endNote);
     S.endNote = S.endBlock = S.endList = S.endAfter = null;
     S.endSoft = false;
+    S.endFinal = false;
     var pads = qsa('[data-detox-endpad], [data-detox-endtrim]');
     for (var i = 0; i < pads.length; i++) { pads[i].removeAttribute('data-detox-endpad'); pads[i].removeAttribute('data-detox-endtrim'); }
+    // whatever the end itself hid comes back (a new end hides again what's below it)
+    var ends = qsa('[' + HIDDEN + '="end"]');
+    for (var e = 0; e < ends.length; e++) unmark(ends[e]);
   }
 
   // The site redraws its list: the end stays. A notice it removed goes back after the same
   // post; only if that post is gone too (or you're on another page) does the end go.
   function holdEnd(page) {
     if (!S.endNote) return;
-    if (page !== 'home') { removeEnd(); return; }
-    if (checkSoftEnd()) return;
+    if (page !== 'home') { endLog('end removed: left the home page'); removeEnd(); return; }
     if (!S.endNote.isConnected) {
       var after = S.endAfter;
       if (after && after.isConnected && after.parentNode) {
         after.parentNode.insertBefore(S.endNote, after.nextSibling);
         S.endList = after.parentNode;
-      } else { removeEnd(); return; }
+      } else { endLog('end removed: the post above it is gone'); removeEnd(); return; }
     }
+    if (S.endSoft) followPosts();
     keepEnd();
   }
 
@@ -2102,7 +2367,11 @@
     clearTimeout(endSettle.timer);
     endSettle.timer = setTimeout(function () {
       var n = S.endNote;
-      if (endSettle.touching || !n || !n.isConnected || S.lastPage !== 'home') return;
+      if (endSettle.touching || !n || !n.isConnected || S.lastPage !== 'home' || (S.endSoft && !S.endFinal)) return;
+      var sel = (S.endRule && S.endRule.container) || 'article', posts = qsa(sel);
+      for (var i = 0; i < posts.length; i++) {
+        if ((n.compareDocumentPosition(posts[i]) & Node.DOCUMENT_POSITION_FOLLOWING) && !posts[i].closest('[' + HIDDEN + ']')) return;   // a post below it is showing: it's moving down
+      }
       var r = n.getBoundingClientRect();
       if (r.height <= 0 || r.bottom > 0) return;   // the notice is still on screen (or below it)
       var y = (window.scrollY || 0) + r.bottom - ((window.innerHeight || 800) - 120);   // 120 ≈ the tab bar plus air
@@ -2293,7 +2562,8 @@
 
   function runDeadEnd(page) {
     var rule = deadEndRule(page);
-    if (!rule || (S.endNote && S.endNote.isConnected)) { DE.since = 0; return; }
+    if (!rule) { DE.since = 0; return; }
+    if (S.endNote && S.endNote.isConnected) { DE.since = 0; if (S.endSoft && !S.endFinal) reviewEnd(rule); return; }
     var now = Date.now();
     if (now - DE.at < 250) return;
     DE.at = now;
@@ -2361,12 +2631,12 @@
     // a page just opened is still loading: look again once it has settled (if you're not
     // scrolling, nothing else would start a scan)
     if (now < S.freshUntil) { schedule(S.freshUntil - now + 60); return false; }
-    endFeedAfter(arts[last], rule, true);
+    endFeedAfter(arts[last], rule, true, 'wall: ' + hidden + ' hidden posts after post ' + last, true);
     return !!(S.endNote && S.endNote.isConnected);
   }
 
   // the end right after a post (its feed row), when nothing hidden is left below it to mark the spot
-  function endFeedAfter(post, rule, soft) {
+  function endFeedAfter(post, rule, soft, why, waiting) {
     var sel = rule.container || 'article', block = post, host = null;
     for (var d = 0; block && block.parentElement && d < 14; d++) {
       var p = block.parentElement;
@@ -2385,7 +2655,7 @@
     host.insertBefore(S.endNote, block.nextSibling);
     S.endAfter = block;
     S.endSoft = soft !== false;
-    keepEnd();
+    startEnd(rule, why || 'after the last post', !!waiting);
   }
 
   // a post the rules haven't hidden ('end' marks don't count: they're the end's own)
@@ -2405,25 +2675,34 @@
     return false;
   }
 
-  // A soft end (the app's own guess, not Instagram's "caught up") goes again if a real post turns
-  // up below it and stays unhidden for a second (Instagram loaded more posts you follow).
-  function checkSoftEnd() {
-    if (!S.endSoft || !S.endNote || !S.endNote.isConnected) return false;
-    var sel = (S.endRule && S.endRule.container) || 'article', posts = qsa(sel), now = Date.now(), waiting = false;
+  // The app's own end follows the feed: a real post that turns up below it (Instagram loaded more
+  // posts you follow) gets the end moved under it at once, in one step, instead of the end going
+  // away and coming back (build 291 lifted it after a second, then put it back: it jumped about).
+  // A post still loading (no picture yet, or flat) is waited for.
+  function followPosts() {
+    var n = S.endNote, host = S.endList;
+    if (!n || !n.isConnected || !host || !host.contains(n)) return;
+    var sel = (S.endRule && S.endRule.container) || 'article', posts = host.querySelectorAll(sel), target = null;
     for (var i = 0; i < posts.length; i++) {
       var p = posts[i];
-      if (!(S.endNote.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
-      // (an empty placeholder still loading doesn't count yet)
-      if (ruleHidden(p) || p.getBoundingClientRect().height < 40) { p.__detoxRealAt = 0; continue; }
-      if (!p.__detoxRealAt) { p.__detoxRealAt = now; waiting = true; continue; }
-      if (now - p.__detoxRealAt < 1000) { waiting = true; continue; }
-      removeEnd();
-      var ends = qsa('[' + HIDDEN + '="end"]');
-      for (var e = 0; e < ends.length; e++) unmark(ends[e]);
-      return true;
+      if (!(n.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING) || ruleHidden(p)) continue;
+      var held = p.closest('[' + HIDDEN + '="end"]');
+      if (held && host.contains(held)) unmark(held);
+      if (p.getBoundingClientRect().height < 40 || !p.querySelector('img, video')) continue;
+      target = p;
     }
-    if (waiting) schedule(500);
-    return false;
+    if (!target) return;
+    var item = target;
+    while (item.parentElement && item.parentElement !== host) item = item.parentElement;
+    host.insertBefore(n, item.nextSibling);
+    S.endAfter = item;
+    S.endBlock = null;
+    var ends = qsa('[' + HIDDEN + '="end"]');
+    for (var e = 0; e < ends.length; e++) if (n.compareDocumentPosition(ends[e]) & Node.DOCUMENT_POSITION_PRECEDING) unmark(ends[e]);
+    endLog('a real post came in below: the end moved under it (' + nameOf(item) + ')');
+    if (S.endFinal) { S.endFinal = false; noticeFinal(n, false); relaxEnd(); }   // Instagram may have more
+    S.endQuietAt = Date.now();
+    S.endCount = -1;
   }
 
   // ---- Instagram: sponsored stories are skipped (they're blank with the ad blocker anyway)
@@ -2764,7 +3043,7 @@
       else steps.push(clearEdges);
       steps.push(runStoriesButton);
       // each step on its own: one failing never skips the rest
-      steps.forEach(function (step) { try { step(page); } catch (e) { /* keep going */ } });
+      steps.forEach(function (step) { try { step(page); } catch (e) { noteError(step.name || 'step', e); } });
     } catch (e) { /* never break the page */ }
     S.scanCost = Date.now() - t0;
     S.scanAt = Date.now();
@@ -3106,6 +3385,7 @@
       changed();
     },
     outline: outline,
+    diagnose: diagnose,
     // called by the app when the phone is turned sideways / upright
     autoFullscreen: function () {
       if (!/^\/watch/.test(location.pathname)) return 'not a video page';

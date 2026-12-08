@@ -58,6 +58,21 @@ struct ContentView: View {
                 DockOverlay(current: current)
             }
         }
+        .overlay(alignment: .top) {
+            if let message = store.toast {
+                Text(message)
+                    .font(.subheadline.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(.regularMaterial, in: Capsule())
+                    .shadow(color: .black.opacity(0.2), radius: 10, y: 3)
+                    .padding(.top, 8)
+                    .padding(.horizontal, 20)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .allowsHitTesting(false)
+            }
+        }
         .animation(.easeOut(duration: 0.22), value: current)
         .animation(.easeOut(duration: 0.22), value: store.ready)
         .background(bands.ignoresSafeArea())
@@ -82,6 +97,12 @@ struct ContentView: View {
             store.dockPick = nil
             switch item {
             case .site(let site): open(site)
+            case .diagnose:
+                let site = current
+                Task { @MainActor in
+                    let message = await store.copyDiagnostics(current: site)
+                    store.showToast(message)
+                }
             case .settings: showSettings = true
             }
         }
@@ -164,26 +185,64 @@ private struct StatusBarStrip: View {
 /// went on over a white screen).
 struct WebViewContainer: UIViewRepresentable {
     let webView: WKWebView
+    /// Set for the mini player: the page keeps a phone-wide layout and is drawn scaled down.
+    var designWidth: CGFloat? = nil
     let owns: (WKWebView) -> Bool
 
-    func makeUIView(context: Context) -> UIView {
-        let container = UIView()
-        container.backgroundColor = .clear
-        if owns(webView) { attach(to: container) }
-        return container
+    func makeUIView(context: Context) -> WebHostView {
+        let host = WebHostView()
+        host.backgroundColor = .clear
+        host.designWidth = designWidth
+        if owns(webView) { host.attach(webView) }
+        return host
     }
 
-    func updateUIView(_ uiView: UIView, context: Context) {
-        if webView.superview !== uiView, owns(webView) { attach(to: uiView) }
+    func updateUIView(_ host: WebHostView, context: Context) {
+        if host.designWidth != designWidth {
+            host.designWidth = designWidth
+            host.setNeedsLayout()
+        }
+        if webView.superview !== host, owns(webView) { host.attach(webView) }
     }
+}
 
-    private func attach(to container: UIView) {
-        // a web view that moved elsewhere (YouTube video ↔ mini player) leaves this container
-        for old in container.subviews where old !== webView { old.removeFromSuperview() }
+/// The view a web view sits in. Normally the web view simply fills it. With a design width (the
+/// mini player), the web view keeps that width, a normal phone's, with the holder's shape, and is
+/// drawn scaled down to fit: the page never lays itself out at the mini player's tiny size. (Up to
+/// build 291 the page was resized to about 190 x 107 points, and the video never filled it: a black
+/// band at the top, through four tries at fixing it from inside the page.)
+final class WebHostView: UIView {
+    var designWidth: CGFloat?
+
+    func attach(_ webView: WKWebView) {
+        // a web view that moved elsewhere (YouTube video ↔ mini player) leaves this holder
+        for old in subviews where old !== webView { old.removeFromSuperview() }
         webView.removeFromSuperview()
-        webView.frame = container.bounds
-        webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        container.addSubview(webView)
+        webView.transform = .identity
+        addSubview(webView)
+        place(webView)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        for case let web as WKWebView in subviews { place(web) }
+    }
+
+    private func place(_ web: WKWebView) {
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        if let width = designWidth, width > bounds.width {
+            let scale = bounds.width / width
+            let size = CGSize(width: width, height: bounds.height / scale)
+            web.autoresizingMask = []
+            if web.bounds.size != size { web.bounds = CGRect(origin: .zero, size: size) }
+            web.center = CGPoint(x: bounds.midX, y: bounds.midY)
+            let transform = CGAffineTransform(scaleX: scale, y: scale)
+            if web.transform != transform { web.transform = transform }
+        } else {
+            if web.transform != .identity { web.transform = .identity }
+            if web.frame != bounds { web.frame = bounds }
+            web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        }
     }
 }
 
@@ -205,7 +264,8 @@ struct MiniPlayerView: View {
             Group {
                 if let view = store.miniDisplayView {
                     let owner = store
-                    WebViewContainer(webView: view, owns: { [weak owner] view in
+                    // the page is laid out at the screen's width and drawn scaled down (see WebHostView)
+                    WebViewContainer(webView: view, designWidth: max(geo.size.width, 320), owns: { [weak owner] view in
                         owner?.miniDisplayView === view
                     })
                 } else {
