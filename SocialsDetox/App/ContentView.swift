@@ -97,12 +97,6 @@ struct ContentView: View {
             store.dockPick = nil
             switch item {
             case .site(let site): open(site)
-            case .diagnose:
-                let site = current
-                Task { @MainActor in
-                    let message = await store.copyDiagnostics(current: site)
-                    store.showToast(message)
-                }
             case .settings: showSettings = true
             }
         }
@@ -119,7 +113,8 @@ struct ContentView: View {
             store.openExternal(url)
         }
         .sheet(isPresented: $showSettings) {
-            SettingsSheet().environmentObject(store)
+            // the site under the sheet, for Settings → Diagnostics → Copy diagnostics
+            SettingsSheet(current: current).environmentObject(store)
         }
     }
 

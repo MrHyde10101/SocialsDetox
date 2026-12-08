@@ -173,6 +173,8 @@ struct LoadingCover: View {
 struct SettingsSheet: View {
     @EnvironmentObject private var store: WebViewStore
     @Environment(\.dismiss) private var dismiss
+    /// The site under the sheet (nil on the app chooser), for the diagnostics report.
+    let current: Site?
     @State private var note: String?
 
     var body: some View {
@@ -190,7 +192,6 @@ struct SettingsSheet: View {
 
                 Section {
                     Toggle("Shorts from my subscriptions", isOn: $store.prefs.subscriptionShorts)
-                    Toggle("Mini player when I leave a video", isOn: $store.prefs.miniPlayer)
                     Toggle("Keep the sound playing when I leave the app", isOn: $store.prefs.pip)
                 } header: {
                     Text("YouTube")
@@ -213,35 +214,15 @@ struct SettingsSheet: View {
                     } label: {
                         Label("Check for filter updates", systemImage: "arrow.down.circle")
                     }
-                    Button {
-                        Task {
-                            await store.copyVideoLog()
-                            note = "YouTube video log copied. Paste it to Claude."
-                        }
+                    NavigationLink {
+                        DiagnosticsView(current: current)
                     } label: {
-                        Label("Copy YouTube video log", systemImage: "play.rectangle.on.rectangle")
-                    }
-                    Button {
-                        if let report = CrashReports.shared.lastReport {
-                            UIPasteboard.general.string = report
-                            note = "Crash report copied. Paste it to Claude."
-                        } else {
-                            note = "No crash report yet. iOS hands one over the next time Socials opens after a crash."
-                        }
-                    } label: {
-                        Label("Copy last crash report", systemImage: "exclamationmark.triangle")
-                    }
-                    ForEach(Site.allCases) { site in
-                        Button {
-                            Task { note = await store.copyOutline(site) }
-                        } label: {
-                            Label("Copy \(site.title) page outline", systemImage: "doc.on.clipboard")
-                        }
+                        Label("Diagnostics", systemImage: "ladybug")
                     }
                 } header: {
                     Text("Filters")
                 } footer: {
-                    Text("Filters v\(store.filters.version) (\(store.filters.source)). If something isn't filtered, open that page, come back here, copy its outline and paste it to Claude."
+                    Text("Filters v\(store.filters.version) (\(store.filters.source))."
                          + (note.map { "\n\n\($0)" } ?? ""))
                 }
             }
@@ -254,5 +235,68 @@ struct SettingsSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+/// Settings → Diagnostics: every report for pasting to Claude when something's off (the dock's
+/// ladybug moved here in build 331).
+struct DiagnosticsView: View {
+    @EnvironmentObject private var store: WebViewStore
+    let current: Site?
+    @State private var reportNote: String?
+    @State private var note: String?
+
+    private var reportTitle: String {
+        if let site = current { return "Copy diagnostics: \(site.title)" }
+        return "Copy diagnostics"
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                Button {
+                    let site = current
+                    Task { reportNote = await store.copyDiagnostics(current: site) }
+                } label: {
+                    Label(reportTitle, systemImage: "ladybug")
+                }
+            } footer: {
+                Text("A report on the screen under Settings: sizes, colours, the feed end, the mini player. Open Settings from the dock on the screen that's off, then copy."
+                     + (reportNote.map { "\n\n\($0)" } ?? ""))
+            }
+
+            Section {
+                Button {
+                    Task {
+                        await store.copyVideoLog()
+                        note = "YouTube video log copied. Paste it to Claude."
+                    }
+                } label: {
+                    Label("Copy YouTube video log", systemImage: "play.rectangle.on.rectangle")
+                }
+                Button {
+                    if let report = CrashReports.shared.lastReport {
+                        UIPasteboard.general.string = report
+                        note = "Crash report copied. Paste it to Claude."
+                    } else {
+                        note = "No crash report yet. iOS hands one over the next time Socials opens after a crash."
+                    }
+                } label: {
+                    Label("Copy last crash report", systemImage: "exclamationmark.triangle")
+                }
+                ForEach(Site.allCases) { site in
+                    Button {
+                        Task { note = await store.copyOutline(site) }
+                    } label: {
+                        Label("Copy \(site.title) page outline", systemImage: "doc.on.clipboard")
+                    }
+                }
+            } footer: {
+                Text("If something isn't filtered, open that page, come back here, copy its outline and paste it to Claude."
+                     + (note.map { "\n\n\($0)" } ?? ""))
+            }
+        }
+        .navigationTitle("Diagnostics")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

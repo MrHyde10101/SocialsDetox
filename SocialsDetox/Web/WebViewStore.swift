@@ -56,7 +56,6 @@ final class WebViewStore: NSObject, ObservableObject {
             prefs.save()
             reinstallScripts()
             applyAdBlocking()
-            if !prefs.miniPlayer { closeMini() }
         }
     }
 
@@ -548,7 +547,7 @@ final class WebViewStore: NSObject, ObservableObject {
     /// Pulling a video down: this very page moves into the mini player and the page you came
     /// from takes its place. Nothing reloads, so the video never stops.
     private func swapToMini(id: String, paused: Bool) {
-        guard prefs.miniPlayer, let player = views[.youtube] else { return }
+        guard let player = views[.youtube] else { return }
         if mini != nil { closeMini() }
         let browse: WKWebView
         if let parked = parkedView {
@@ -597,7 +596,7 @@ final class WebViewStore: NSObject, ObservableObject {
     /// Fallback when the video page is already navigating away: start the video again in a
     /// separate mini player page.
     private func startMini(id: String, time: Double) {
-        guard prefs.miniPlayer, !id.isEmpty, mini?.videoID != id else { return }
+        guard !id.isEmpty, mini?.videoID != id else { return }
         let seconds = max(0, Int(time))
         guard let url = URL(string: "https://m.youtube.com/watch?v=\(id)&t=\(seconds)s") else { return }
         let view: WKWebView

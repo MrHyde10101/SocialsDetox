@@ -17,8 +17,9 @@ struct Prefs: Codable, Equatable {
     /// Keep a playing YouTube video's sound going when you leave the app (no Picture in Picture
     /// since build 231; the old name keeps the stored choice).
     var pip = true
-    /// Shrink YouTube videos into the floating in-app mini player.
-    var miniPlayer = true
+    /// Shrink YouTube videos into the floating in-app mini player. Always on since build 331 (Yali
+    /// removed the setting); still sent to the page script, and an old stored "off" is ignored.
+    let miniPlayer = true
     /// Let pages run up under the status bar (with the system blur) instead of a coloured strip.
     var edgeToEdge = true
 
@@ -34,7 +35,6 @@ struct Prefs: Codable, Equatable {
         subscriptionShorts = try c.decodeIfPresent(Bool.self, forKey: .subscriptionShorts) ?? d.subscriptionShorts
         blockAds = try c.decodeIfPresent(Bool.self, forKey: .blockAds) ?? d.blockAds
         pip = try c.decodeIfPresent(Bool.self, forKey: .pip) ?? d.pip
-        miniPlayer = try c.decodeIfPresent(Bool.self, forKey: .miniPlayer) ?? d.miniPlayer
         edgeToEdge = try c.decodeIfPresent(Bool.self, forKey: .edgeToEdge) ?? d.edgeToEdge
     }
 
