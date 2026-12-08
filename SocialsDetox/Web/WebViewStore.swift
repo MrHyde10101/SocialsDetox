@@ -972,7 +972,7 @@ final class WebViewStore: NSObject, ObservableObject {
         let report = lines.joined(separator: "\n")
         UIPasteboard.general.string = report
         let count = report.split(separator: "\n", omittingEmptySubsequences: false).count
-        return "Diagnostics copied (\(count) lines). Paste them to Claude."
+        return "Diagnostics copied (\(count) lines)"
     }
 
     private static func nativeInfo(_ view: WKWebView) -> [String] {
@@ -1032,7 +1032,7 @@ final class WebViewStore: NSObject, ObservableObject {
         let lines = body.split(separator: "\n", omittingEmptySubsequences: false).count
         let first = body.split(separator: "\n").first.map(String.init) ?? ""
         if lines < 3 { return "\(site.title): \(first)" }
-        return "\(site.title) page outline copied (\(lines) lines, \(views[site]?.url?.path ?? "?")). Paste it to Claude."
+        return "\(site.title) outline copied (\(lines) lines)"
     }
 
 

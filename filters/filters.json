@@ -1,6 +1,6 @@
 {
-  "version": 19,
-  "updated": "2026-12-08",
+  "version": 20,
+  "updated": "2026-12-09",
   "notes": "Data only. One selector per string, no commas inside a CSS selector. Pages match location.pathname in order. Rule types: pages, tabs, redirects, noSwipe, hide (collapse: also hide wrappers left empty), hideContainers, hideBranches, hideIfChildText, hideItemsWithText (feed item holding an exact text), hideAfterText, hideBanners (small bar holding an exact text), moveToBottom (top bar holding >= minLinks of the links moves to the bottom; hideTabs: regex for tabs to hide inside it). hideItemsWithText may name a container (the item is its closest match) and evenOnScreen (hide even if already on screen). hideAfterText endNotice: the feed ends there with a notice; markerSelectors: elements that also count as the marker. doubleTapLike: like/liked icon selectors inside container. skipStoryAds: header texts that mark an ad story, next-button selectors, tapX. unread: links (selectors) and/or tabPattern (regex over the tab cells of the bottom bar) whose badge holds the unread private-message count. hideBranches may carry a notice text. Prefs usable in ifPref/unlessPref: followedReels, exploreGrid, subscriptionShorts, blockAds, followingFeed. Bump version on every change. redirects may have exceptQuery (regex on the query) and exceptFlag (a switch the page sets, e.g. Instagram's stories page). storiesButton (Instagram): on the Following feed, a button opening the normal home page with its stories row.",
   "instagram": {
     "collapseRows": "article",
@@ -103,7 +103,7 @@
           "explore"
         ],
         "unlessPref": "exploreGrid",
-        "notice": "Explore is hidden in Socials. To show it again, swipe in from the right edge and open Settings."
+        "notice": "Explore is hidden"
       }
     ],
     "hideIfChildText": [

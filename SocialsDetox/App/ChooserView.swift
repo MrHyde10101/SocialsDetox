@@ -63,11 +63,6 @@ struct ChooserView: View {
                 .padding(.top, 8)
 
                 Spacer(minLength: 0)
-
-                Text("Anywhere in Socials, swipe in from the right edge\nto switch apps or open Settings.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
             }
 
             // the three apps in the middle of the screen
@@ -186,8 +181,6 @@ struct SettingsSheet: View {
                     Toggle("Explore grid", isOn: $store.prefs.exploreGrid)
                 } header: {
                     Text("Instagram")
-                } footer: {
-                    Text("Home is Instagram's normal feed with stories, ending when you're caught up. \"Only people I follow\" opens the Following feed instead (newest first, no stories row: a Stories button opens them).")
                 }
 
                 Section {
@@ -195,8 +188,6 @@ struct SettingsSheet: View {
                     Toggle("Keep the sound playing when I leave the app", isOn: $store.prefs.pip)
                 } header: {
                     Text("YouTube")
-                } footer: {
-                    Text("Sound only, for music and the like: no floating video. Opening another site in Socials pauses it.")
                 }
 
                 Section {
@@ -204,8 +195,6 @@ struct SettingsSheet: View {
                     Toggle("Edge-to-edge pages", isOn: $store.prefs.edgeToEdge)
                 } header: {
                     Text("All apps")
-                } footer: {
-                    Text("Ad blocking uses EasyList and EasyPrivacy, the lists behind AdBlock, plus YouTube video-ad skipping. Edge-to-edge runs pages under the home bar, stretching each site's bottom bar to the screen edge; turn it off to get a plain coloured strip instead. Pages never go under the clock: that strip takes the page's own top colour.")
                 }
 
                 Section {
@@ -222,8 +211,7 @@ struct SettingsSheet: View {
                 } header: {
                     Text("Filters")
                 } footer: {
-                    Text("Filters v\(store.filters.version) (\(store.filters.source))."
-                         + (note.map { "\n\n\($0)" } ?? ""))
+                    if let note { Text(note) }
                 }
             }
             .navigationTitle("Settings")
@@ -238,38 +226,26 @@ struct SettingsSheet: View {
     }
 }
 
-/// Settings → Diagnostics: every report for pasting to Claude when something's off (the dock's
-/// ladybug moved here in build 331).
+/// Settings → Diagnostics: the reports to paste to Claude (the dock's ladybug moved here in
+/// build 331). The diagnostics report is about the site under the sheet.
 struct DiagnosticsView: View {
     @EnvironmentObject private var store: WebViewStore
     let current: Site?
-    @State private var reportNote: String?
     @State private var note: String?
-
-    private var reportTitle: String {
-        if let site = current { return "Copy diagnostics: \(site.title)" }
-        return "Copy diagnostics"
-    }
 
     var body: some View {
         Form {
             Section {
                 Button {
                     let site = current
-                    Task { reportNote = await store.copyDiagnostics(current: site) }
+                    Task { note = await store.copyDiagnostics(current: site) }
                 } label: {
-                    Label(reportTitle, systemImage: "ladybug")
+                    Label("Copy diagnostics", systemImage: "ladybug")
                 }
-            } footer: {
-                Text("A report on the screen under Settings: sizes, colours, the feed end, the mini player. Open Settings from the dock on the screen that's off, then copy."
-                     + (reportNote.map { "\n\n\($0)" } ?? ""))
-            }
-
-            Section {
                 Button {
                     Task {
                         await store.copyVideoLog()
-                        note = "YouTube video log copied. Paste it to Claude."
+                        note = "Video log copied"
                     }
                 } label: {
                     Label("Copy YouTube video log", systemImage: "play.rectangle.on.rectangle")
@@ -277,9 +253,9 @@ struct DiagnosticsView: View {
                 Button {
                     if let report = CrashReports.shared.lastReport {
                         UIPasteboard.general.string = report
-                        note = "Crash report copied. Paste it to Claude."
+                        note = "Crash report copied"
                     } else {
-                        note = "No crash report yet. iOS hands one over the next time Socials opens after a crash."
+                        note = "No crash report yet"
                     }
                 } label: {
                     Label("Copy last crash report", systemImage: "exclamationmark.triangle")
@@ -292,8 +268,7 @@ struct DiagnosticsView: View {
                     }
                 }
             } footer: {
-                Text("If something isn't filtered, open that page, come back here, copy its outline and paste it to Claude."
-                     + (note.map { "\n\n\($0)" } ?? ""))
+                if let note { Text(note) }
             }
         }
         .navigationTitle("Diagnostics")
