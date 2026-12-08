@@ -1,7 +1,7 @@
 {
-  "version": 7,
-  "updated": "2026-12-07",
-  "notes": "Data only. One selector per string, no commas inside a CSS selector. Pages match location.pathname in order. Rule types: pages, tabs, redirects, noSwipe, hide (collapse: also hide wrappers left empty), hideContainers, hideBranches, hideIfChildText, hideItemsWithText (feed item holding an exact text), hideAfterText, hideBanners (small bar holding an exact text), moveToBottom (top bar holding >= minLinks of the links moves to the bottom). hideBranches may carry a notice text. Prefs usable in ifPref/unlessPref: followedReels, exploreGrid, subscriptionShorts, blockAds. Bump version on every change.",
+  "version": 8,
+  "updated": "2026-12-08",
+  "notes": "Data only. One selector per string, no commas inside a CSS selector. Pages match location.pathname in order. Rule types: pages, tabs, redirects, noSwipe, hide (collapse: also hide wrappers left empty), hideContainers, hideBranches, hideIfChildText, hideItemsWithText (feed item holding an exact text), hideAfterText, hideBanners (small bar holding an exact text), moveToBottom (top bar holding >= minLinks of the links moves to the bottom; hideTabs: regex for tabs to hide inside it). hideItemsWithText may name a container (the item is its closest match). hideAfterText endNotice: the feed ends there with a notice. doubleTapLike: like/liked icon selectors inside container. skipStoryAds: header texts that mark an ad story, next-button selectors, tapX. hideBranches may carry a notice text. Prefs usable in ifPref/unlessPref: followedReels, exploreGrid, subscriptionShorts, blockAds. Bump version on every change.",
   "instagram": {
     "pages": [
       {
@@ -145,7 +145,8 @@
         ],
         "onlyPages": [
           "home"
-        ]
+        ],
+        "container": "article"
       },
       {
         "texts": [
@@ -157,7 +158,8 @@
         "onlyPages": [
           "home"
         ],
-        "ifPref": "blockAds"
+        "ifPref": "blockAds",
+        "container": "article"
       }
     ],
     "hideBanners": [
@@ -180,10 +182,46 @@
         ],
         "onlyPages": [
           "home"
-        ]
+        ],
+        "endNotice": true
       }
     ],
-    "moveToBottom": []
+    "moveToBottom": [],
+    "doubleTapLike": {
+      "container": "article",
+      "like": [
+        "svg[aria-label='Like']",
+        "svg[aria-label='אהבתי']"
+      ],
+      "liked": [
+        "svg[aria-label='Unlike']",
+        "svg[aria-label='ביטול לייק']",
+        "svg[aria-label='ביטול סימון אהבתי']"
+      ],
+      "onlyPages": [
+        "home",
+        "post"
+      ]
+    },
+    "skipStoryAds": {
+      "texts": [
+        "Ad",
+        "Sponsored",
+        "ממומן",
+        "מודעה"
+      ],
+      "maxTop": 180,
+      "next": [
+        "[aria-label='Next']",
+        "button[aria-label='Next']",
+        "[aria-label='הבא']"
+      ],
+      "tapX": 0.9,
+      "onlyPages": [
+        "stories"
+      ],
+      "ifPref": "blockAds"
+    }
   },
   "youtube": {
     "pages": [
@@ -326,6 +364,10 @@
       {
         "name": "messages",
         "match": "^/messages"
+      },
+      {
+        "name": "stories",
+        "match": "^/stories"
       }
     ],
     "tabs": [
@@ -440,7 +482,8 @@
           "[role='tab']"
         ],
         "minLinks": 3,
-        "maxHeight": 90
+        "maxHeight": 90,
+        "hideTabs": "video|reel|watch|וידאו|סרטונים|רילס"
       }
     ]
   }

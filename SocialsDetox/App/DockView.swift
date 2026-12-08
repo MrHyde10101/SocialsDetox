@@ -75,6 +75,7 @@ struct DockOverlay: View {
                 VStack(spacing: DockLayout.spacing) {
                     ForEach(DockItem.all, id: \.self) { item in
                         DockButton(item: item,
+                                   icon: icon(for: item),
                                    isCurrent: current.map { DockItem.site($0) } == item,
                                    showLabel: dock.pinned && dock.progress > 0.95) {
                             store.pick(item)
@@ -99,19 +100,35 @@ struct DockOverlay: View {
         .ignoresSafeArea()
         .allowsHitTesting(dock.pinned)
     }
+
+    private func icon(for item: DockItem) -> UIImage? {
+        if case .site(let site) = item { return store.icons[site] }
+        return nil
+    }
 }
 
 private struct DockButton: View {
     let item: DockItem
+    let icon: UIImage?
     let isCurrent: Bool
     let showLabel: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: item.symbol)
-                .font(.system(size: 21, weight: .semibold))
-                .foregroundStyle(.primary)
+            Group {
+                if let icon {
+                    Image(uiImage: icon)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 36, height: 36)
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                } else {
+                    Image(systemName: item.symbol)
+                        .font(.system(size: 21, weight: .semibold))
+                        .foregroundStyle(.primary)
+                }
+            }
                 .frame(width: DockLayout.itemSize, height: DockLayout.itemSize)
                 .background(Circle().fill(isCurrent ? Color.accentColor.opacity(0.28) : Color.primary.opacity(0.07)))
         }

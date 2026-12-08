@@ -9,15 +9,42 @@ extension Site {
         }
     }
 
-    /// The app's own palette (no brand colours).
+    /// Each app's own colours.
     var gradient: [Color] {
         switch self {
         case .instagram:
-            return [Color(red: 0.10, green: 0.19, blue: 0.28), Color(red: 0.20, green: 0.42, blue: 0.45)]
+            return [Color(red: 0.47, green: 0.21, blue: 0.75), Color(red: 0.86, green: 0.18, blue: 0.47),
+                    Color(red: 0.98, green: 0.55, blue: 0.22)]
         case .youtube:
-            return [Color(red: 0.16, green: 0.33, blue: 0.33), Color(red: 0.27, green: 0.52, blue: 0.43)]
+            return [Color(red: 0.70, green: 0.04, blue: 0.06), Color(red: 0.94, green: 0.17, blue: 0.14)]
         case .facebook:
-            return [Color(red: 0.20, green: 0.20, blue: 0.36), Color(red: 0.34, green: 0.36, blue: 0.56)]
+            return [Color(red: 0.03, green: 0.36, blue: 0.88), Color(red: 0.16, green: 0.53, blue: 0.98)]
+        }
+    }
+}
+
+/// The site's own home-screen icon (loaded from the site), or a plain symbol until it's in.
+struct SiteIcon: View {
+    let site: Site
+    let image: UIImage?
+    var size: CGFloat = 64
+    var onCard = true
+
+    var body: some View {
+        if let image {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: size * 0.25, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
+                    .strokeBorder(Color.white.opacity(onCard ? 0.25 : 0.08), lineWidth: 0.5))
+        } else {
+            Image(systemName: site.symbol)
+                .font(.system(size: size * 0.44, weight: .semibold))
+                .frame(width: size, height: size)
+                .background(Color.white.opacity(onCard ? 0.18 : 0.07),
+                            in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
         }
     }
 }
@@ -47,7 +74,7 @@ struct ChooserView: View {
             Spacer(minLength: 0)
 
             ForEach(Site.allCases) { site in
-                SiteCard(site: site, highlighted: site == lastSite) {
+                SiteCard(site: site, icon: store.icons[site], highlighted: site == lastSite) {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     onChoose(site)
                 }
@@ -83,16 +110,15 @@ struct ChooserView: View {
 
 struct SiteCard: View {
     let site: Site
+    let icon: UIImage?
     let highlighted: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 18) {
-                Image(systemName: site.symbol)
-                    .font(.system(size: 28, weight: .semibold))
-                    .frame(width: 64, height: 64)
-                    .background(Color.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                SiteIcon(site: site, image: icon)
+                    .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(site.title)
                         .font(.title2.weight(.semibold))

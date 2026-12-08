@@ -67,11 +67,16 @@ struct ContentView: View {
             }
         }
         .onChange(of: scenePhase) {
-            switch scenePhase {
-            case .background: store.saveState()
-            case .active: Task { await store.refreshFilters() }
-            default: break
-            }
+            if scenePhase == .active { Task { await store.refreshFilters() } }
+        }
+        // back after a long time away: start over at the chooser, like a fresh open
+        .onChange(of: store.freshStart) {
+            showSettings = false
+            current = nil
+        }
+        // links handed to the app (socials://open?url=…) open in the right site
+        .onOpenURL { url in
+            store.openExternal(url)
         }
         .sheet(isPresented: $showSettings) {
             SettingsSheet().environmentObject(store)
@@ -125,6 +130,8 @@ struct WebViewContainer: UIViewRepresentable {
     }
 
     private func attach(to container: UIView) {
+        // a web view that moved elsewhere (YouTube video ↔ mini player) leaves this container
+        for old in container.subviews where old !== webView { old.removeFromSuperview() }
         webView.removeFromSuperview()
         webView.frame = container.bounds
         webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -147,7 +154,13 @@ struct MiniPlayerView: View {
             let baseY = savedY < 0 ? defaultY : min(max(savedY, height / 2 + 8), geo.size.height - height / 2 - 8)
             let baseX = onLeft ? width / 2 + 12 : geo.size.width - width / 2 - 12
 
-            WebViewContainer(webView: store.miniWebView())
+            Group {
+                if let view = store.miniDisplayView {
+                    WebViewContainer(webView: view)
+                } else {
+                    Color.black
+                }
+            }
                 .frame(width: width, height: height)
                 .background(Color.black)
                 .overlay {

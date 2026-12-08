@@ -30,6 +30,10 @@ targets:
         NSPhotoLibraryAddUsageDescription: Lets you save photos and videos from Instagram and YouTube.
         UIBackgroundModes:
           - audio
+        CFBundleURLTypes:
+          - CFBundleURLName: com.yali.SocialsDetox
+            CFBundleURLSchemes:
+              - socials
         UILaunchScreen:
           UIColorName: LaunchBackground
         UIApplicationShortcutItems:

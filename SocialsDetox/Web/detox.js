@@ -24,11 +24,14 @@
     edgeBars: {},
     freshUntil: Date.now() + 2000
   };
+  // Height of the home-indicator area in CSS pixels (from the app; WebKit reports 0 to most pages).
+  var INSET_BOTTOM = +cfg.insetBottom || 0;
 
   // Make the page behave like an app instead of a web page:
-  // no tap flashes, no long-press link menus, no text-selection loupe (inputs still work).
+  // no tap flashes, no long-press link menus, no text-selection loupe (inputs still work),
+  // no double-tap zoom (so double taps reach the page: like a post, skip 10 s on a video).
   var APP_CSS = [
-    'html{-webkit-tap-highlight-color:rgba(0,0,0,0)!important;-webkit-text-size-adjust:100%}',
+    'html{-webkit-tap-highlight-color:rgba(0,0,0,0)!important;-webkit-text-size-adjust:100%;touch-action:manipulation}',
     'a,img,video{-webkit-touch-callout:none!important;-webkit-user-drag:none!important}',
     'body{-webkit-user-select:none;user-select:none}',
     'input,textarea,[contenteditable],[contenteditable] *{-webkit-user-select:text;user-select:text}'
@@ -53,12 +56,6 @@
   // ------------------------------------------------------------ YouTube extras
   if (S.site === 'youtube' && S.prefs.blockAds) youtubeAdShield();
   if (S.site === 'youtube' && (S.prefs.pip || S.prefs.miniPlayer || cfg.mini)) keepPlayingInBackground();
-  if (cfg.mini) {
-    // The floating mini player: a second YouTube page showing only the video.
-    setupMini();
-    window.__detox = miniApi();
-    return;
-  }
 
   // Video ads: strip ad instructions from YouTube's player data (the same approach ad-block
   // extensions use), and fast-forward/skip any ad that still slips through.
@@ -183,7 +180,48 @@
   function foregrounded() {
     bgState.video = null;
     bgState.until = 0;
+    refitSoon();
     return 'ok';
+  }
+
+  // ---- Keeping the video inside its player
+  // After Picture in Picture, fullscreen, the mini player or a trip to the background, YouTube can
+  // leave the video sized for where it just was (zoomed in, cut off). Nudge it to re-measure, and if
+  // the video still overflows its player, fit it in.
+  function fitVideo() {
+    if (S.site !== 'youtube' || miniMode || cfg.mini) return;
+    var v = mainVideo();
+    if (!v || v.webkitDisplayingFullscreen || v.webkitPresentationMode === 'picture-in-picture') return;
+    var box = v.closest('.html5-video-player, #movie_player, ytm-player, #player-container-id, #player');
+    if (!box) return;
+    var b = box.getBoundingClientRect(), r = v.getBoundingClientRect();
+    if (b.width < 60 || b.height < 40 || r.width < 1) return;
+    var off = r.width > b.width + 3 || r.height > b.height + 3 || r.left < b.left - 3 || r.top < b.top - 3 ||
+              r.right > b.right + 3 || r.bottom > b.bottom + 3;
+    if (!off) return;
+    if (!v.__detoxNudged) {
+      v.__detoxNudged = true;
+      try { window.dispatchEvent(new Event('resize')); } catch (e) { /* ignore */ }
+      setTimeout(function () { v.__detoxNudged = false; fitVideo(); }, 350);
+      return;
+    }
+    v.__detoxNudged = false;
+    var props = { width: b.width + 'px', height: b.height + 'px', left: '0px', top: '0px', 'object-fit': 'contain' };
+    for (var k in props) v.style.setProperty(k, props[k]);
+  }
+
+  var refitTimers = [];
+  function refitSoon() {
+    if (S.site !== 'youtube' || cfg.mini) return;
+    refitTimers.forEach(clearTimeout);
+    refitTimers = [60, 400, 1200].map(function (ms) { return setTimeout(fitVideo, ms); });
+  }
+
+  if (S.site === 'youtube') {
+    ['webkitpresentationmodechanged', 'webkitendfullscreen', 'leavepictureinpicture', 'loadedmetadata'].forEach(function (name) {
+      document.addEventListener(name, refitSoon, true);
+    });
+    setInterval(function () { if (/^\/watch/.test(location.pathname) && !document.hidden) fitVideo(); }, 2000);
   }
 
   document.addEventListener('pause', function (e) {
@@ -232,17 +270,29 @@
     }, 400);
   }
 
+  function miniVideo() { return (miniMode && miniMode.video) || mainVideo(); }
+
+  function miniTime() { var v = miniVideo(); return v ? String(v.currentTime || 0) : '0'; }
+
+  function miniToggle() {
+    var v = miniVideo();
+    if (!v) return 'none';
+    if (v.paused) { S.miniPaused = false; resume(v); return 'playing'; }
+    S.miniPaused = true;
+    v.pause();
+    return 'paused';
+  }
+
+  function isPlaying() {
+    var v = mainVideo();
+    return (v && !v.paused && !v.ended) ? 'yes' : 'no';
+  }
+
   function miniApi() {
     return {
-      miniTime: function () { var v = mainVideo(); return v ? String(v.currentTime || 0) : '0'; },
-      miniToggle: function () {
-        var v = mainVideo();
-        if (!v) return 'none';
-        if (v.paused) { S.miniPaused = false; try { v.play(); } catch (e) { /* ignore */ } return 'playing'; }
-        S.miniPaused = true;
-        v.pause();
-        return 'paused';
-      },
+      miniTime: miniTime,
+      miniToggle: miniToggle,
+      isPlaying: isPlaying,
       pip: pipNow,
       inline: inlineNow,
       leave: leaveNow,
@@ -252,27 +302,127 @@
     };
   }
 
-  // ---- Shrinking a playing video into the mini player (main YouTube page)
+  // ---- Mini mode (main YouTube page)
+  // Pulling a playing video down doesn't reload anything: the app moves this very page into the
+  // floating player and it switches to showing only the video, so the sound never stops.
+  var miniMode = null;
+  var MINI_PROPS = ['transform', 'filter', 'perspective', 'contain', 'will-change', 'backdrop-filter', '-webkit-backdrop-filter'];
+
+  function miniModeCSS() {
+    return [
+      'html.detox-mini,html.detox-mini body{background:#000!important;overflow:hidden!important}',
+      'html.detox-mini body *{visibility:hidden!important}',
+      'html.detox-mini video.detox-mini-video{visibility:visible!important;position:fixed!important;left:0!important;top:0!important;' +
+        'right:auto!important;bottom:auto!important;width:100vw!important;height:100vh!important;max-width:none!important;' +
+        'max-height:none!important;object-fit:contain!important;z-index:2147483647!important;background:#000!important;' +
+        'transform:none!important;margin:0!important}'
+    ].join('\n');
+  }
+
+  function restoreAncestors(state) {
+    state.saved.forEach(function (entry) {
+      entry.props.forEach(function (p) {
+        if (p[1]) entry.el.style.setProperty(p[0], p[1], p[2]); else entry.el.style.removeProperty(p[0]);
+      });
+    });
+    state.saved = [];
+  }
+
+  function adoptMiniVideo(v) {
+    var state = miniMode;
+    if (!state) return;
+    restoreAncestors(state);
+    if (state.video) state.video.classList.remove('detox-mini-video');
+    state.video = v;
+    v.classList.add('detox-mini-video');
+    // position:fixed only fills the screen if no ancestor creates its own containing block
+    for (var a = v.parentElement; a && a !== document.documentElement; a = a.parentElement) {
+      var cs = getComputedStyle(a);
+      if (cs.transform !== 'none' || cs.filter !== 'none' || cs.perspective !== 'none' ||
+          (cs.contain && cs.contain !== 'none') || /transform|filter|perspective/.test(cs.willChange || '') ||
+          (cs.webkitBackdropFilter && cs.webkitBackdropFilter !== 'none')) {
+        var el = a;
+        state.saved.push({ el: el, props: MINI_PROPS.map(function (p) {
+          return [p, el.style.getPropertyValue(p), el.style.getPropertyPriority(p)];
+        }) });
+        MINI_PROPS.forEach(function (p) { el.style.setProperty(p, p === 'will-change' ? 'auto' : 'none', 'important'); });
+      }
+    }
+  }
+
+  function enterMini() {
+    var v = mainVideo();
+    if (!v) return 'none';
+    exitMini();
+    var st = document.createElement('style');
+    st.id = 'detox-mini-mode';
+    st.textContent = miniModeCSS();
+    (document.head || document.documentElement).appendChild(st);
+    document.documentElement.classList.add('detox-mini');
+    var state = { style: st, video: null, saved: [], timer: null };
+    miniMode = state;
+    S.miniPaused = !!v.paused;   // a paused video stays paused in the mini player
+    adoptMiniVideo(v);
+    state.timer = setInterval(function () {
+      var cur = mainVideo();
+      if (cur && cur !== state.video) adoptMiniVideo(cur);
+      var vid = state.video;
+      if (!vid) return;
+      if (!state.style.isConnected) (document.head || document.documentElement).appendChild(state.style);
+      if (vid.paused && !vid.ended && !S.miniPaused && vid.readyState >= 2) resume(vid);
+      if (vid.muted && !document.querySelector('.ad-showing, .ad-interrupting')) vid.muted = false;
+    }, 500);
+    return 'ok';
+  }
+
+  function exitMini() {
+    var state = miniMode;
+    if (!state) return 'none';
+    miniMode = null;
+    clearInterval(state.timer);
+    restoreAncestors(state);
+    if (state.video) state.video.classList.remove('detox-mini-video');
+    document.documentElement.classList.remove('detox-mini');
+    if (state.style.parentNode) state.style.parentNode.removeChild(state.style);
+    S.miniPaused = false;
+    var v = mainVideo();
+    if (v && v.muted && !document.querySelector('.ad-showing, .ad-interrupting')) v.muted = false;
+    refitSoon();
+    return 'ok';
+  }
+
+  // ---- Shrinking a playing video into the mini player
   function watchId() {
     try { return new URLSearchParams(location.search).get('v'); } catch (e) { return null; }
   }
 
-  function minimizeNow(goBack, id) {
+  // swap: the app moves this page into the mini player (seamless). Otherwise (the page is already
+  // navigating away) the app starts the video again in a separate mini player page.
+  function minimizeNow(swap, id) {
     var v = mainVideo();
     id = id || watchId();
     if (!v || !id) return false;
     var time = v.currentTime || 0;
+    if (swap) {
+      post({ type: 'minimize', id: id, time: time, swap: true, paused: !!v.paused });
+      return true;
+    }
     try { v.pause(); } catch (e) { /* ignore */ }
     post({ type: 'minimize', id: id, time: time });
-    if (goBack) {
-      if (history.length > 1) history.back(); else location.assign('/');
-    }
     return true;
+  }
+
+  // swiping back from a playing video shrinks it instead (from a paused one: plain back)
+  function minimizeOrBack() {
+    var v = mainVideo();
+    if (S.prefs.miniPlayer && /^\/watch/.test(location.pathname) && v && !v.paused && minimizeNow(true)) return 'mini';
+    if (history.length > 1) history.back(); else location.assign('/');
+    return 'back';
   }
 
   // leaving a watch page while the video plays → keep it going in the mini player
   function leavingWatch(fromPath, newPath, id) {
-    if (S.site !== 'youtube' || !S.prefs.miniPlayer) return;
+    if (S.site !== 'youtube' || !S.prefs.miniPlayer || miniMode) return;
     if (!/^\/watch/.test(fromPath || '') || /^\/watch/.test(newPath || '')) return;
     var v = mainVideo();
     if (v && !v.paused) minimizeNow(false, id);
@@ -298,6 +448,14 @@
         minimizeNow(true);
       }
     }, { passive: true, capture: true });
+  }
+
+  if (cfg.mini) {
+    // The separate mini player page (used when a video page is already navigating away):
+    // a second YouTube page showing only the video.
+    setupMini();
+    window.__detox = miniApi();
+    return;
   }
 
   function active(rule) {
@@ -394,31 +552,67 @@
     return norm(el.textContent).slice(0, 120);
   }
 
-  function hideItem(el, why) {
+  // force: hide even if it's on screen (used below the end of the feed, where nothing can shift)
+  function hideItem(el, why, force) {
     if (!el || el.hasAttribute(HIDDEN)) return;
     var key = itemKey(el);
-    if (!key || !S.hiddenKeys[key]) {
+    if (!force && (!key || !S.hiddenKeys[key])) {
       var r = el.getBoundingClientRect();
       var onOrAboveScreen = r.height > 0 && r.top < (window.innerHeight || 800) + 40;
       if (onOrAboveScreen && Date.now() > S.freshUntil) return;
-      if (key) S.hiddenKeys[key] = true;
     }
+    if (key) S.hiddenKeys[key] = true;
     mark(el, why);
+    el.__detoxKey = key;
+  }
+
+  function unmark(el) {
+    el.removeAttribute(HIDDEN);
+    el.style.removeProperty('display');
+    el.__detoxKey = null;
   }
 
   function clearMarks() {
+    removeEnd();
     var notes = qsa('.detox-notice');
     for (var n = 0; n < notes.length; n++) notes[n].remove();
-    if (S.movedBar) { S.movedBar.removeAttribute('style'); S.movedBar.removeAttribute('data-detox-moved'); S.movedBar = null; }
+    var moved = qsa('[data-detox-moved], [data-detox-nomove]');
+    for (var m = 0; m < moved.length; m++) { moved[m].removeAttribute('data-detox-moved'); moved[m].removeAttribute('data-detox-nomove'); }
+    document.documentElement.removeAttribute('data-detox-bar');
     var els = qsa('[' + HIDDEN + ']');
-    for (var i = 0; i < els.length; i++) {
-      els[i].removeAttribute(HIDDEN);
-      els[i].style.removeProperty('display');
+    for (var i = 0; i < els.length; i++) unmark(els[i]);
+  }
+
+  // Also hide wrappers that only existed for a hidden element, so neighbours re-space evenly.
+  // Never climbs into page structure: hiding a chain of wrappers once blanked a whole page
+  // while it was still loading (its root held nothing but that chain at the time).
+  var STRUCTURE = 'main, nav, header, [role="main"], [role="navigation"], [role="tablist"], [role="dialog"]';
+  function collapseUp(el) {
+    var vw = window.innerWidth || 390;
+    var p = el.parentElement;
+    for (var depth = 0; p && depth < 3; depth++) {
+      if (p === document.body || p === document.documentElement || p.parentElement === document.body) return;
+      if (p.children.length !== 1 || p.id) return;
+      if (p.matches(STRUCTURE) || p.querySelector(STRUCTURE)) return;
+      var r = p.getBoundingClientRect();
+      if (r.width >= vw * 0.9 || r.height > 120) return;
+      var pos = getComputedStyle(p).position;
+      if (pos === 'fixed' || pos === 'sticky') return;
+      mark(p, 'css');
+      p = p.parentElement;
     }
   }
 
   function cssText() {
-    var out = [APP_CSS, '[' + HIDDEN + ']{display:none!important}'];
+    var out = [APP_CSS, '[' + HIDDEN + ']{display:none!important}',
+      // the end of the feed: no space reserved for posts that will never show
+      '[data-detox-endpad]{padding-bottom:0!important;min-height:0!important}',
+      // a navigation bar moved to the bottom (Facebook), sitting above the home indicator
+      '[data-detox-moved]{position:fixed!important;top:auto!important;left:0!important;right:0!important;' +
+        'bottom:var(--detox-safe-b,0px)!important;width:auto!important;margin:0!important;z-index:2147483000!important;' +
+        'background:var(--detox-bar-bg,#fff)!important;border-top:0.5px solid rgba(128,128,128,0.3)!important;' +
+        'box-shadow:0 var(--detox-safe-b,0px) 0 0 var(--detox-bar-bg,#fff)!important;transform:none!important}',
+      'html[data-detox-bar] body{padding-bottom:var(--detox-bar-space,0px)!important}'];
     list(R().hide).forEach(function (rule) {
       if (!active(rule)) return;
       var prefixes = [''];
@@ -463,12 +657,9 @@
       list(rule.selectors).forEach(function (sel) {
         var els = qsa(sel);
         for (var i = 0; i < els.length; i++) {
+          var fresh = !els[i].hasAttribute(HIDDEN);
           mark(els[i], 'css');
-          if (rule.collapse) {
-            // also hide wrappers that only existed for this element, so neighbours re-space evenly
-            var p = els[i].parentElement;
-            while (p && p !== document.body && p.children.length === 1) { mark(p, 'css'); p = p.parentElement; }
-          }
+          if (rule.collapse && fresh) collapseUp(els[i]);
         }
       });
     });
@@ -478,15 +669,102 @@
     list(R().hideContainers).forEach(function (rule) {
       if (!active(rule) || !onPage(rule, page)) return;
       var links = qsa(rule.link);
-      var groups = list(rule.containers);
       for (var i = 0; i < links.length; i++) {
-        var target = null;
-        for (var g = 0; g < groups.length && !target; g++) {
-          try { target = links[i].closest(list(groups[g]).join(',')); } catch (e) { target = null; }
-        }
+        var target = containerOf(links[i], rule);
         if (target) hideItem(target, 'link');
       }
     });
+  }
+
+  function containerOf(link, rule) {
+    var groups = list(rule.containers), target = null;
+    for (var g = 0; g < groups.length && !target; g++) {
+      try { target = link.closest(list(groups[g]).join(',')); } catch (e) { target = null; }
+    }
+    return target;
+  }
+
+  function hasChildText(c, rule) {
+    var words = list(rule.equals), kids = qsa(rule.child, c);
+    for (var k = 0; k < kids.length; k++) if (words.indexOf(norm(kids[k].textContent)) >= 0) return true;
+    return false;
+  }
+
+  function rulesOn(type, page) {
+    return list(R()[type]).filter(function (r) { return active(r) && onPage(r, page); });
+  }
+
+  // Feed items are hidden the moment the site adds them, before the screen is redrawn.
+  // Hiding them a moment later (on the next scan) made Instagram's feed jump: it lays out
+  // posts it re-adds while you scroll using the heights it measured, and a post that
+  // showed for a frame and then vanished threw that off.
+  function quickScan(records) {
+    var page = S.lastPage;
+    if (!page || miniMode) return;
+    var textRules = rulesOn('hideItemsWithText', page);
+    var childRules = rulesOn('hideIfChildText', page);
+    var contRules = rulesOn('hideContainers', page);
+    var endOn = !!(S.endBlock && S.endBlock.isConnected);
+    if (!textRules.length && !childRules.length && !contRules.length && !endOn) return;
+
+    var roots = [];
+    for (var i = 0; i < records.length && roots.length < 400; i++) {
+      var added = records[i].addedNodes;
+      for (var j = 0; j < added.length; j++) {
+        var n = added[j];
+        var el = n.nodeType === 1 ? n : (n.nodeType === 3 ? n.parentElement : null);
+        if (el && el.isConnected && roots.indexOf(el) < 0) roots.push(el);
+      }
+    }
+    if (!roots.length) return;
+
+    // The site sometimes reuses a hidden post's element for a different post: show it again
+    // (it's re-checked just below).
+    roots.forEach(function (root) {
+      var held = root.closest('[' + HIDDEN + '="item"],[' + HIDDEN + '="text"],[' + HIDDEN + '="link"]');
+      if (!held || !held.__detoxKey || held.__detoxKey.charAt(0) !== '/') return;
+      var now = itemKey(held);
+      if (now && now.charAt(0) === '/' && now !== held.__detoxKey) unmark(held);
+    });
+
+    var hide = [];
+    if (endOn) roots.forEach(function (root) { var item = afterEnd(root); if (item) hide.push([item, 'end', true]); });
+
+    if (textRules.length) {
+      var byText = {};
+      textRules.forEach(function (r) { list(r.texts).forEach(function (t) { if (!byText[t]) byText[t] = r; }); });
+      roots.forEach(function (root) {
+        if (root.closest('[' + HIDDEN + ']')) return;
+        var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), t;
+        while ((t = w.nextNode())) {
+          var v = t.nodeValue;
+          if (!v || v.length >= 60 || !t.parentElement) continue;
+          var rule = byText[norm(v)];
+          if (!rule) continue;
+          var item = (rule.container && t.parentElement.closest(rule.container)) || feedItemOf(t.parentElement, rule);
+          if (item) hide.push([item, 'item', false]);
+        }
+      });
+    }
+
+    roots.forEach(function (root) {
+      childRules.forEach(function (rule) {
+        var conts = [], up = root.closest(rule.container);
+        if (up) conts.push(up);
+        var down = qsa(rule.container, root);
+        for (var d = 0; d < down.length; d++) if (conts.indexOf(down[d]) < 0) conts.push(down[d]);
+        conts.forEach(function (c) { if (!c.hasAttribute(HIDDEN) && hasChildText(c, rule)) hide.push([c, 'text', false]); });
+      });
+      contRules.forEach(function (rule) {
+        var links = [];
+        try { if (root.matches(rule.link)) links.push(root); } catch (e) { /* bad selector */ }
+        var found = qsa(rule.link, root);
+        for (var f = 0; f < found.length; f++) links.push(found[f]);
+        links.forEach(function (a) { var target = containerOf(a, rule); if (target) hide.push([target, 'link', false]); });
+      });
+    });
+
+    hide.forEach(function (h) { hideItem(h[0], h[1], h[2]); });
   }
 
   function runChildText(page) {
@@ -501,10 +779,7 @@
         var n = S.checks.get(c) || 0;
         if (n >= 4) continue;
         S.checks.set(c, n + 1);
-        var kids = qsa(rule.child, c);
-        for (var k = 0; k < kids.length; k++) {
-          if (words.indexOf(norm(kids[k].textContent)) >= 0) { hideItem(c, 'text'); break; }
-        }
+        if (words.length && hasChildText(c, rule)) hideItem(c, 'text');
       }
     });
   }
@@ -530,41 +805,126 @@
     try { return matchMedia('(prefers-color-scheme: dark)').matches ? 'rgb(24,25,26)' : 'rgb(255,255,255)'; } catch (e) { return 'rgb(255,255,255)'; }
   }
 
+  // Height of the home-indicator area: what WebKit reports, or what the app passed in.
+  function safeBottom() {
+    if (S.safeBottom == null && document.body) {
+      var probe = 0;
+      try {
+        var d = document.createElement('div');
+        d.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding-bottom:env(safe-area-inset-bottom)';
+        document.body.appendChild(d);
+        probe = parseFloat(getComputedStyle(d).paddingBottom) || 0;
+        d.remove();
+      } catch (e) { /* ignore */ }
+      S.safeBottom = Math.max(probe, INSET_BOTTOM);
+    }
+    return S.safeBottom || INSET_BOTTOM;
+  }
+
+  // Facebook draws its tab bar again on each screen (and keeps earlier screens hidden in the page),
+  // so every screen's bar that shows up at the top is moved, not just the first one.
   function runMoveToBottom(page) {
-    list(R().moveToBottom).forEach(function (rule) {
+    var rules = list(R().moveToBottom);
+    if (!rules.length) return;
+    var vh = window.innerHeight || 800;
+    rules.forEach(function (rule) {
       if (!active(rule) || !onPage(rule, page)) return;
-      if (S.movedBar && S.movedBar.isConnected) return;
-      var need = rule.minLinks || 3, links = [];
+      var need = rule.minLinks || 3, max = rule.maxHeight || 90, links = [];
       list(rule.links).forEach(function (sel) {
         var found = qsa(sel);
-        for (var i = 0; i < found.length; i++) if (links.indexOf(found[i]) < 0) links.push(found[i]);
+        for (var i = 0; i < found.length; i++) {
+          var f = found[i];
+          if (links.indexOf(f) >= 0 || f.closest('[data-detox-moved], [data-detox-nomove]')) continue;
+          var r = f.getBoundingClientRect();
+          if (r.height > 0 && r.top < vh * 0.4) links.push(f);
+        }
       });
-      if (links.length < need) return;
-      var bar = null;
-      for (var el = links[0].parentElement; el && el !== document.body; el = el.parentElement) {
-        var n = 0;
-        for (var j = 0; j < links.length; j++) if (el.contains(links[j])) n++;
-        if (n >= need) { bar = el; break; }
-      }
-      if (!bar) return;
-      var r = bar.getBoundingClientRect();
-      if (r.height <= 0 || r.height > (rule.maxHeight || 90) || r.top > (window.innerHeight || 800) / 2) return;
-      // position:fixed only sticks to the screen if no ancestor is transformed
-      for (var a = bar.parentElement; a && a !== document.documentElement; a = a.parentElement) {
-        var cs = getComputedStyle(a);
-        if (cs.transform !== 'none' || cs.filter !== 'none' || (cs.willChange || '').indexOf('transform') >= 0) {
-          a.style.setProperty('transform', 'none', 'important');
-          a.style.setProperty('filter', 'none', 'important');
-          a.style.setProperty('will-change', 'auto', 'important');
+      if (links.length >= need) {
+        for (var s = 0; s < links.length; s++) {
+          var bar = null;
+          for (var el = links[s].parentElement; el && el !== document.body; el = el.parentElement) {
+            var n = 0;
+            for (var j = 0; j < links.length; j++) if (el.contains(links[j])) n++;
+            if (n >= need) { bar = el; break; }
+          }
+          if (!bar) continue;
+          var br = bar.getBoundingClientRect();
+          if (br.height > 0 && br.height <= max && br.top < vh / 2) { moveBar(bar); break; }
         }
       }
-      var props = { position: 'fixed', top: 'auto', bottom: '0', left: '0', right: '0', 'z-index': '2147483000',
-        background: pageBackground(), 'border-top': '0.5px solid rgba(128,128,128,0.35)', 'padding-bottom': 'env(safe-area-inset-bottom)' };
-      for (var k in props) bar.style.setProperty(k, props[k], 'important');
-      if (document.body) document.body.style.setProperty('padding-bottom', Math.ceil(r.height) + 'px', 'important');
-      bar.setAttribute('data-detox-moved', '1');
-      S.movedBar = bar;
+      if (rule.hideTabs) {
+        var moved = qsa('[data-detox-moved]');
+        for (var m = 0; m < moved.length; m++) hideTabs(moved[m], rule.hideTabs);
+      }
     });
+    updateBars();
+  }
+
+  function moveBar(bar) {
+    bar.setAttribute('data-detox-moved', '1');
+    updateBars();
+    var vh = window.innerHeight || 800, target = vh - safeBottom();
+    if (Math.abs(bar.getBoundingClientRect().bottom - target) <= 3) return;
+    // position:fixed only sticks to the screen if no ancestor creates its own containing block.
+    // Only no-op compositing hints are removed (real offsets are part of how the site animates).
+    var identity = /^(none|matrix\(1, 0, 0, 1, 0, 0\)|matrix3d\(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1\))$/;
+    for (var a = bar.parentElement; a && a !== document.documentElement; a = a.parentElement) {
+      var cs = getComputedStyle(a);
+      if (!identity.test(cs.transform)) continue;
+      if (cs.transform !== 'none') a.style.setProperty('transform', 'none', 'important');
+      if (/transform|filter|perspective/.test(cs.willChange || '')) a.style.setProperty('will-change', 'auto', 'important');
+      if (cs.contain && cs.contain !== 'none') a.style.setProperty('contain', 'none', 'important');
+    }
+    if (Math.abs(bar.getBoundingClientRect().bottom - target) > 3) {
+      // can't be pinned here: leave it where the site put it rather than mid-page
+      bar.removeAttribute('data-detox-moved');
+      bar.setAttribute('data-detox-nomove', '1');
+    }
+  }
+
+  function setVar(el, name, value) {
+    if (el.style.getPropertyValue(name) !== value) el.style.setProperty(name, value);
+  }
+
+  function updateBars() {
+    var root = document.documentElement;
+    var moved = qsa('[data-detox-moved]'), shown = null;
+    for (var i = 0; i < moved.length; i++) if (moved[i].getClientRects().length) { shown = moved[i]; break; }
+    if (!shown) {
+      if (root.hasAttribute('data-detox-bar')) root.removeAttribute('data-detox-bar');
+      return;
+    }
+    var b = safeBottom();
+    setVar(root, '--detox-safe-b', b + 'px');
+    setVar(root, '--detox-bar-bg', pageBackground());
+    setVar(root, '--detox-bar-space', (Math.ceil(shown.getBoundingClientRect().height) + b) + 'px');
+    if (!root.hasAttribute('data-detox-bar')) root.setAttribute('data-detox-bar', '1');
+  }
+
+  // Hide the tabs in a moved bar whose label, text, links or data mention a pattern (Video, Reels...).
+  function hideTabs(bar, pattern) {
+    if (!S.tabRx || S.tabRx.src !== pattern) {
+      try { S.tabRx = { src: pattern, re: new RegExp(pattern, 'i') }; } catch (e) { return; }
+    }
+    var row = bar;
+    while (row.children.length === 1) row = row.children[0];
+    if (row.children.length < 3) return;
+    for (var i = 0; i < row.children.length; i++) {
+      var cell = row.children[i];
+      if (!cell.hasAttribute(HIDDEN) && S.tabRx.re.test(describe(cell))) mark(cell, 'tab');
+    }
+  }
+
+  function describe(el) {
+    var parts = [el.textContent || ''];
+    var nodes = [el].concat(Array.prototype.slice.call(el.querySelectorAll('*'), 0, 80));
+    for (var i = 0; i < nodes.length; i++) {
+      var attrs = nodes[i].attributes;
+      for (var a = 0; a < attrs.length; a++) {
+        if (/^(aria-label|title|alt|href|name|data-[\w-]+)$/.test(attrs[a].name) && attrs[a].value.length < 300) parts.push(attrs[a].value);
+      }
+    }
+    return parts.join(' ');
   }
 
   // Hide whole branches that hold certain links, but never a branch containing a "keep" element
@@ -667,7 +1027,7 @@
       if (now - (S.markerAt[key] || 0) < 1000) return;   // text search is the expensive part
       S.markerAt[key] = now;
       findTextAll(list(rule.texts)).forEach(function (el) {
-        var item = feedItemOf(el, rule);
+        var item = (rule.container && el.closest(rule.container)) || feedItemOf(el, rule);
         if (item) hideItem(item, 'item');
       });
     });
@@ -749,19 +1109,284 @@
         S.markers[idx] = marker;
       }
       if (!marker) return;
+      // everything after the marker goes, even on screen (nothing above it moves)
       var conts = qsa(rule.container);
       for (var i = 0; i < conts.length; i++) {
-        if (marker.compareDocumentPosition(conts[i]) & Node.DOCUMENT_POSITION_FOLLOWING) hideItem(conts[i], 'after');
+        if (marker.compareDocumentPosition(conts[i]) & Node.DOCUMENT_POSITION_FOLLOWING) hideItem(conts[i], 'after', true);
       }
+      if (rule.endNotice) endFeed(marker, rule);
     });
+  }
+
+  // ---- The end of the feed
+  // Past the posts from accounts you follow, the site keeps going with suggestions (hidden here).
+  // Instead of an endless blank area, the feed ends with a notice and stops scrolling there.
+  function endFeed(marker, rule) {
+    if (S.endBlock && S.endBlock.isConnected && S.endBlock.contains(marker)) { keepEnd(); return; }
+    var sel = rule.container || 'article';
+    // the feed-level block holding the marker: the first ancestor whose parent also holds posts
+    var block = marker, host = null;
+    for (var d = 0; block && block.parentElement && d < 14; d++) {
+      var p = block.parentElement;
+      if (p === document.body || p === document.documentElement) return;
+      var items = p.querySelectorAll(sel), other = false;
+      for (var i = 0; i < items.length; i++) if (!block.contains(items[i])) { other = true; break; }
+      if (other) { host = p; break; }
+      block = p;
+    }
+    if (!host) return;
+    // never take posts from before the marker with it
+    var inside = block.querySelectorAll(sel);
+    for (var k = 0; k < inside.length; k++) {
+      if (inside[k].compareDocumentPosition(marker) & Node.DOCUMENT_POSITION_FOLLOWING) return;
+    }
+    removeEnd();
+    S.endBlock = block;
+    S.endList = host;
+    S.endNote = endNotice(rule);
+    host.insertBefore(S.endNote, block);
+    keepEnd();
+  }
+
+  function endNotice(rule) {
+    var n = document.createElement('div');
+    n.className = 'detox-notice detox-end';
+    n.setAttribute('style', 'display:flex;flex-direction:column;align-items:center;gap:6px;padding:40px 28px 56px;' +
+      'text-align:center;font:15px/1.4 -apple-system,system-ui,sans-serif;color:rgb(142,142,142);' +
+      '-webkit-user-select:none;user-select:none');
+    var tick = document.createElement('div');
+    tick.textContent = '✓';
+    tick.setAttribute('style', 'width:52px;height:52px;border-radius:50%;border:2px solid currentColor;display:flex;' +
+      'align-items:center;justify-content:center;font-size:26px;margin-bottom:6px');
+    var title = document.createElement('div');
+    title.textContent = rule.endTitle || "You're all caught up";
+    title.setAttribute('style', 'font-size:17px;font-weight:600;color:inherit');
+    var sub = document.createElement('div');
+    sub.textContent = rule.endText || "You've seen the posts from accounts you follow.";
+    n.appendChild(tick);
+    n.appendChild(title);
+    n.appendChild(sub);
+    return n;
+  }
+
+  function keepEnd() {
+    for (var s = S.endBlock; s; s = s.nextElementSibling) {
+      if (s !== S.endNote && !s.hasAttribute(HIDDEN)) mark(s, 'end');
+    }
+    for (var a = S.endList, k = 0; a && k < 4 && a !== document.body && !a.matches('main, [role="main"]'); a = a.parentElement, k++) {
+      if (!a.hasAttribute('data-detox-endpad')) a.setAttribute('data-detox-endpad', '1');
+    }
+  }
+
+  function removeEnd() {
+    if (S.endNote && S.endNote.parentNode) S.endNote.parentNode.removeChild(S.endNote);
+    S.endNote = S.endBlock = S.endList = null;
+    var pads = qsa('[data-detox-endpad]');
+    for (var i = 0; i < pads.length; i++) pads[i].removeAttribute('data-detox-endpad');
+  }
+
+  // a node the site adds below the end of the feed → the feed item to hide
+  function afterEnd(node) {
+    var host = S.endList, block = S.endBlock;
+    if (!host || !block || !block.isConnected || !host.contains(node)) return null;
+    var item = node;
+    while (item && item.parentElement !== host) item = item.parentElement;
+    if (!item || item === S.endNote || item === block) return null;
+    return (block.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING) ? item : null;
+  }
+
+  // backstop: if the page still has room below the end, don't let it scroll into it
+  function clampEnd() {
+    var n = S.endNote;
+    if (!n || !n.isConnected || S.lastPage !== 'home') return;
+    var r = n.getBoundingClientRect();
+    if (r.height <= 0) return;
+    var room = (window.innerHeight || 800) - r.bottom - 120;   // 120 ≈ the bottom bar plus a little air
+    if (room > 30) window.scrollBy(0, -room);
+  }
+
+  // ---- Instagram: sponsored stories are skipped (they're blank with the ad blocker anyway)
+  function runStoryAds(page) {
+    var rule = R().skipStoryAds;
+    if (!rule || !active(rule) || !onPage(rule, page)) return;
+    var now = Date.now();
+    if (now - (S.adSkipAt || 0) < 900) return;
+    var maxTop = rule.maxTop || 180, vw = window.innerWidth || 390, label = null;
+    findTextAll(list(rule.texts), 8).some(function (el) {
+      var r = el.getBoundingClientRect();
+      if (r.height > 0 && r.top >= 0 && r.top < maxTop && r.left < vw * 0.7) { label = el; return true; }
+      return false;
+    });
+    if (!label) { S.adTry = null; return; }
+    S.adSkipAt = now;
+    var key = location.pathname + '|' + norm((label.parentElement || label).textContent).slice(0, 60);
+    if (!S.adTry || S.adTry.key !== key) S.adTry = { key: key, n: 0 };
+    advanceStory(rule, S.adTry.n++);
+  }
+
+  // one way per attempt (so a story is never skipped twice): the Next button, a tap on the right
+  // side as a click, as pointer events, as touches
+  function advanceStory(rule, attempt) {
+    var ways = ['button', 'click', 'pointer', 'touch'];
+    var way = ways[attempt % ways.length];
+    if (way === 'button') {
+      var sels = list(rule.next);
+      for (var i = 0; i < sels.length; i++) {
+        var found = qsa(sels[i]);
+        for (var j = 0; j < found.length; j++) if (found[j].getClientRects().length) { found[j].click(); return; }
+      }
+      way = 'click';
+    }
+    var x = (window.innerWidth || 390) * (rule.tapX || 0.9), y = (window.innerHeight || 800) * 0.5;
+    var el = document.elementFromPoint(x, y);
+    if (!el) return;
+    var base = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, screenX: x, screenY: y, view: window };
+    if (way === 'click') { el.dispatchEvent(new MouseEvent('click', base)); return; }
+    if (way === 'pointer') {
+      try {
+        var pe = Object.assign({ pointerId: 7, pointerType: 'touch', isPrimary: true }, base);
+        el.dispatchEvent(new PointerEvent('pointerdown', pe));
+        el.dispatchEvent(new PointerEvent('pointerup', pe));
+      } catch (e) { /* no pointer events */ }
+      el.dispatchEvent(new MouseEvent('mousedown', base));
+      el.dispatchEvent(new MouseEvent('mouseup', base));
+      return;
+    }
+    try {
+      var t = new Touch({ identifier: 7, target: el, clientX: x, clientY: y, screenX: x, screenY: y, pageX: x, pageY: y });
+      el.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, cancelable: true, touches: [t], targetTouches: [t], changedTouches: [t] }));
+      el.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true, touches: [], targetTouches: [], changedTouches: [t] }));
+    } catch (e) { /* no synthetic touches */ }
+  }
+
+  // ---- Instagram: double-tap a photo or video to like it (never un-likes, like the app)
+  function setupDoubleTap() {
+    var start = null, last = null;
+    document.addEventListener('touchstart', function (e) {
+      start = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() } : null;
+    }, { passive: true, capture: true });
+    document.addEventListener('touchend', function (e) {
+      var rule = R().doubleTapLike;
+      var begun = start;
+      start = null;
+      if (!rule || !active(rule) || !onPage(rule, S.lastPage) || !begun || e.touches.length || e.changedTouches.length !== 1) {
+        last = null;
+        return;
+      }
+      var t = e.changedTouches[0];
+      var tap = Math.abs(t.clientX - begun.x) < 12 && Math.abs(t.clientY - begun.y) < 12 && Date.now() - begun.t < 350;
+      var target = tap ? document.elementFromPoint(t.clientX, t.clientY) : null;
+      var postEl = target && target.closest(rule.container || 'article');
+      var media = postEl && mediaAt(postEl, target, t.clientX, t.clientY);
+      if (!media) { last = null; return; }
+      var now = Date.now();
+      if (last && last.post === postEl && now - last.t < 350 &&
+          Math.abs(t.clientX - last.x) < 40 && Math.abs(t.clientY - last.y) < 40) {
+        last = null;
+        likePost(postEl, media, rule);
+      } else {
+        last = { post: postEl, t: now, x: t.clientX, y: t.clientY };
+      }
+    }, { passive: true, capture: true });
+  }
+
+  // the post's photo/video under the tap (not a button on it, such as mute or a carousel arrow)
+  function mediaAt(postEl, target, x, y) {
+    var ctl = target.closest('button, input, textarea, select, a[href], [role="button"], [role="link"]');
+    if (ctl) {
+      var c = ctl.getBoundingClientRect();
+      if (ctl.tagName === 'BUTTON' || ctl.tagName === 'INPUT' || c.width < 100 || c.height < 100) return null;
+    }
+    var best = null, area = 0, els = postEl.querySelectorAll('img, video');
+    for (var i = 0; i < els.length; i++) {
+      var r = els[i].getBoundingClientRect();
+      if (r.width < 120 || r.height < 120) continue;
+      if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom && r.width * r.height > area) { best = r; area = r.width * r.height; }
+    }
+    return best;
+  }
+
+  function likePost(postEl, rect, rule) {
+    heartBurst(rect);
+    if (sizedMatch(postEl, rule.liked)) return;          // already liked
+    setTimeout(function () {
+      if (!postEl.isConnected || sizedMatch(postEl, rule.liked)) return;   // Instagram liked it itself
+      var icon = sizedMatch(postEl, rule.like);
+      var btn = icon && (icon.closest('button, [role="button"]') || icon.parentElement);
+      if (btn) btn.click();
+    }, 300);
+  }
+
+  // the post's own like icon (comment hearts are much smaller)
+  function sizedMatch(root, sels) {
+    var s = list(sels);
+    for (var i = 0; i < s.length; i++) {
+      var els = qsa(s[i], root);
+      for (var j = 0; j < els.length; j++) {
+        var r = els[j].getBoundingClientRect();
+        if (r.width >= 18 && r.height >= 18) return els[j];
+      }
+    }
+    return null;
+  }
+
+  function heartBurst(r) {
+    var size = Math.max(60, Math.min(110, r.width * 0.3));
+    var d = document.createElement('div');
+    d.className = 'detox-heart';
+    d.setAttribute('style', 'position:fixed;left:' + (r.left + r.width / 2 - size / 2) + 'px;top:' +
+      (r.top + r.height / 2 - size / 2) + 'px;width:' + size + 'px;height:' + size + 'px;z-index:2147483600;pointer-events:none');
+    var ns = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', '100%');
+    svg.setAttribute('height', '100%');
+    svg.style.filter = 'drop-shadow(0 2px 10px rgba(0,0,0,0.35))';
+    var path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', 'M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09' +
+      'C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z');
+    path.setAttribute('fill', '#fff');
+    svg.appendChild(path);
+    d.appendChild(svg);
+    (document.body || document.documentElement).appendChild(d);
+    try {
+      d.animate([
+        { transform: 'scale(0)', opacity: 0 },
+        { transform: 'scale(1.15)', opacity: 1, offset: 0.2 },
+        { transform: 'scale(0.95)', opacity: 1, offset: 0.35 },
+        { transform: 'scale(1)', opacity: 1, offset: 0.7 },
+        { transform: 'scale(1)', opacity: 0 }
+      ], { duration: 900, easing: 'ease-out' });
+    } catch (e) { /* no animation */ }
+    setTimeout(function () { if (d.parentNode) d.parentNode.removeChild(d); }, 900);
+  }
+
+  // The site's own home-screen icon, for the app's chooser and dock.
+  function reportIcon() {
+    if (S.iconSent || !document.head) return;
+    var best = null, bestSize = -1;
+    var links = qsa('link[rel~="apple-touch-icon"], link[rel~="apple-touch-icon-precomposed"], link[rel~="icon"]');
+    for (var i = 0; i < links.length; i++) {
+      var href = links[i].href;
+      if (!href || /\.svg(\?|$)/i.test(href)) continue;
+      var touch = /apple-touch/.test(links[i].rel);
+      var size = parseInt((links[i].getAttribute('sizes') || '').split('x')[0], 10) || (touch ? 180 : 32);
+      if (touch) size += 1000;   // prefer the home-screen icon
+      if (size > bestSize) { best = href; bestSize = size; }
+    }
+    if (!best) return;
+    S.iconSent = true;
+    post({ type: 'icon', href: best });
   }
 
   function scan() {
     S.timer = null;
-    if (document.hidden) return;   // rescanned on visibilitychange
+    if (document.hidden || miniMode) return;   // rescanned on visibilitychange
     try {
       if (!S.style || !S.style.isConnected) installStyle();
       var page = setPage();
+      reportIcon();
+      if (S.endBlock && (!S.endBlock.isConnected || page !== 'home')) removeEnd();
       runSelectors(page);
       runContainers(page);
       runBranches(page);
@@ -769,9 +1394,9 @@
       runItemsWithText(page);
       runBanners(page);
       runMoveToBottom(page);
-      applyEdgeBars();
       runAfterText(page);
-      reportEdges();
+      runStoryAds(page);
+      if (page !== 'stories') { applyEdgeBars(); reportEdges(); }
     } catch (e) { /* never break the page */ }
   }
 
@@ -907,6 +1532,10 @@
     changed();
   });
   if (S.site === 'youtube') setupPullDown();
+  if (R().doubleTapLike) setupDoubleTap();
+  if (R().skipStoryAds) {
+    setInterval(function () { if (S.lastPage === 'stories' && !document.hidden) runStoryAds('stories'); }, 1000);
+  }
 
   // catch taps on links that would be redirected, before the site's own router sees them
   document.addEventListener('click', function (e) {
@@ -927,12 +1556,15 @@
 
   installStyle();
   changed();
-  new MutationObserver(function () { schedule(); })
-    .observe(document.documentElement, { childList: true, subtree: true });
+  new MutationObserver(function (records) {
+    try { quickScan(records); } catch (e) { /* never break the page */ }
+    schedule();
+  }).observe(document.documentElement, { childList: true, subtree: true });
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) { S.edges = null; schedule(50); edgesSoon(); }
+    if (!document.hidden) { S.edges = null; schedule(50); edgesSoon(); refitSoon(); }
   });
   window.addEventListener('scroll', edgesSoon, { passive: true, capture: true });
+  window.addEventListener('scroll', clampEnd, { passive: true });
   ['touchend', 'transitionend', 'animationend'].forEach(function (name) {
     document.addEventListener(name, edgesSoon, { passive: true, capture: true });
   });
@@ -970,13 +1602,27 @@
       return enterFullscreen();
     },
     exitFullscreen: exitFullscreen,
-    pip: pipNow,
-    inline: inlineNow,
+    pip: function () { var r = pipNow(); return r; },
+    inline: function () { var r = inlineNow(); refitSoon(); return r; },
     leave: leaveNow,
     backgrounding: backgrounding,
     enteredBackground: enteredBackground,
     foregrounded: foregrounded,
     unmuteSoon: unmuteSoon,
+    // YouTube mini player (this page moved into it) and the back swipe on a video
+    enterMini: enterMini,
+    exitMini: exitMini,
+    miniTime: miniTime,
+    miniToggle: miniToggle,
+    isPlaying: isPlaying,
+    minimize: minimizeOrBack,
+    // the app's blank-page check: undo all hiding on this page
+    unhideAll: function () {
+      clearMarks();
+      S.hiddenKeys = {};
+      S.freshUntil = Date.now() + 1500;
+      return 'ok';
+    },
     status: function () {
       return 'site=' + S.site + ' page=' + pageOf(location.pathname) +
         ' hidden=' + qsa('[' + HIDDEN + ']').length + ' rules=v' + (S.rules.version || '?');
