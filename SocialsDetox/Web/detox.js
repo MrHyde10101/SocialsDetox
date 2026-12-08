@@ -297,8 +297,8 @@
   function setupMini() {
     var css = [
       'html,body{background:#000!important;overflow:hidden!important}',
-      'body>*:not(.detox-mini-video){visibility:hidden!important}',
-      '.detox-mini-video{position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;' +
+      'body *{visibility:hidden!important}',
+      'video[data-detox-mini]{position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;' +
         'object-fit:contain!important;z-index:2147483647!important;background:#000!important;visibility:visible!important;' +
         'transform:none!important;margin:0!important}'
     ].join('\n');
@@ -311,7 +311,7 @@
       var v = mainVideo();
       if (!v || !document.body) return;
       if (v.parentNode !== document.body) document.body.appendChild(v);
-      if (!v.classList.contains('detox-mini-video')) v.classList.add('detox-mini-video');
+      if (!v.hasAttribute('data-detox-mini')) v.setAttribute('data-detox-mini', '1');
       fitMiniVideo(v);
       if (v.paused && !S.miniPaused && v.readyState >= 2) { try { v.play(); } catch (e) { /* ignore */ } }
       // YouTube sometimes autoplays silently; the mini player should have sound (except during an ad)
@@ -374,11 +374,15 @@
     'content-visibility', 'will-change', 'backdrop-filter', '-webkit-backdrop-filter', 'clip-path'];
   var MINI_NEUTRAL = { 'will-change': 'auto', 'container-type': 'normal', 'content-visibility': 'visible' };
 
+  // The style only exists in mini mode, so it needs no switch on <html>; the video is marked with an
+  // attribute. (Up to build 281 both were classes, and YouTube rewrites the classes of <html> and of
+  // its video as it updates the page: mini mode went off by itself, and the mini player showed the
+  // normal page squeezed small, its dark top bar as a black band above a cut-off video. Yali, 21:02.)
   function miniModeCSS() {
     return [
-      'html.detox-mini,html.detox-mini body{background:#000!important;overflow:hidden!important}',
-      'html.detox-mini body *{visibility:hidden!important}',
-      'html.detox-mini video.detox-mini-video{visibility:visible!important;position:fixed!important;left:0!important;top:0!important;' +
+      'html,body{background:#000!important;overflow:hidden!important}',
+      'body *{visibility:hidden!important}',
+      'video[data-detox-mini]{visibility:visible!important;position:fixed!important;left:0!important;top:0!important;' +
         'right:auto!important;bottom:auto!important;width:100vw!important;height:100vh!important;max-width:none!important;' +
         'max-height:none!important;object-fit:contain!important;z-index:2147483647!important;background:#000!important;' +
         'transform:none!important;margin:0!important}'
@@ -398,9 +402,9 @@
     var state = miniMode;
     if (!state) return;
     restoreAncestors(state);
-    if (state.video) { state.video.classList.remove('detox-mini-video'); unfitMiniVideo(state.video); }
+    if (state.video) { state.video.removeAttribute('data-detox-mini'); unfitMiniVideo(state.video); }
     state.video = v;
-    v.classList.add('detox-mini-video');
+    v.setAttribute('data-detox-mini', '1');
     // position:fixed only fills the screen if no ancestor creates its own containing block
     for (var a = v.parentElement; a && a !== document.documentElement; a = a.parentElement) {
       var el = a;
@@ -454,7 +458,10 @@
       if (cur && cur !== state.video) adoptMiniVideo(cur);
       var vid = state.video;
       if (!vid) return;
+      // whatever YouTube rewrote in the meantime goes back
       if (!state.style.isConnected) (document.head || document.documentElement).appendChild(state.style);
+      if (!vid.hasAttribute('data-detox-mini')) vid.setAttribute('data-detox-mini', '1');
+      if (!document.documentElement.classList.contains('detox-mini')) document.documentElement.classList.add('detox-mini');
       fitMiniVideo(vid);
       if (vid.paused && !vid.ended && !S.miniPaused && vid.readyState >= 2) resume(vid);
       if (vid.muted && !document.querySelector('.ad-showing, .ad-interrupting')) vid.muted = false;
@@ -468,7 +475,7 @@
     miniMode = null;
     clearInterval(state.timer);
     restoreAncestors(state);
-    if (state.video) { state.video.classList.remove('detox-mini-video'); unfitMiniVideo(state.video); }
+    if (state.video) { state.video.removeAttribute('data-detox-mini'); unfitMiniVideo(state.video); }
     document.documentElement.classList.remove('detox-mini');
     if (state.style.parentNode) state.style.parentNode.removeChild(state.style);
     S.miniPaused = false;
@@ -1211,7 +1218,15 @@
     });
 
     var hide = [];
-    if (endOn) roots.forEach(function (root) { var item = afterEnd(root); if (item) hide.push([item, 'end', true]); });
+    if (endOn) roots.forEach(function (root) {
+      var item = afterEnd(root);
+      if (!item) return;
+      if (S.endSoft) {
+        var ps = (S.endRule && S.endRule.container) || 'article';
+        if (item.matches(ps) || item.querySelector(ps)) return;   // the rules decide; a real one lifts the end
+      }
+      hide.push([item, 'end', true]);
+    });
 
     if (textRules.length) {
       var byText = {};
@@ -1278,6 +1293,9 @@
   }
 
   // Move a bar of navigation links from the top of the page to the bottom (e.g. Facebook's tabs).
+  // The page's background. With none set on <body> or <html>, what shows is the browser's own page
+  // colour: white, unless the page says it does dark mode (color-scheme) and the phone is in it.
+  // (Build 281 went by the phone alone: Facebook, which has no dark mode, got a dark bar; Yali, 21:02.)
   function pageBackground() {
     var els = [document.body, document.documentElement];
     for (var i = 0; i < els.length; i++) {
@@ -1285,7 +1303,36 @@
       var c = getComputedStyle(els[i]).backgroundColor;
       if (opaque(c)) return c;
     }
-    try { return matchMedia('(prefers-color-scheme: dark)').matches ? 'rgb(24,25,26)' : 'rgb(255,255,255)'; } catch (e) { return 'rgb(255,255,255)'; }
+    return darkCanvas() ? 'rgb(18,18,18)' : 'rgb(255,255,255)';
+  }
+
+  function darkCanvas() {
+    try {
+      var scheme = (getComputedStyle(document.documentElement).colorScheme || '') + ' ';
+      var meta = document.querySelector('meta[name="color-scheme"]');
+      if (meta) scheme += meta.getAttribute('content') || '';
+      if (!/dark/.test(scheme)) return false;
+      if (!/light/.test(scheme)) return true;
+      return matchMedia('(prefers-color-scheme: dark)').matches;
+    } catch (e) { return false; }
+  }
+
+  // A tab's colour: its own background, or that of whatever inside it covers it (Facebook paints the
+  // white on an inner box). Kept, so it's known while the tab is hidden for the app's bar.
+  function cellColour(cell) {
+    if (cell.__detoxBg) return cell.__detoxBg;
+    var bg = getComputedStyle(cell).backgroundColor;
+    if (opaque(bg)) return (cell.__detoxBg = bg);
+    var r = cell.getBoundingClientRect();
+    if (!r.width || !r.height) return '';
+    var kids = cell.querySelectorAll('*');
+    for (var i = 0; i < kids.length && i < 40; i++) {
+      var kr = kids[i].getBoundingClientRect();
+      if (kr.width * kr.height < r.width * r.height * 0.6) continue;
+      var kb = getComputedStyle(kids[i]).backgroundColor;
+      if (opaque(kb)) return (cell.__detoxBg = kb);
+    }
+    return '';
   }
 
   // The colour of a bar moved to the bottom: its tabs' own, else the page's around it. (Facebook
@@ -1293,15 +1340,17 @@
   // the white tabs sitting on it like boxes; Yali, 18:07.) The bar itself is skipped: the app's
   // own style paints it.
   function barBackground(bar) {
-    var cands = [];
     if (bar) {
       var cells = tabCells(barRow(bar));
-      for (var i = 0; i < cells.length && cands.length < 6; i++) if (!cells[i].hasAttribute(HIDDEN)) cands.push(cells[i]);
-      for (var a = bar.parentElement; a && a !== document.documentElement; a = a.parentElement) cands.push(a);
-    }
-    for (var c = 0; c < cands.length; c++) {
-      var bg = getComputedStyle(cands[c]).backgroundColor;
-      if (opaque(bg)) return bg;
+      for (var i = 0; i < cells.length; i++) {
+        if (cells[i].hasAttribute(HIDDEN)) continue;
+        var cc = cellColour(cells[i]);
+        if (cc) return cc;
+      }
+      for (var a = bar.parentElement; a && a !== document.documentElement; a = a.parentElement) {
+        var bg = getComputedStyle(a).backgroundColor;
+        if (opaque(bg)) return bg;
+      }
     }
     return pageBackground();
   }
@@ -1451,6 +1500,7 @@
       if (!r.width || !r.height) return;
       c.__detoxPinW = Math.round(r.width);
       c.__detoxPinH = Math.round(r.height);
+      cellColour(c);
       var cs = getComputedStyle(c);
       c.__detoxPinCSS = PIN_CSS.map(function (p) { return [p, cs.getPropertyValue(p)]; });
     });
@@ -1764,7 +1814,7 @@
     while ((n = w.nextNode()) && out.length < (limit || 60)) {
       var v = n.nodeValue;
       if (v && v.length < 60 && texts.indexOf(norm(v)) >= 0 && n.parentElement &&
-          !n.parentElement.closest('[' + HIDDEN + ']')) out.push(n.parentElement);
+          !n.parentElement.closest('[' + HIDDEN + '], .detox-notice')) out.push(n.parentElement);
     }
     return out;
   }
@@ -1860,7 +1910,8 @@
     var n;
     while ((n = w.nextNode())) {
       var v = n.nodeValue;
-      if (v && v.length < 80 && texts.indexOf(norm(v)) >= 0) return n.parentElement;
+      // never the app's own notices (the end notice says "You're all caught up" too)
+      if (v && v.length < 80 && texts.indexOf(norm(v)) >= 0 && !n.parentElement.closest('.detox-notice')) return n.parentElement;
     }
     return null;
   }
@@ -1877,7 +1928,10 @@
         marker = findText(list(rule.markers));
         // or an element that marks the spot (Instagram's "caught up" check-mark picture)
         var sels = list(rule.markerSelectors);
-        for (var s = 0; !marker && s < sels.length; s++) marker = qsa(sels[s])[0] || null;
+        for (var s = 0; !marker && s < sels.length; s++) {
+          var found = qsa(sels[s]);
+          for (var f = 0; f < found.length && !marker; f++) if (!found[f].closest('.detox-notice')) marker = found[f];
+        }
         S.markers[idx] = marker;
       }
       if (!marker) return;
@@ -1895,7 +1949,7 @@
   // ---- The end of the feed
   // Past the posts from accounts you follow, the site keeps going with suggestions (hidden here).
   // Instead of an endless blank area, the feed ends with a notice and stops scrolling there.
-  function endFeed(marker, rule) {
+  function endFeed(marker, rule, soft) {
     if (S.endNote && S.endNote.isConnected && S.endBlock && S.endBlock.isConnected && S.endBlock.contains(marker)) { keepEnd(); return; }
     if (S.endNote && S.endNote.isConnected && (S.endNote.compareDocumentPosition(marker) & Node.DOCUMENT_POSITION_FOLLOWING)) { keepEnd(); return; }   // already ended above it
     var sel = rule.container || 'article';
@@ -1922,6 +1976,7 @@
     S.endNote = endNotice(rule);
     host.insertBefore(S.endNote, block);
     S.endAfter = S.endNote.previousElementSibling;   // the last thing above the end (a post's row)
+    S.endSoft = !!soft;
     keepEnd();
   }
 
@@ -1948,8 +2003,11 @@
 
   function keepEnd() {
     if (!S.endNote || !S.endNote.isConnected) return;
+    var postSel = (S.endRule && S.endRule.container) || 'article';
     for (var s = S.endNote.nextElementSibling; s; s = s.nextElementSibling) {
-      if (!s.hasAttribute(HIDDEN)) mark(s, 'end');
+      if (s.hasAttribute(HIDDEN)) continue;
+      if (S.endSoft && hasRealPost(s, postSel)) continue;
+      mark(s, 'end');
     }
     // the "loading more" spinner below the end (it would load suggestions forever)
     var spinners = qsa('[data-visualcompletion="loading-state"], [role="progressbar"], svg[aria-label*="oading"]');
@@ -2003,6 +2061,7 @@
   function removeEnd() {
     if (S.endNote && S.endNote.parentNode) S.endNote.parentNode.removeChild(S.endNote);
     S.endNote = S.endBlock = S.endList = S.endAfter = null;
+    S.endSoft = false;
     var pads = qsa('[data-detox-endpad], [data-detox-endtrim]');
     for (var i = 0; i < pads.length; i++) { pads[i].removeAttribute('data-detox-endpad'); pads[i].removeAttribute('data-detox-endtrim'); }
   }
@@ -2012,6 +2071,7 @@
   function holdEnd(page) {
     if (!S.endNote) return;
     if (page !== 'home') { removeEnd(); return; }
+    if (checkSoftEnd()) return;
     if (!S.endNote.isConnected) {
       var after = S.endAfter;
       if (after && after.isConnected && after.parentNode) {
@@ -2238,6 +2298,7 @@
     if (now - DE.at < 250) return;
     DE.at = now;
     var vh = window.innerHeight || 800, vw = window.innerWidth || 390;
+    if (wallAhead(rule, vh, now)) { DE.since = 0; return; }
     if ((window.scrollY || 0) < 400) { DE.since = 0; return; }
     var sel = rule.container || 'article', arts = qsa(sel), lastVis = -1;
     for (var i = 0; i < arts.length; i++) {
@@ -2277,11 +2338,35 @@
     if (!DE.since) { DE.since = now; schedule(1300); return; }
     if (now - DE.since < 1200 || endSettle.touching) { schedule(400); return; }
     DE.since = 0;
-    if (anchor) endFeed(anchor, rule); else endFeedAfter(arts[lastVis], rule);
+    if (anchor) endFeed(anchor, rule, true); else endFeedAfter(arts[lastVis], rule, true);
+  }
+
+  // The wall (Yali, 21:02: "just hit the barrier, stop it even before it comes"): once everything
+  // the site has loaded after the last real post is hidden (at least 3 posts, nothing real among
+  // them) and that post is within two and a half screens, the feed ends right after it, before
+  // you get there; the room below goes, so the page simply stops. Soft: if real posts turn up
+  // below later, the end lifts again.
+  function wallAhead(rule, vh, now) {
+    var sel = rule.container || 'article', arts = qsa(sel), last = -1, hidden = 0;
+    for (var i = 0; i < arts.length; i++) {
+      if (arts[i].closest('[' + HIDDEN + ']')) { if (last >= 0) hidden++; continue; }
+      var r = arts[i].getBoundingClientRect();
+      if (r.height < 40) continue;
+      last = i;
+      hidden = 0;   // count only what comes after the last real one
+    }
+    if (last < 0 || hidden < (rule.wallAfter || 3)) return false;
+    var lr = arts[last].getBoundingClientRect();
+    if (lr.top > vh * 2.5) return false;
+    // a page just opened is still loading: look again once it has settled (if you're not
+    // scrolling, nothing else would start a scan)
+    if (now < S.freshUntil) { schedule(S.freshUntil - now + 60); return false; }
+    endFeedAfter(arts[last], rule, true);
+    return !!(S.endNote && S.endNote.isConnected);
   }
 
   // the end right after a post (its feed row), when nothing hidden is left below it to mark the spot
-  function endFeedAfter(post, rule) {
+  function endFeedAfter(post, rule, soft) {
     var sel = rule.container || 'article', block = post, host = null;
     for (var d = 0; block && block.parentElement && d < 14; d++) {
       var p = block.parentElement;
@@ -2299,7 +2384,46 @@
     S.endNote = endNotice(rule);
     host.insertBefore(S.endNote, block.nextSibling);
     S.endAfter = block;
+    S.endSoft = soft !== false;
     keepEnd();
+  }
+
+  // a post the rules haven't hidden ('end' marks don't count: they're the end's own)
+  function ruleHidden(el) {
+    for (var a = el; a && a !== document.body; a = a.parentElement) {
+      var why = a.getAttribute(HIDDEN);
+      if (why && why !== 'end') return true;
+      if (a === S.endList) break;
+    }
+    return false;
+  }
+
+  function hasRealPost(el, sel) {
+    if (el.matches && el.matches(sel)) return !ruleHidden(el);
+    var posts = el.querySelectorAll ? el.querySelectorAll(sel) : [];
+    for (var i = 0; i < posts.length; i++) if (!ruleHidden(posts[i])) return true;
+    return false;
+  }
+
+  // A soft end (the app's own guess, not Instagram's "caught up") goes again if a real post turns
+  // up below it and stays unhidden for a second (Instagram loaded more posts you follow).
+  function checkSoftEnd() {
+    if (!S.endSoft || !S.endNote || !S.endNote.isConnected) return false;
+    var sel = (S.endRule && S.endRule.container) || 'article', posts = qsa(sel), now = Date.now(), waiting = false;
+    for (var i = 0; i < posts.length; i++) {
+      var p = posts[i];
+      if (!(S.endNote.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+      // (an empty placeholder still loading doesn't count yet)
+      if (ruleHidden(p) || p.getBoundingClientRect().height < 40) { p.__detoxRealAt = 0; continue; }
+      if (!p.__detoxRealAt) { p.__detoxRealAt = now; waiting = true; continue; }
+      if (now - p.__detoxRealAt < 1000) { waiting = true; continue; }
+      removeEnd();
+      var ends = qsa('[' + HIDDEN + '="end"]');
+      for (var e = 0; e < ends.length; e++) unmark(ends[e]);
+      return true;
+    }
+    if (waiting) schedule(500);
+    return false;
   }
 
   // ---- Instagram: sponsored stories are skipped (they're blank with the ad blocker anyway)
