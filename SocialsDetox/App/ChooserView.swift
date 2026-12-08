@@ -290,6 +290,14 @@ struct SettingsSheet: View {
                     } label: {
                         Label("Check for filter updates", systemImage: "arrow.down.circle")
                     }
+                    Button {
+                        Task {
+                            await store.copyVideoLog()
+                            note = "YouTube video log copied. Paste it to Claude."
+                        }
+                    } label: {
+                        Label("Copy YouTube video log", systemImage: "play.rectangle.on.rectangle")
+                    }
                     ForEach(Site.allCases) { site in
                         Button {
                             Task {

@@ -32,6 +32,21 @@
     own[kind] = true;
     try { return fn(); } finally { own[kind] = false; }
   }
+  // A short log of what YouTube's video did (Settings → Copy YouTube video log), for fixing
+  // Picture in Picture without a phone to test on.
+  var vlog = [];
+  function vl(msg) {
+    if (S.site !== 'youtube') return;
+    vlog.push(new Date().toISOString().slice(11, 23) + ' ' + msg);
+    if (vlog.length > 150) vlog.shift();
+  }
+  // The real presentation mode (the page is shown "inline" while the video floats, see below).
+  var MODE = (function () {
+    try { return Object.getOwnPropertyDescriptor(HTMLVideoElement.prototype, 'webkitPresentationMode'); } catch (e) { return null; }
+  })();
+  function modeOf(v) {
+    try { return MODE && MODE.get ? MODE.get.call(v) : v.webkitPresentationMode; } catch (e) { return 'inline'; }
+  }
 
   // Make the page behave like an app instead of a web page:
   // no tap flashes, no long-press link menus, no text-selection loupe (inputs still work),
@@ -71,35 +86,65 @@
   function guardPictureInPicture() {
     try {
       var VP = HTMLVideoElement.prototype, MP = HTMLMediaElement.prototype;
+      var floating = function (v) { return modeOf(v) === 'picture-in-picture'; };
       var setMode = VP.webkitSetPresentationMode;
       if (setMode) {
         VP.webkitSetPresentationMode = function (mode) {
-          if (!own.mode && mode !== 'picture-in-picture' && this.webkitPresentationMode === 'picture-in-picture') return;
+          if (!own.mode && mode !== 'picture-in-picture' && floating(this)) { vl('blocked page: leave PiP'); return; }
           return setMode.apply(this, arguments);
         };
       }
       var exitPip = Document.prototype.exitPictureInPicture;
       if (exitPip) {
         Document.prototype.exitPictureInPicture = function () {
-          if (!own.mode) return Promise.resolve();
+          if (!own.mode) { vl('blocked page: exitPictureInPicture'); return Promise.resolve(); }
           return exitPip.apply(this, arguments);
         };
       }
+      // the page can't stop a floating video, or one playing while you're outside the app
       var pause = MP.pause;
       MP.pause = function () {
-        if (!own.pause && this.webkitPresentationMode === 'picture-in-picture') return;
+        if (!own.pause && (floating(this) || S.inBackground || Date.now() < (S.leavingUntil || 0))) {
+          vl('blocked page: pause');
+          return;
+        }
         return pause.apply(this, arguments);
       };
+      // YouTube never learns the video floats: it reads "inline", and never hears the change
+      // (this is what the known workaround for YouTube's block does)
+      if (MODE && MODE.get) {
+        Object.defineProperty(VP, 'webkitPresentationMode', {
+          configurable: true,
+          get: function () { var m = MODE.get.call(this); return m === 'picture-in-picture' ? 'inline' : m; }
+        });
+      }
+      try {
+        Object.defineProperty(Document.prototype, 'pictureInPictureElement', { configurable: true, get: function () { return null; } });
+      } catch (e) { /* ignore */ }
+      ['webkitpresentationmodechanged', 'enterpictureinpicture', 'leavepictureinpicture'].forEach(function (name) {
+        window.addEventListener(name, function (e) {
+          var t = e.target;
+          vl(name + (t && t.tagName === 'VIDEO' ? ' -> ' + modeOf(t) : ''));
+          e.stopImmediatePropagation();
+          refitSoon();
+        }, true);
+      });
       Object.defineProperty(VP, 'disablePictureInPicture', {
-        configurable: true, get: function () { return false; }, set: function () { /* ignored */ }
+        configurable: true, get: function () { return false; }, set: function () { vl('blocked page: disablePictureInPicture'); }
       });
       var setAttr = Element.prototype.setAttribute;
       Element.prototype.setAttribute = function (name) {
         if (this instanceof HTMLVideoElement && String(name).toLowerCase() === 'disablepictureinpicture') return;
         return setAttr.apply(this, arguments);
       };
-    } catch (e) { /* never break the page */ }
+      ['webkitbeginfullscreen', 'webkitendfullscreen', 'play', 'pause', 'ended'].forEach(function (name) {
+        document.addEventListener(name, function (e) {
+          if (e.target && e.target.tagName === 'VIDEO') vl(name + ' (' + modeOf(e.target) + (S.inBackground ? ', background' : '') + ')');
+        }, true);
+      });
+    } catch (e) { vl('guard error ' + e); }
   }
+
 
   // Video ads: strip ad instructions from YouTube's player data (the same approach ad-block
   // extensions use), and fast-forward/skip any ad that still slips through.
@@ -175,7 +220,7 @@
     try {
       v.disablePictureInPicture = false;
       v.removeAttribute('disablepictureinpicture');
-      if (v.webkitPresentationMode !== 'picture-in-picture') v.webkitSetPresentationMode('picture-in-picture');
+      if (modeOf(v) !== 'picture-in-picture') v.webkitSetPresentationMode('picture-in-picture');
       return 'pip';
     } catch (e) { return 'error'; }
   }
@@ -183,7 +228,7 @@
   function inlineNow() {
     var vids = qsa('video');
     for (var i = 0; i < vids.length; i++) {
-      if (vids[i].webkitPresentationMode === 'picture-in-picture') {
+      if (modeOf(vids[i]) === 'picture-in-picture') {
         var v = vids[i];
         asApp('mode', function () { try { v.webkitSetPresentationMode('inline'); } catch (e) { /* ignore */ } });
       }
@@ -196,7 +241,7 @@
     var media = qsa('video,audio');
     asApp('pause', function () {
       for (var i = 0; i < media.length; i++) {
-        if (media[i].webkitPresentationMode !== 'picture-in-picture') { try { media[i].pause(); } catch (e) { /* ignore */ } }
+        if (modeOf(media[i]) !== 'picture-in-picture') { try { media[i].pause(); } catch (e) { /* ignore */ } }
       }
     });
     return 'paused';
@@ -207,17 +252,26 @@
   // comes back into the page (or the mini player) when you return.
   function leaveForPip() {
     var v = mainVideo();
-    if (!v || v.paused || v.ended || v.webkitDisplayingFullscreen || v.webkitPresentationMode === 'picture-in-picture') return 'skip';
-    if (v.webkitSupportsFullscreen === false) return 'unsupported';
-    S.autoFull = v;
-    try { v.webkitEnterFullscreen(); } catch (e) { S.autoFull = null; return 'error'; }
-    return 'fullscreen';
+    var result = (function () {
+      // only a video you're watching (not a muted preview playing in the home feed)
+      if (!miniMode && !cfg.mini && !/^\/watch/.test(location.pathname)) return 'skip: not a video page';
+      if (!v || v.paused || v.ended) return 'skip: nothing playing';
+      if (v.webkitDisplayingFullscreen || modeOf(v) === 'picture-in-picture') return 'skip: already fullscreen/floating';
+      if (v.webkitSupportsFullscreen === false) return 'unsupported';
+      S.autoFull = v;
+      S.leavingUntil = Date.now() + 4000;
+      try { v.webkitEnterFullscreen(); } catch (e) { S.autoFull = null; return 'error: ' + e; }
+      return 'fullscreen';
+    })();
+    vl('leaving the app: ' + result);
+    return result;
   }
 
   function undoAutoFullscreen() {
     var v = S.autoFull;
     S.autoFull = null;
-    if (v && v.webkitDisplayingFullscreen && v.webkitPresentationMode !== 'picture-in-picture') {
+    if (v) vl('back in the app: ' + (v.webkitDisplayingFullscreen ? 'fullscreen' : modeOf(v)) + (v.paused ? ', paused' : ', playing'));
+    if (v && v.webkitDisplayingFullscreen && modeOf(v) !== 'picture-in-picture') {
       try { v.webkitExitFullscreen(); } catch (e) { /* ignore */ }
     }
     refitSoon();
@@ -241,12 +295,17 @@
   }
 
   function enteredBackground() {
+    S.inBackground = true;
+    var mv = mainVideo();
+    vl('app in background: ' + (mv ? modeOf(mv) + (mv.paused ? ', paused' : ', playing') : 'no video'));
     bgState.until = Date.now() + 2500;
     resume(bgState.video);
     return bgState.video ? 'resumed' : 'none';
   }
 
   function foregrounded() {
+    S.inBackground = false;
+    S.leavingUntil = 0;
     bgState.video = null;
     bgState.until = 0;
     refitSoon();
@@ -260,7 +319,7 @@
   function fitVideo() {
     if (S.site !== 'youtube' || miniMode || cfg.mini) return;
     var v = mainVideo();
-    if (!v || v.webkitDisplayingFullscreen || v.webkitPresentationMode === 'picture-in-picture') return;
+    if (!v || v.webkitDisplayingFullscreen || modeOf(v) === 'picture-in-picture') return;
     var box = v.closest('.html5-video-player, #movie_player, ytm-player, #player-container-id, #player');
     if (!box) return;
     var b = box.getBoundingClientRect(), r = v.getBoundingClientRect();
@@ -357,8 +416,20 @@
     return (v && !v.paused && !v.ended) ? 'yes' : 'no';
   }
 
+  function videoLog() {
+    var lines = ['page ' + location.pathname + (miniMode ? ' (mini player)' : '') + (cfg.mini ? ' (separate mini page)' : '')];
+    var vids = qsa('video');
+    for (var i = 0; i < vids.length; i++) {
+      var v = vids[i];
+      lines.push('video ' + i + ': ' + modeOf(v) + (v.paused ? ' paused' : ' playing') + (v.muted ? ' muted' : '') +
+        ' t=' + Math.round(v.currentTime || 0) + ' pip=' + (v.webkitSupportsPresentationMode ? v.webkitSupportsPresentationMode('picture-in-picture') : '?'));
+    }
+    return lines.concat(vlog).join('\n');
+  }
+
   function miniApi() {
     return {
+      videoLog: videoLog,
       miniTime: miniTime,
       miniToggle: miniToggle,
       isPlaying: isPlaying,
@@ -647,8 +718,10 @@
     removeEnd();
     var notes = qsa('.detox-notice');
     for (var n = 0; n < notes.length; n++) notes[n].remove();
-    var moved = qsa('[data-detox-moved], [data-detox-nomove]');
-    for (var m = 0; m < moved.length; m++) { moved[m].removeAttribute('data-detox-moved'); moved[m].removeAttribute('data-detox-nomove'); }
+    var moved = qsa('[data-detox-moved], [data-detox-nomove], [data-detox-tabrow]');
+    for (var m = 0; m < moved.length; m++) {
+      ['data-detox-moved', 'data-detox-nomove', 'data-detox-tabrow'].forEach(function (a) { moved[m].removeAttribute(a); });
+    }
     document.documentElement.removeAttribute('data-detox-bar');
     var els = qsa('[' + HIDDEN + ']');
     for (var i = 0; i < els.length; i++) unmark(els[i]);
@@ -683,7 +756,10 @@
         'bottom:var(--detox-safe-b,0px)!important;width:auto!important;margin:0!important;z-index:2147483000!important;' +
         'background:var(--detox-bar-bg,#fff)!important;border-top:0.5px solid rgba(128,128,128,0.3)!important;' +
         'box-shadow:0 var(--detox-safe-b,0px) 0 0 var(--detox-bar-bg,#fff)!important;transform:none!important}',
-      'html[data-detox-bar] body{padding-bottom:var(--detox-bar-space,0px)!important}'];
+      'html[data-detox-bar] body{padding-bottom:var(--detox-bar-space,0px)!important}',
+      '[data-detox-tabrow]{display:flex!important;flex-direction:row!important;justify-content:space-around!important}',
+      '[data-detox-tabrow]>*{flex:1 1 0!important;position:relative!important;left:auto!important;right:auto!important;' +
+        'top:auto!important;transform:none!important;width:auto!important;min-width:0!important;max-width:none!important}'];
     list(R().hide).forEach(function (rule) {
       if (!active(rule)) return;
       var prefixes = [''];
@@ -980,10 +1056,18 @@
     var row = bar;
     while (row.children.length === 1) row = row.children[0];
     if (row.children.length < 3) return;
+    var hid = false;
     for (var i = 0; i < row.children.length; i++) {
       var cell = row.children[i];
-      if (!cell.hasAttribute(HIDDEN) && S.tabRx.re.test(describe(cell))) mark(cell, 'tab');
+      if (cell.hasAttribute(HIDDEN)) { hid = true; continue; }
+      // the whole tab goes, not just its icon (an empty button could still be tapped)
+      if (S.tabRx.re.test(describe(cell)) || cell.querySelector('[' + HIDDEN + ']')) {
+        mark(cell, 'tab');
+        hid = true;
+      }
     }
+    // the remaining tabs share the bar evenly (the site places them itself, which left a gap)
+    if (hid && !row.hasAttribute('data-detox-tabrow')) row.setAttribute('data-detox-tabrow', '1');
   }
 
   function describe(el) {
@@ -1081,8 +1165,9 @@
         var h = el.getBoundingClientRect().height;
         var linksOK = !rule.links || qsa(rule.links, el).length >= (rule.minLinks || 1);
         if (h >= 80 && h <= vh * 2.5 && linksOK) {
-          // never hide navigation bars or headers
-          if (el.querySelector('nav, [role="navigation"], [role="tablist"], header')) return null;
+          // never hide navigation bars, tab bars or headers
+          if (el.matches('[data-detox-moved], [role="tab"]') ||
+              el.querySelector('nav, [role="navigation"], [role="tablist"], [role="tab"], [data-detox-moved], header')) return null;
           return el;
         }
       }
@@ -1778,6 +1863,7 @@
     minimize: minimizeOrBack,
     leaveForPip: leaveForPip,
     undoAutoFullscreen: undoAutoFullscreen,
+    videoLog: videoLog,
     // the app's blank-page check: undo all hiding on this page
     unhideAll: function () {
       clearMarks();

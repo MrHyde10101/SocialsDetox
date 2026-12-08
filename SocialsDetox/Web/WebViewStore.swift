@@ -25,8 +25,9 @@ final class WebViewStore: NSObject, ObservableObject {
     /// Coming back after this long counts as opening the app fresh: every site on its home page,
     /// and the app chooser.
     static let freshAfter: TimeInterval = 30 * 60
-    /// Facebook's mobile site is drawn a little smaller, closer to the app.
-    static let facebookZoom: CGFloat = 0.88
+    /// Page zoom for Facebook. Kept at 1: Facebook lays its page out in fixed pixels, so drawing it
+    /// smaller left an empty strip on the right and cut off the last tab.
+    static let facebookZoom: CGFloat = 1
 
     @Published var requestedSite: Site?
     @Published var dock = DockState()
@@ -79,6 +80,14 @@ final class WebViewStore: NSObject, ObservableObject {
     private var aliveChecks: [Site: Date] = [:]
     private var iconRequests: Set<Site> = []
     private var unmuteAfterLoad = false
+    /// What the app did around YouTube video (Settings → Copy YouTube video log).
+    private var videoEvents: [String] = []
+
+    private func note(_ event: String) {
+        let time = Date().formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
+        videoEvents.append("\(time) \(event)")
+        if videoEvents.count > 100 { videoEvents.removeFirst() }
+    }
 
     override init() {
         super.init()
@@ -149,7 +158,7 @@ final class WebViewStore: NSObject, ObservableObject {
         webView.scrollView.showsHorizontalScrollIndicator = false
         webView.hideFormAccessoryBar()
         webView.scrollView.pinchGestureRecognizer?.isEnabled = false
-        if site == .facebook { webView.pageZoom = Self.facebookZoom }
+        if site == .facebook, Self.facebookZoom != 1 { webView.pageZoom = Self.facebookZoom }
         if #available(iOS 16.4, *) { webView.isInspectable = true }
 
         let id = ObjectIdentifier(webView)
@@ -524,6 +533,7 @@ final class WebViewStore: NSObject, ObservableObject {
         views[.youtube] = browse
         viewGeneration += 1
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        note("video moved into the mini player")
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
             mini = MiniPlayer(videoID: id, paused: paused, started: true, swapped: true)
         }
@@ -620,9 +630,12 @@ final class WebViewStore: NSObject, ObservableObject {
         for webView in [views[.youtube], miniView] {
             run("window.__detox && window.__detox.backgrounding && window.__detox.backgrounding();", in: webView)
         }
+        note("leaving the app (site: \(activeSite?.rawValue ?? "chooser"), mini player: \(mini == nil ? "no" : mini!.swapped ? "yes" : "separate"))")
         if prefs.pip, activeSite == .youtube {
             let playing = mini != nil ? miniView : views[.youtube]
-            run("window.__detox && window.__detox.leaveForPip && window.__detox.leaveForPip();", in: playing)
+            evaluate("window.__detox && window.__detox.leaveForPip ? window.__detox.leaveForPip() : 'no script'", in: playing) { [weak self] result in
+                self?.note("go fullscreen to float: \(result)")
+            }
         }
     }
 
@@ -630,6 +643,7 @@ final class WebViewStore: NSObject, ObservableObject {
     @objc private func appDidEnterBackground() {
         wentToBackground = true
         backgroundedAt = Date()
+        note("app in background")
         guard prefs.pip else { return }
         for webView in [views[.youtube], miniView] {
             run("window.__detox && window.__detox.enteredBackground && window.__detox.enteredBackground();", in: webView)
@@ -646,6 +660,7 @@ final class WebViewStore: NSObject, ObservableObject {
         wentToBackground = false
         let awayFor = backgroundedAt.map { Date().timeIntervalSince($0) } ?? 0
         backgroundedAt = nil
+        note(returning ? "back in the app after \(Int(awayFor)) s" : "active again (Control Center / Notification Center)")
         if returning, activeSite == .youtube {
             run("window.__detox && window.__detox.inline();", in: views[.youtube])
             run("window.__detox && window.__detox.inline();", in: miniView)
@@ -845,6 +860,20 @@ final class WebViewStore: NSObject, ObservableObject {
         }
     }
 
+    /// Everything that happened around YouTube video lately (app and pages), for the clipboard.
+    func copyVideoLog() async {
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        var parts = ["Socials video log, build \(build), PiP setting \(prefs.pip ? "on" : "off")", "", "App:"] + videoEvents
+        for (label, view) in [("YouTube page", views[.youtube]), ("Mini player", miniView)] {
+            guard let view else { continue }
+            let text: String = await withCheckedContinuation { cont in
+                evaluate("window.__detox && window.__detox.videoLog ? window.__detox.videoLog() : 'no log'", in: view) { cont.resume(returning: $0) }
+            }
+            parts += ["", "\(label):", text]
+        }
+        UIPasteboard.general.string = parts.joined(separator: "\n")
+    }
+
     func copyOutline(_ site: Site) async {
         let text: String = await withCheckedContinuation { cont in
             evaluate("window.__detox && window.__detox.outline ? window.__detox.outline() : 'filters not running on this page'",
@@ -920,6 +949,7 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
                                     bottom: UIColor(css: body["bottom"] as? String ?? ""))
             if edges[site] != colors { edges[site] = colors }
         case "fullscreen":
+            note("page video fullscreen: \(body["on"] as? Bool ?? false)")
             setVideoFullscreen(body["on"] as? Bool ?? false)
         case "minimize":
             let id = body["id"] as? String ?? ""
