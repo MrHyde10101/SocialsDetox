@@ -1,5 +1,5 @@
 {
-  "version": 15,
+  "version": 16,
   "updated": "2026-12-08",
   "notes": "Data only. One selector per string, no commas inside a CSS selector. Pages match location.pathname in order. Rule types: pages, tabs, redirects, noSwipe, hide (collapse: also hide wrappers left empty), hideContainers, hideBranches, hideIfChildText, hideItemsWithText (feed item holding an exact text), hideAfterText, hideBanners (small bar holding an exact text), moveToBottom (top bar holding >= minLinks of the links moves to the bottom; hideTabs: regex for tabs to hide inside it). hideItemsWithText may name a container (the item is its closest match) and evenOnScreen (hide even if already on screen). hideAfterText endNotice: the feed ends there with a notice; markerSelectors: elements that also count as the marker. doubleTapLike: like/liked icon selectors inside container. skipStoryAds: header texts that mark an ad story, next-button selectors, tapX. unread: links (selectors) and/or tabPattern (regex over the tab cells of the bottom bar) whose badge holds the unread private-message count. hideBranches may carry a notice text. Prefs usable in ifPref/unlessPref: followedReels, exploreGrid, subscriptionShorts, blockAds, followingFeed. Bump version on every change. redirects may have exceptQuery (regex on the query) and exceptFlag (a switch the page sets, e.g. Instagram's stories page). storiesButton (Instagram): on the Following feed, a button opening the normal home page with its stories row.",
   "instagram": {
@@ -513,20 +513,24 @@
     "moveToBottom": [
       {
         "links": [
-          "a[href='/']",
-          "a[href*='home.php']",
-          "a[href*='/friends']",
-          "a[href*='/marketplace']",
-          "a[href*='/notifications']",
-          "a[href*='/bookmarks']",
-          "a[href*='/groups']",
-          "a[href*='/watch']",
-          "a[href*='/messages']",
-          "[role='tab']"
+          "[role='tablist'] > [role='tab'][aria-label^='feed']",
+          "[role='tablist'] > [role='tab'][aria-label^='home']",
+          "[role='tablist'] > [role='tab'][aria-label^='friends']",
+          "[role='tablist'] > [role='tab'][aria-label^='messages']",
+          "[role='tablist'] > [role='tab'][aria-label^='notifications']",
+          "[role='tablist'] > [role='tab'][aria-label^='marketplace']",
+          "[role='tablist'] > [role='tab'][aria-label^='menu']",
+          "[role='tablist'] > [role='tab'][aria-label^='bookmarks']",
+          "[role='tablist'] > [role='tab'][aria-label^='video']",
+          "[role='tablist'] > [role='tab'][aria-label^='reels']",
+          "[role='tablist'] > [role='tab'][aria-label^='watch']",
+          "[role='tablist'] > [role='tab'][aria-label^='groups']"
         ],
-        "minLinks": 3,
+        "minLinks": 4,
         "maxHeight": 90,
-        "hideTabs": "video|reel|watch|וידאו|סרטונים|רילס"
+        "hideTabs": "video|reel|watch|וידאו|סרטונים|רילס",
+        "split": true,
+        "splitMaxHeight": 130
       }
     ]
   }
