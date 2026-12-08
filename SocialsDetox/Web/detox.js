@@ -380,7 +380,8 @@
     var b = box.getBoundingClientRect(), r = v.getBoundingClientRect();
     if (b.width < 60 || b.height < 40 || r.width < 1) return;
     var off = r.width > b.width + 3 || r.height > b.height + 3 || r.left < b.left - 3 || r.top < b.top - 3 ||
-              r.right > b.right + 3 || r.bottom > b.bottom + 3;
+              r.right > b.right + 3 || r.bottom > b.bottom + 3 ||
+              (r.width < b.width * 0.75 && r.height < b.height * 0.75);   // left at the mini player's size
     if (!off) return;
     if (!v.__detoxNudged) {
       v.__detoxNudged = true;
@@ -1391,6 +1392,14 @@
           if (!bar) continue;
           var br = bar.getBoundingClientRect();
           if (br.height > 0 && br.height <= max && br.top < vh / 2) { moveBar(bar); break; }
+          // Facebook's other screens (Marketplace, Friends, Notifications) draw the tabs and the
+          // screen's own header (Back, title, Search) in one block: moving it would take the
+          // header along. It stays at the top; its Reels tab still goes (hideTabs below).
+          if (rule.split && br.height > 0 && br.height <= (rule.splitMaxHeight || 130) && br.top < vh / 2 &&
+              !bar.hasAttribute('data-detox-nomove')) {
+            bar.setAttribute('data-detox-nomove', 'mixed');
+            break;
+          }
         }
       }
       if (rule.hideTabs) {
@@ -1406,6 +1415,7 @@
   // it moves the bar can't be fixed to the bottom) is tried again a little later, a few times.
   var moveTries = new WeakMap();
   function retryMove(bar) {
+    if (bar.getAttribute('data-detox-nomove') === 'mixed') return false;
     var info = moveTries.get(bar);
     if (!info) return false;
     if (info.n >= 8 || Date.now() - info.at < 700) return false;
@@ -1471,7 +1481,7 @@
     // a tab holding something a rule hid (a Reels icon) goes too, but not one whose thin edge line
     // the app hid itself (respaceTabs below): counting those emptied the whole bar in build 171
     var ruleHidden = '[' + HIDDEN + ']:not([' + HIDDEN + '="line"])';
-    var cells = Array.prototype.slice.call(row.children), drop = [], shown = 0, hid = false;
+    var cells = tabCells(row), drop = [], shown = 0, hid = false;
     cells.forEach(function (cell) {
       if (cell.hasAttribute(HIDDEN)) { hid = true; return; }
       shown++;
@@ -1490,20 +1500,32 @@
   // Facebook places each tab at a fixed spot, so a hidden tab leaves a gap. The remaining tabs are
   // shifted into even slots with the separate CSS 'translate' property, which leaves the site's own
   // positioning and inner layout alone (changing their layout instead broke the bar).
+  // the row's tabs; when they're marked as tabs, only those (Facebook's other screens keep the
+  // screen's header in the same block, and it must never be hidden or shifted)
+  function tabCells(row) {
+    var all = Array.prototype.slice.call(row.children);
+    var tabs = all.filter(function (c) { return c.getAttribute('role') === 'tab'; });
+    return tabs.length >= 3 ? tabs : all;
+  }
+
   function respaceTabs(row) {
-    var cells = Array.prototype.slice.call(row.children);
+    var cells = tabCells(row);
     var shown = cells.filter(function (c) { return !c.hasAttribute(HIDDEN); });
     if (shown.length < 2 || shown.length === cells.length) return;
     var rr = row.getBoundingClientRect();
     if (!rr.width) return;
     var slot = rr.width / shown.length;
     shown.forEach(function (c, i) {
-      if (c.style.getPropertyValue('translate')) c.style.removeProperty('translate');
       var r = c.getBoundingClientRect();
       if (!r.width) return;
-      var dx = Math.round(rr.left + i * slot + (slot - r.width) / 2 - r.left);
-      if (Math.abs(dx) >= 1) c.style.setProperty('translate', dx + 'px 0px', 'important');
+      var cur = parseFloat(c.style.getPropertyValue('translate')) || 0;   // "12px 0px" → 12
+      var dx = Math.round(rr.left + i * slot + (slot - r.width) / 2 - (r.left - cur));
+      if (Math.abs(dx - cur) >= 1) {
+        if (dx) c.style.setProperty('translate', dx + 'px 0px', 'important'); else c.style.removeProperty('translate');
+      }
       // each tab draws its own piece of a thin edge line; with the tabs spread out it would show gaps
+      if (c.__detoxLines) return;
+      c.__detoxLines = true;
       var parts = c.querySelectorAll('*');
       for (var k = 0; k < parts.length && k < 60; k++) {
         var pr = parts[k].getBoundingClientRect();
@@ -1715,7 +1737,9 @@
       for (var i = 0; i < conts.length; i++) {
         if (marker.compareDocumentPosition(conts[i]) & Node.DOCUMENT_POSITION_FOLLOWING) hideItem(conts[i], 'after', true);
       }
-      if (rule.endNotice) endFeed(marker, rule);
+      // (endNoticeV2: the same switch under a new name, so filters could turn build 201's
+      // misfiring backstop off without losing the notice in later builds)
+      if (rule.endNotice || rule.endNoticeV2) endFeed(marker, rule);
     });
   }
 
@@ -1822,10 +1846,36 @@
   var BE = { lastBottom: null, blankSince: 0, endY: null, note: null, scroller: null, at: 0 };
   var BE_NOTE_H = 190;
 
+  // Opt-in per rule ("blankEnd": true). Build 201 had it on and it misfired on Instagram's normal
+  // home feed (posts there aren't all <article>s): it "ended" the feed mid-way and kept pulling
+  // the page back up. It now also needs the screen itself to look empty (blankScreen).
   function blankEndRule(page) {
     var rules = list(R().hideAfterText);
-    for (var i = 0; i < rules.length; i++) if (rules[i].endNotice && active(rules[i]) && onPage(rules[i], page)) return rules[i];
+    for (var i = 0; i < rules.length; i++) {
+      var r = rules[i];
+      if ((r.endNotice || r.endNoticeV2) && r.blankEnd && active(r) && onPage(r, page)) return r;
+    }
     return null;
+  }
+
+  // Nothing on screen at five spots: no picture, no text, no coloured box (a loading placeholder),
+  // only big empty containers.
+  function blankScreen() {
+    var w = window.innerWidth || 390, h = window.innerHeight || 800, bg = pageBackground();
+    var spots = [[0.5, 0.3], [0.5, 0.5], [0.5, 0.7], [0.25, 0.5], [0.75, 0.5]];
+    for (var i = 0; i < spots.length; i++) {
+      var el = document.elementFromPoint(w * spots[i][0], h * spots[i][1]);
+      if (!el || el === document.body || el === document.documentElement) continue;
+      if (el.getBoundingClientRect().height < h * 0.8) return false;
+      for (var a = el, d = 0; a && a !== document.body && d < 4; a = a.parentElement, d++) {
+        if (/^(IMG|VIDEO|CANVAS|PICTURE|SVG|ARTICLE|BUTTON|A)$/i.test(a.tagName)) return false;
+        var cs = getComputedStyle(a);
+        if (cs.backgroundImage && cs.backgroundImage !== 'none') return false;
+        if (opaque(cs.backgroundColor) && cs.backgroundColor !== bg) return false;
+      }
+      for (var c = el.firstChild; c; c = c.nextSibling) if (c.nodeType === 3 && norm(c.nodeValue)) return false;
+    }
+    return true;
   }
 
   function isDocScroller(sc) { return !sc || sc === document.scrollingElement || sc === document.documentElement || sc === document.body; }
@@ -1861,7 +1911,7 @@
     if (now - BE.at < 200) return;
     BE.at = now;
     var arts = qsa(rule.container || 'article'), vh = window.innerHeight || 800;
-    var inView = false, last = null, lastEl = null, anyEl = null;
+    var inView = false, last = null, lastTop = null, lastEl = null, anyEl = null;
     for (var i = 0; i < arts.length; i++) {
       var a = arts[i];
       anyEl = anyEl || a;
@@ -1869,15 +1919,15 @@
       var r = a.getBoundingClientRect();
       if (r.height < 40) continue;
       if (r.bottom > 70 && r.top < vh - 70) inView = true;
-      if (last === null || r.bottom > last) { last = r.bottom; lastEl = a; }
+      if (last === null || r.bottom > last) { last = r.bottom; lastTop = r.top; lastEl = a; }
     }
     if (!anyEl) return;
     var sc = BE.scroller && BE.scroller.isConnected ? BE.scroller : (BE.scroller = scrollerOf(lastEl || anyEl));
     var st = scTop(sc), vt = scViewTop(sc), h = scViewH(sc);
     var lastAbs = lastEl ? st + (last - vt) : null;
     if (BE.endY !== null) {
-      // a real post below the end after all: the feed goes on
-      if (lastAbs !== null && lastAbs > BE.endY + 40) { dropBlankEnd(); BE.lastBottom = lastAbs; return; }
+      // a real post below the end after all (on screen, not just loaded ahead): the feed goes on
+      if (lastAbs !== null && lastAbs > BE.endY + 40 && last > 70 && lastTop < vh - 40) { dropBlankEnd(); BE.lastBottom = lastAbs; return; }
       placeBlankEnd(rule);
       return;
     }
@@ -1888,7 +1938,7 @@
       if (sr.height > 0 && sr.top < vh && sr.bottom > 0 && !spins[s].closest('[' + HIDDEN + ']')) { spinner = true; break; }
     }
     var pastLast = BE.lastBottom !== null && st + h * 0.5 > BE.lastBottom;
-    if (inView || spinner || !pastLast || st < 400) { BE.blankSince = 0; return; }
+    if (inView || spinner || !pastLast || st < 400 || !blankScreen()) { BE.blankSince = 0; return; }
     if (!BE.blankSince) { BE.blankSince = now; schedule(1300); return; }
     if (now - BE.blankSince < 1200) { schedule(400); return; }
     BE.endY = BE.lastBottom;
@@ -2241,6 +2291,7 @@
   function scan() {
     S.timer = null;
     if (document.hidden || miniMode) return;   // rescanned on visibilitychange
+    var t0 = Date.now();
     try {
       if (!S.style || !S.style.isConnected) installStyle();
       var page = setPage();
@@ -2254,10 +2305,17 @@
       // each step on its own: one failing never skips the rest
       steps.forEach(function (step) { try { step(page); } catch (e) { /* keep going */ } });
     } catch (e) { /* never break the page */ }
+    S.scanCost = Date.now() - t0;
+    S.scanAt = Date.now();
   }
 
+  // On heavy pages (Facebook keeps every screen it showed) a scan can take long; the page's own
+  // changes would then keep the engine busy. The next scan waits about 8× as long as the last one
+  // took (at most 3 s), so the engine stays a small share of the work.
   function schedule(delay) {
-    if (!S.timer) S.timer = setTimeout(scan, delay || 300);
+    if (S.timer) return;
+    var wait = Math.max(delay || 300, Math.min(3000, (S.scanCost || 0) * 8) - (Date.now() - (S.scanAt || 0)));
+    S.timer = setTimeout(scan, Math.max(delay || 0, wait));
   }
 
   function changed() {
@@ -2570,6 +2628,13 @@
     // YouTube mini player (this page moved into it) and the back swipe on a video
     enterMini: enterMini,
     exitMini: exitMini,
+    afterExpand: function () {
+      exitMini();
+      try { window.dispatchEvent(new Event('resize')); } catch (e) { /* ignore */ }
+      refitSoon();
+      vl('expanded from the mini player (' + (window.innerWidth || 0) + ' px wide)');
+      return 'ok';
+    },
     miniTime: miniTime,
     miniToggle: miniToggle,
     isPlaying: isPlaying,

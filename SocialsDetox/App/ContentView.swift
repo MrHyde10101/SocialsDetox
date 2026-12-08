@@ -55,11 +55,10 @@ struct ContentView: View {
         .animation(.easeOut(duration: 0.22), value: current)
         .animation(.easeOut(duration: 0.22), value: store.ready)
         .background(bands.ignoresSafeArea())
-        // a dark header in light mode gets a white clock and battery (and the reverse); the pages
-        // themselves stay in the phone's own mode
-        .preferredColorScheme(statusScheme)
-        .background(SceneFinder { scene in store.followSystemStyle(of: scene) })
-        .onChange(of: colorScheme) { store.refreshPageStyle() }
+        // a dark header in light mode (YouTube's video page) would put a black clock on a dark strip:
+        // the clock hides there instead. (Switching the app's light/dark mode to recolour the clock,
+        // builds 191–201, could feed back into the pages' colours and froze the app.)
+        .statusBarHidden(clockClashes)
         .ignoresSafeArea(.keyboard)
         .onAppear {
             store.preloadAll()
@@ -103,12 +102,9 @@ struct ContentView: View {
         return store.edges[s]?.top
     }
 
-    private var statusScheme: ColorScheme? {
-        guard let top = topColor, store.systemStyle != .unspecified else { return nil }
-        let darkTop = top.luminance < 0.5
-        let systemDark = store.systemStyle == .dark
-        if darkTop == systemDark { return nil }
-        return darkTop ? .dark : .light
+    private var clockClashes: Bool {
+        guard let s = current, edgeToEdge, !store.fitSafeArea.contains(s), let top = topColor else { return false }
+        return (top.luminance < 0.5) != (colorScheme == .dark)
     }
 
     /// Colour behind the status bar / home indicator (used when edge-to-edge is off, and at the bottom).
@@ -152,30 +148,6 @@ private struct StatusBarStrip: View {
         }
         .ignoresSafeArea(edges: .top)
         .allowsHitTesting(false)
-    }
-}
-
-/// Hands over the window scene once the view is on screen (for following light/dark mode).
-private struct SceneFinder: UIViewRepresentable {
-    let found: @MainActor (UIWindowScene) -> Void
-
-    func makeUIView(context: Context) -> FinderView {
-        let view = FinderView()
-        view.found = found
-        view.isUserInteractionEnabled = false
-        return view
-    }
-
-    func updateUIView(_ uiView: FinderView, context: Context) {}
-
-    final class FinderView: UIView {
-        var found: (@MainActor (UIWindowScene) -> Void)?
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            guard let scene = window?.windowScene, let found else { return }
-            self.found = nil
-            Task { @MainActor in found(scene) }
-        }
     }
 }
 
