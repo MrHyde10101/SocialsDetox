@@ -84,12 +84,8 @@ final class WebViewStore: NSObject, ObservableObject {
     private var unmuteAfterLoad = false
     /// What the app did around YouTube video (Settings → Copy YouTube video log).
     private var videoEvents: [String] = []
-    /// The mini player's PiP button was used (its floating window closing then brings the video back).
-    private var miniPipByButton = false
     /// Expand the mini player as soon as its video is back from Picture in Picture.
     private var expandAfterPip = false
-    /// When the app itself last brought the mini player's video back from PiP (not the user).
-    private var ownInlineAt = Date.distantPast
 
     private func note(_ event: String) {
         let time = Date().formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
@@ -560,7 +556,6 @@ final class WebViewStore: NSObject, ObservableObject {
     /// mini player stays small).
     private func inlineMini() {
         guard miniView != nil else { return }
-        ownInlineAt = Date()
         run("window.__detox && window.__detox.inline();", in: miniView)
     }
 
@@ -575,7 +570,6 @@ final class WebViewStore: NSObject, ObservableObject {
         }
         guard mini?.floating == true else { return }
         mini?.floating = false
-        miniPipByButton = false
         // The video is back in the mini player. (Expanding it right away, build 191, swapped the page
         // while iOS was still animating the video back: the page was left broken.)
         if expandAfterPip {
@@ -666,7 +660,6 @@ final class WebViewStore: NSObject, ObservableObject {
 
     func closeMini() {
         guard let current = mini else { return }
-        miniPipByButton = false
         expandAfterPip = false
         run("window.__detox && window.__detox.setMiniVideo && window.__detox.setMiniVideo(null);", in: views[.youtube])
         if current.swapped, let player = miniView {
@@ -843,7 +836,6 @@ final class WebViewStore: NSObject, ObservableObject {
 
     /// Floating Picture-in-Picture window for the mini player's video (works outside the app too).
     func miniPictureInPicture() {
-        miniPipByButton = true
         run("window.__detox && window.__detox.pip();", in: miniView)
     }
 

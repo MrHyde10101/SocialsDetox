@@ -1370,6 +1370,23 @@
     rules.forEach(function (rule) {
       if (!active(rule) || !onPage(rule, page)) return;
       var need = rule.minLinks || 3, max = rule.maxHeight || 90, links = [];
+      // A bar the site reused for another screen (Facebook redraws in place) is judged again: a
+      // moved bar that grew a header goes back up, a kept one that lost it can move down.
+      var marked = qsa('[data-detox-moved], [data-detox-nomove="mixed"]');
+      for (var q = 0; q < marked.length; q++) {
+        var mb = marked[q], mr = mb.getBoundingClientRect();
+        if (!mr.height) continue;   // on a hidden screen
+        // (+2 for rounding only: Facebook's tabs + header block is 94 px against a max of 90)
+        if (mb.hasAttribute('data-detox-moved') && mr.height > max + 2) {
+          mb.removeAttribute('data-detox-moved');
+          if (rule.split && mr.height <= (rule.splitMaxHeight || 130)) markMixed(mb);
+        } else if (mb.getAttribute('data-detox-nomove') === 'mixed' && mr.height <= max &&
+                   mb.__detoxMixedAt !== location.pathname) {
+          // only on another screen: a header that folds away while you scroll on the same screen
+          // must not send the bar back and forth
+          mb.removeAttribute('data-detox-nomove');
+        }
+      }
       list(rule.links).forEach(function (sel) {
         var found = qsa(sel);
         for (var i = 0; i < found.length; i++) {
@@ -1397,7 +1414,7 @@
           // header along. It stays at the top; its Reels tab still goes (hideTabs below).
           if (rule.split && br.height > 0 && br.height <= (rule.splitMaxHeight || 130) && br.top < vh / 2 &&
               !bar.hasAttribute('data-detox-nomove')) {
-            bar.setAttribute('data-detox-nomove', 'mixed');
+            markMixed(bar);
             break;
           }
         }
@@ -1405,10 +1422,17 @@
       if (rule.hideTabs) {
         // also bars that had to stay at the top: their Video tab goes all the same
         var moved = qsa('[data-detox-moved], [data-detox-nomove]');
-        for (var m = 0; m < moved.length; m++) hideTabs(moved[m], rule.hideTabs);
+        for (var m = 0; m < moved.length; m++) {
+          if (moved[m].getClientRects().length) hideTabs(moved[m], rule.hideTabs);   // not on hidden screens
+        }
       }
     });
     updateBars();
+  }
+
+  function markMixed(bar) {
+    bar.setAttribute('data-detox-nomove', 'mixed');
+    bar.__detoxMixedAt = location.pathname;
   }
 
   // A bar that couldn't be pinned yet (on Friends and Marketplace the screen slides in, and while
