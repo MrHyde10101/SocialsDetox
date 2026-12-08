@@ -1037,6 +1037,7 @@
     var out = [APP_CSS, '[' + HIDDEN + ']{display:none!important}',
       // the end of the feed: no space reserved for posts that will never show
       '[data-detox-endpad]{padding-bottom:0!important;min-height:0!important}',
+      '[data-detox-endtrim]{padding-bottom:0!important;min-height:0!important;height:auto!important;max-height:none!important}',
       // a navigation bar moved to the bottom (Facebook), sitting above the home indicator
       '[data-detox-moved]{position:fixed!important;top:auto!important;left:0!important;right:0!important;' +
         'bottom:var(--detox-safe-b,0px)!important;width:auto!important;margin:0!important;z-index:2147483000!important;' +
@@ -1146,7 +1147,7 @@
     var textRules = rulesOn('hideItemsWithText', page);
     var childRules = rulesOn('hideIfChildText', page);
     var contRules = rulesOn('hideContainers', page);
-    var endOn = !!(S.endBlock && S.endBlock.isConnected);
+    var endOn = !!(S.endNote && S.endNote.isConnected);
     if (!textRules.length && !childRules.length && !contRules.length && !endOn) return;
 
     var roots = [];
@@ -1384,14 +1385,22 @@
   // tab, which stays in the block, hidden. If taps don't reach Facebook (nothing happens, twice),
   // the copies go and the real tabs show at the top again, as in build 221.
   var proxy = { el: null, src: null, sig: '', misses: 0 };
+  var PIN_CSS = ['display', 'flex-direction', 'flex-wrap', 'align-items', 'justify-content', 'align-content', 'box-sizing',
+    'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'overflow', 'background-color'];
   function pinTabs(bar) {
     if (S.proxyOff) { unpinTabs(bar); return; }
     var cells = tabCells(barRow(bar)).filter(function (c) { return !c.hasAttribute(HIDDEN); });
     if (cells.length < 2) { unpinTabs(bar); return; }
+    // each tab's size and own layout, read while it still shows in the block (a copy has to lay
+    // out its insides exactly like the real tab: Facebook places the icon and badge with offsets)
     cells.forEach(function (c) {
       if (c.__detoxPinW) return;
       var r = c.getBoundingClientRect();
-      if (r.width && r.height) { c.__detoxPinW = Math.round(r.width); c.__detoxPinH = Math.round(r.height); }
+      if (!r.width || !r.height) return;
+      c.__detoxPinW = Math.round(r.width);
+      c.__detoxPinH = Math.round(r.height);
+      var cs = getComputedStyle(c);
+      c.__detoxPinCSS = PIN_CSS.map(function (p) { return [p, cs.getPropertyValue(p)]; });
     });
     var h = 0;
     cells.forEach(function (c) { h = Math.max(h, c.__detoxPinH || 0); });
@@ -1421,13 +1430,12 @@
             if (el.hasAttribute(a)) el.removeAttribute(a);
           });
         });
-        copy.style.setProperty('display', 'flex', 'important');
-        copy.style.setProperty('position', 'relative', 'important');
-        copy.style.setProperty('flex', 'none', 'important');
-        copy.style.setProperty('width', (c.__detoxPinW || 60) + 'px', 'important');
-        copy.style.setProperty('height', h + 'px', 'important');
-        copy.style.setProperty('pointer-events', 'none', 'important');
-        copy.style.removeProperty('translate');
+        // the real tab's own layout; none of what placed it inside Facebook's row
+        (c.__detoxPinCSS || []).forEach(function (pv) { if (pv[1]) copy.style.setProperty(pv[0], pv[1], 'important'); });
+        var place = { position: 'relative', left: 'auto', top: 'auto', right: 'auto', bottom: 'auto', margin: '0px',
+          transform: 'none', translate: 'none', flex: 'none', width: (c.__detoxPinW || 60) + 'px', height: (c.__detoxPinH || h) + 'px',
+          'max-width': 'none', 'pointer-events': 'none' };
+        for (var k in place) copy.style.setProperty(k, place[k], 'important');
         slot.appendChild(copy);
         proxy.el.appendChild(slot);
       });
@@ -1835,7 +1843,8 @@
   // Past the posts from accounts you follow, the site keeps going with suggestions (hidden here).
   // Instead of an endless blank area, the feed ends with a notice and stops scrolling there.
   function endFeed(marker, rule) {
-    if (S.endBlock && S.endBlock.isConnected && S.endBlock.contains(marker)) { keepEnd(); return; }
+    if (S.endNote && S.endNote.isConnected && S.endBlock && S.endBlock.isConnected && S.endBlock.contains(marker)) { keepEnd(); return; }
+    if (S.endNote && S.endNote.isConnected && (S.endNote.compareDocumentPosition(marker) & Node.DOCUMENT_POSITION_FOLLOWING)) { keepEnd(); return; }   // already ended above it
     var sel = rule.container || 'article';
     // the feed-level block holding the marker: the first ancestor whose parent also holds posts
     var block = marker, host = null;
@@ -1859,6 +1868,7 @@
     S.endRule = rule;
     S.endNote = endNotice(rule);
     host.insertBefore(S.endNote, block);
+    S.endAfter = S.endNote.previousElementSibling;   // the last thing above the end (a post's row)
     keepEnd();
   }
 
@@ -1884,14 +1894,15 @@
   }
 
   function keepEnd() {
-    for (var s = S.endBlock; s; s = s.nextElementSibling) {
-      if (s !== S.endNote && !s.hasAttribute(HIDDEN)) mark(s, 'end');
+    if (!S.endNote || !S.endNote.isConnected) return;
+    for (var s = S.endNote.nextElementSibling; s; s = s.nextElementSibling) {
+      if (!s.hasAttribute(HIDDEN)) mark(s, 'end');
     }
     // the "loading more" spinner below the end (it would load suggestions forever)
-    var spinners = qsa('[data-visualcompletion="loading-state"], [role="progressbar"]');
+    var spinners = qsa('[data-visualcompletion="loading-state"], [role="progressbar"], svg[aria-label*="oading"]');
     for (var p = 0; p < spinners.length; p++) {
       if (!spinners[p].closest('[' + HIDDEN + ']') &&
-          (S.endBlock.compareDocumentPosition(spinners[p]) & Node.DOCUMENT_POSITION_FOLLOWING)) mark(spinners[p], 'end');
+          (S.endNote.compareDocumentPosition(spinners[p]) & Node.DOCUMENT_POSITION_FOLLOWING)) mark(spinners[p], 'end');
     }
     for (var a = S.endList, k = 0; a && k < 4 && a !== document.body && !a.matches('main, [role="main"]'); a = a.parentElement, k++) {
       if (!a.hasAttribute('data-detox-endpad')) a.setAttribute('data-detox-endpad', '1');
@@ -1911,23 +1922,61 @@
         if (!real) mark(sib, 'end');
       }
     }
+    trimBelow();
+  }
+
+  // Room still left below the notice (Yali's 17:16 recording: the notice, then blank space to
+  // scroll into): it's in a box around the feed, kept tall by its own height, minimum height or
+  // bottom padding. Each such box around the notice is shrunk to its content; if that would cut
+  // into what's above (the notice moves, or the box no longer reaches it), it's put back.
+  function trimBelow() {
+    var n = S.endNote;
+    if (!n || !n.isConnected) return;
+    var nr = n.getBoundingClientRect();
+    if (!nr.height) return;
+    var extra = 200;   // the site's own room for its tab bar stays
+    for (var a = n.parentElement, d = 0; a && a !== document.documentElement && d < 14; a = a.parentElement, d++) {
+      if (a.hasAttribute('data-detox-endtrim')) continue;
+      var ar = a.getBoundingClientRect();
+      if (ar.bottom - nr.bottom <= extra) continue;
+      a.setAttribute('data-detox-endtrim', '1');
+      var after = a.getBoundingClientRect(), now = n.getBoundingClientRect();
+      if (Math.abs(now.top - nr.top) > 1 || after.bottom < now.bottom - 1 || after.bottom > ar.bottom - 1) {
+        a.removeAttribute('data-detox-endtrim');   // didn't help, or cut in: leave it
+      }
+    }
   }
 
   function removeEnd() {
     if (S.endNote && S.endNote.parentNode) S.endNote.parentNode.removeChild(S.endNote);
-    S.endNote = S.endBlock = S.endList = null;
-    var pads = qsa('[data-detox-endpad]');
-    for (var i = 0; i < pads.length; i++) pads[i].removeAttribute('data-detox-endpad');
+    S.endNote = S.endBlock = S.endList = S.endAfter = null;
+    var pads = qsa('[data-detox-endpad], [data-detox-endtrim]');
+    for (var i = 0; i < pads.length; i++) { pads[i].removeAttribute('data-detox-endpad'); pads[i].removeAttribute('data-detox-endtrim'); }
+  }
+
+  // The site redraws its list: the end stays. A notice it removed goes back after the same
+  // post; only if that post is gone too (or you're on another page) does the end go.
+  function holdEnd(page) {
+    if (!S.endNote) return;
+    if (page !== 'home') { removeEnd(); return; }
+    if (!S.endNote.isConnected) {
+      var after = S.endAfter;
+      if (after && after.isConnected && after.parentNode) {
+        after.parentNode.insertBefore(S.endNote, after.nextSibling);
+        S.endList = after.parentNode;
+      } else { removeEnd(); return; }
+    }
+    keepEnd();
   }
 
   // a node the site adds below the end of the feed → the feed item to hide
   function afterEnd(node) {
-    var host = S.endList, block = S.endBlock;
-    if (!host || !block || !block.isConnected || !host.contains(node)) return null;
+    var host = S.endList, note = S.endNote;
+    if (!host || !note || !note.isConnected || !host.contains(node)) return null;
     var item = node;
     while (item && item.parentElement !== host) item = item.parentElement;
-    if (!item || item === S.endNote || item === block) return null;
-    return (block.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING) ? item : null;
+    if (!item || item === note) return null;
+    return (note.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING) ? item : null;
   }
 
   // Past the end: once you've stopped scrolling out beyond the notice (it's gone off the top of
@@ -2483,7 +2532,7 @@
       if (!S.style || !S.style.isConnected) installStyle();
       var page = setPage();
       reportIcon();
-      if (S.endBlock && (!S.endBlock.isConnected || page !== 'home')) removeEnd();
+      holdEnd(page);
       var steps = [runSelectors, runContainers, runBranches, runChildText, runItemsWithText, runBanners,
                    runMoveToBottom, runAfterText, runBlankEnd, runDeadEnd, runStoryAds, reportUnread, reportLayout];
       if (page !== 'stories') steps.push(applyEdgeBars, reportEdges);
@@ -2643,6 +2692,16 @@
         line += ' | at its first tab: ' + (hit ? (tb.contains(hit) ? 'the bar' : sig(hit).slice(0, 80)) : 'nothing');
       }
       lines.push(line);
+      for (var sl = tb ? tb.firstElementChild : null, si = 0; sl && si < 2; sl = sl.nextElementSibling, si++) {
+        var real = sl.__detoxReal;
+        lines.push('   real tab ' + si + ': ' + (real ? (real.getAttribute('style') || '(no style)').slice(0, 160) + ' | ' +
+          (real.__detoxPinCSS || []).slice(0, 3).map(function (pv) { return pv[0] + ':' + pv[1]; }).join(' ') : 'gone'));
+        (function dumpCopy(el, depth) {
+          if (depth > 4) return;
+          lines.push('   ' + new Array(depth + 1).join(' ') + sig(el).slice(0, 60) + boxInfo(el));
+          for (var cc = 0; cc < el.children.length && cc < 4; cc++) dumpCopy(el.children[cc], depth + 1);
+        })(sl, 0);
+      }
     }
     var texts = [];
     list(R().hideItemsWithText).forEach(function (r) { texts = texts.concat(list(r.texts)); });

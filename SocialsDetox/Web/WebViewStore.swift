@@ -500,8 +500,19 @@ final class WebViewStore: NSObject, ObservableObject {
         webView.isOpaque = true
         webView.backgroundColor = .black
         webView.scrollView.isScrollEnabled = false
+        Self.fitToMini(webView)
         webView.isUserInteractionEnabled = false     // taps go to the native mini player controls
         return webView
+    }
+
+    /// In the mini player a page gets no insets and no scroll: its video (fixed to the top left,
+    /// filling the page) then fills the player. With the full-size page's insets carried along, the
+    /// video sat about 50 pt down, cut off at the bottom (Yali's 17:17 recording).
+    private static func fitToMini(_ webView: WKWebView) {
+        let sv = webView.scrollView
+        sv.contentInsetAdjustmentBehavior = .never
+        sv.contentInset = .zero
+        sv.setContentOffset(.zero, animated: false)
     }
 
     /// The web view showing in the mini player right now, if any.
@@ -525,6 +536,7 @@ final class WebViewStore: NSObject, ObservableObject {
         player.isUserInteractionEnabled = false
         player.scrollView.scrollsToTop = false
         run("window.__detox && window.__detox.enterMini && window.__detox.enterMini();", in: player)
+        Self.fitToMini(player)
         miniView = player
         views[.youtube] = browse
         viewGeneration += 1
@@ -587,6 +599,8 @@ final class WebViewStore: NSObject, ObservableObject {
             }
             player.isUserInteractionEnabled = true
             player.scrollView.scrollsToTop = activeSite == .youtube
+            // full size again: the page's insets come back (before it moves, so the move keeps it at its top)
+            player.scrollView.contentInsetAdjustmentBehavior = .automatic
             views[.youtube] = player
             miniView = nil
             viewGeneration += 1
@@ -599,6 +613,11 @@ final class WebViewStore: NSObject, ObservableObject {
                     if player.window == nil || player.bounds.width < 200 {
                         self.note("expanded video page not on screen (\(Int(player.bounds.width)) pt wide): putting it back")
                         self.viewGeneration += 1
+                    }
+                    // at the page's top, below the status bar (the mini player had it at 0 with no insets)
+                    let sv = player.scrollView, top = -sv.adjustedContentInset.top
+                    if sv.contentOffset.y > top + 0.5, sv.contentOffset.y < 1 {
+                        sv.setContentOffset(CGPoint(x: sv.contentOffset.x, y: top), animated: false)
                     }
                     self.run("window.__detox && window.__detox.afterExpand && window.__detox.afterExpand();", in: player)
                 }

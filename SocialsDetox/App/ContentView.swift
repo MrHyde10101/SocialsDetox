@@ -237,6 +237,18 @@ struct MiniPlayerView: View {
                     DragGesture(minimumDistance: 6, coordinateSpace: .global)
                         .onChanged { drag = $0.translation }
                         .onEnded { value in
+                            // thrown down off the bottom of the screen: the mini player closes
+                            let landing = baseY + value.predictedEndTranslation.height
+                            if value.translation.height > 20, landing - height / 2 > geo.size.height - 24 {
+                                withAnimation(.easeIn(duration: 0.18)) {
+                                    drag = CGSize(width: value.translation.width, height: geo.size.height - baseY + height)
+                                }
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+                                    store.closeMini()
+                                    drag = .zero
+                                }
+                                return
+                            }
                             let endX = baseX + value.translation.width
                             onLeft = endX < geo.size.width / 2
                             savedY = Double(baseY + value.translation.height)
