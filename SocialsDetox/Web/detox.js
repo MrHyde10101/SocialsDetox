@@ -1498,9 +1498,12 @@
     if (now - (S.layoutAt || 0) < 700) return;
     S.layoutAt = now;
     var fit = page !== 'stories' && appLike();
-    // only report an answer seen twice in a row, so pages in mid-change don't make it flicker
-    if (fit === S.fitSeen && fit !== S.fit) {
+    // Switching to the safe area happens at once (no visible jump after the screen opens) and
+    // starts the page at its top. Switching back waits for the same answer twice in a row, so a
+    // page in mid-change doesn't make it flicker.
+    if (fit !== S.fit && (fit || fit === S.fitSeen)) {
       S.fit = fit;
+      if (fit && (window.scrollY || 0) > 0) window.scrollTo(0, 0);
       post({ type: 'layout', fit: fit });
     }
     S.fitSeen = fit;
@@ -1564,6 +1567,7 @@
     S.markerAt = {};
     S.checks = new WeakMap();
     S.freshUntil = Date.now() + 1500;
+    S.layoutAt = 0;   // check the new page's layout on the next scan
     setPage();
     schedule();
     edgesSoon();
