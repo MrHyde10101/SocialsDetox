@@ -259,9 +259,14 @@ struct SettingsSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Instagram") {
+                Section {
+                    Toggle("Home: only people I follow", isOn: $store.prefs.followingFeed)
                     Toggle("Reels from people I follow", isOn: $store.prefs.followedReels)
                     Toggle("Explore grid", isOn: $store.prefs.exploreGrid)
+                } header: {
+                    Text("Instagram")
+                } footer: {
+                    Text("\"Only people I follow\" opens Instagram's Following feed: newest first, no suggested posts, and it ends when you're caught up.")
                 }
 
                 Section("YouTube") {

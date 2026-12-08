@@ -6,6 +6,9 @@ struct Prefs: Codable, Equatable {
     var followedReels = true
     /// Show Instagram's Explore grid (strangers' posts). Search works either way.
     var exploreGrid = false
+    /// Instagram's home opens its own Following feed: only accounts you follow, newest first,
+    /// no suggested posts (so it ends instead of scrolling on forever).
+    var followingFeed = true
     /// Keep the Shorts shelf on YouTube's Subscriptions feed and channel pages.
     var subscriptionShorts = true
     /// Block ads (EasyList/EasyPrivacy, YouTube video ads, Sponsored posts).
@@ -25,6 +28,7 @@ struct Prefs: Codable, Equatable {
         let d = Prefs()
         followedReels = try c.decodeIfPresent(Bool.self, forKey: .followedReels) ?? d.followedReels
         exploreGrid = try c.decodeIfPresent(Bool.self, forKey: .exploreGrid) ?? d.exploreGrid
+        followingFeed = try c.decodeIfPresent(Bool.self, forKey: .followingFeed) ?? d.followingFeed
         subscriptionShorts = try c.decodeIfPresent(Bool.self, forKey: .subscriptionShorts) ?? d.subscriptionShorts
         blockAds = try c.decodeIfPresent(Bool.self, forKey: .blockAds) ?? d.blockAds
         pip = try c.decodeIfPresent(Bool.self, forKey: .pip) ?? d.pip
@@ -51,7 +55,8 @@ struct Prefs: Codable, Equatable {
     }
 
     var dict: [String: Bool] {
-        ["followedReels": followedReels, "exploreGrid": exploreGrid, "subscriptionShorts": subscriptionShorts,
+        ["followedReels": followedReels, "exploreGrid": exploreGrid, "followingFeed": followingFeed,
+         "subscriptionShorts": subscriptionShorts,
          "blockAds": blockAds, "pip": pip, "miniPlayer": miniPlayer, "edgeToEdge": edgeToEdge]
     }
 }

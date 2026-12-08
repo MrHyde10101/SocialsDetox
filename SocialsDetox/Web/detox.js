@@ -1177,6 +1177,9 @@
         if (now - (S.markerAt[idx] || 0) < 1500) return;   // next scroll/mutation re-checks
         S.markerAt[idx] = now;
         marker = findText(list(rule.markers));
+        // or an element that marks the spot (Instagram's "caught up" check-mark picture)
+        var sels = list(rule.markerSelectors);
+        for (var s = 0; !marker && s < sels.length; s++) marker = qsa(sels[s])[0] || null;
         S.markers[idx] = marker;
       }
       if (!marker) return;
@@ -1243,6 +1246,12 @@
   function keepEnd() {
     for (var s = S.endBlock; s; s = s.nextElementSibling) {
       if (s !== S.endNote && !s.hasAttribute(HIDDEN)) mark(s, 'end');
+    }
+    // the "loading more" spinner below the end (it would load suggestions forever)
+    var spinners = qsa('[data-visualcompletion="loading-state"], [role="progressbar"]');
+    for (var p = 0; p < spinners.length; p++) {
+      if (!spinners[p].closest('[' + HIDDEN + ']') &&
+          (S.endBlock.compareDocumentPosition(spinners[p]) & Node.DOCUMENT_POSITION_FOLLOWING)) mark(spinners[p], 'end');
     }
     for (var a = S.endList, k = 0; a && k < 4 && a !== document.body && !a.matches('main, [role="main"]'); a = a.parentElement, k++) {
       if (!a.hasAttribute('data-detox-endpad')) a.setAttribute('data-detox-endpad', '1');
