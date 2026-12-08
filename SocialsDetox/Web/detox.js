@@ -963,6 +963,34 @@
     if (key) S.hiddenKeys[key] = true;
     mark(el, why);
     el.__detoxKey = key;
+    collapseRow(el);
+  }
+
+  // A hidden post can leave its row behind: the wrapper the site keeps around each post, with
+  // its height. On Instagram those empty rows were the endless blank stretch at the end of the
+  // feed (Yali's 16:26 recording). The row goes with its post ("collapseRows": the post selector).
+  function rowOf(el, sel) {
+    for (var cur = el, d = 0; cur.parentElement && d < 8; d++) {
+      var p = cur.parentElement;
+      if (p === document.body || p === document.documentElement || p.matches(STRUCTURE)) return null;
+      var items = p.querySelectorAll(sel);
+      for (var i = 0; i < items.length; i++) {
+        if (!cur.contains(items[i])) return cur === el ? null : cur;   // the parent holds other posts
+      }
+      cur = p;
+    }
+    return null;
+  }
+
+  function collapseRow(el) {
+    var sel = R().collapseRows;
+    if (!sel || typeof sel !== 'string') return;
+    try { if (!el.matches(sel)) return; } catch (e) { return; }
+    var row = rowOf(el, sel);
+    if (!row || row.hasAttribute(HIDDEN)) return;
+    mark(row, 'row');
+    row.__detoxRowOf = el;
+    el.__detoxRow = row;
   }
 
   function unmark(el) {
@@ -975,10 +1003,11 @@
     removeEnd();
     var notes = qsa('.detox-notice');
     for (var n = 0; n < notes.length; n++) notes[n].remove();
-    var moved = qsa('[data-detox-moved], [data-detox-nomove], [data-detox-tabrow], [data-detox-pinbar], [data-detox-pin]');
+    var moved = qsa('[data-detox-moved], [data-detox-nomove], [data-detox-tabrow], [data-detox-pinbar], [data-detox-proxied]');
     for (var m = 0; m < moved.length; m++) {
-      ['data-detox-moved', 'data-detox-nomove', 'data-detox-tabrow', 'data-detox-pinbar', 'data-detox-pin'].forEach(function (a) { moved[m].removeAttribute(a); });
+      ['data-detox-moved', 'data-detox-nomove', 'data-detox-tabrow', 'data-detox-pinbar', 'data-detox-proxied'].forEach(function (a) { moved[m].removeAttribute(a); });
     }
+    removeProxyBar();
     document.documentElement.removeAttribute('data-detox-bar');
     var els = qsa('[' + HIDDEN + ']');
     for (var i = 0; i < els.length; i++) unmark(els[i]);
@@ -1014,15 +1043,18 @@
         'background:var(--detox-bar-bg,#fff)!important;border-top:0.5px solid rgba(128,128,128,0.3)!important;' +
         'box-shadow:0 var(--detox-safe-b,0px) 0 0 var(--detox-bar-bg,#fff)!important;transform:none!important}',
       'html[data-detox-bar] body{padding-bottom:var(--detox-bar-space,0px)!important}',
-      // the tabs of a tabs + header block, each fixed to the bottom (pinTabs), over a strip
-      '[data-detox-pin]{position:fixed!important;top:auto!important;right:auto!important;left:var(--detox-pin-l,0px)!important;' +
-        'width:var(--detox-pin-w,20%)!important;height:var(--detox-pin-h,50px)!important;bottom:var(--detox-safe-b,0px)!important;' +
-        'margin:0!important;z-index:2147483001!important;transform:none!important;translate:none!important}',
-      '[data-detox-pinbar]{height:auto!important;min-height:0!important;transform:none!important}',
-      '[data-detox-pinbar]::after{content:""!important;display:block!important;position:fixed!important;left:0!important;right:0!important;' +
-        'top:auto!important;bottom:0!important;height:calc(var(--detox-pin-h,50px) + var(--detox-safe-b,0px))!important;' +
+      // the tabs of a tabs + header block: copies in a bar of the app's own (pinTabs); the real
+      // tabs leave the block, which shrinks to its header
+      '[data-detox-proxied]{display:none!important}',
+      '[data-detox-pinbar]{height:auto!important;min-height:0!important}',
+      '#detox-tabbar{position:fixed!important;left:0!important;right:0!important;top:auto!important;' +
+        'bottom:var(--detox-safe-b,0px)!important;height:var(--detox-pin-h,50px)!important;display:flex!important;' +
+        'align-items:stretch!important;margin:0!important;padding:0!important;z-index:2147483000!important;' +
         'background:var(--detox-bar-bg,#fff)!important;border-top:0.5px solid rgba(128,128,128,0.3)!important;' +
-        'z-index:2147483000!important;pointer-events:none!important}'];
+        'box-shadow:0 var(--detox-safe-b,0px) 0 0 var(--detox-bar-bg,#fff)!important;-webkit-user-select:none;user-select:none;' +
+        'touch-action:manipulation;transform:none!important}',
+      '#detox-tabbar .detox-tab{flex:1 1 0!important;display:flex!important;align-items:center!important;' +
+        'justify-content:center!important;overflow:hidden!important;cursor:pointer}'];
     list(R().hide).forEach(function (rule) {
       if (!active(rule)) return;
       var prefixes = [''];
@@ -1131,10 +1163,16 @@
     // The site sometimes reuses a hidden post's element for a different post: show it again
     // (it's re-checked just below).
     roots.forEach(function (root) {
+      // a row whose hidden post is gone (the site put another post in it)
+      var row = root.closest('[' + HIDDEN + '="row"]');
+      if (row && !(row.__detoxRowOf && row.contains(row.__detoxRowOf) && row.__detoxRowOf.hasAttribute(HIDDEN))) unmark(row);
       var held = root.closest('[' + HIDDEN + '="item"],[' + HIDDEN + '="text"],[' + HIDDEN + '="link"]');
       if (!held || !held.__detoxKey || held.__detoxKey.charAt(0) !== '/') return;
       var now = itemKey(held);
-      if (now && now.charAt(0) === '/' && now !== held.__detoxKey) unmark(held);
+      if (now && now.charAt(0) === '/' && now !== held.__detoxKey) {
+        unmark(held);
+        if (held.__detoxRow && held.__detoxRow.getAttribute(HIDDEN) === 'row') unmark(held.__detoxRow);
+      }
     });
 
     var hide = [];
@@ -1263,7 +1301,7 @@
         var found = qsa(sel);
         for (var i = 0; i < found.length; i++) {
           var f = found[i];
-          if (links.indexOf(f) >= 0 || f.closest('[data-detox-moved]')) continue;
+          if (links.indexOf(f) >= 0 || f.closest('[data-detox-moved], #detox-tabbar')) continue;
           var held = f.closest('[data-detox-nomove]');
           if (held && !retryMove(held)) continue;
           var r = f.getBoundingClientRect();
@@ -1300,6 +1338,7 @@
         }
       }
       // the tabs of a tabs + header block, each pinned to the bottom (the header stays on top)
+      syncProxy();
       var mixedBars = qsa('[data-detox-nomove="mixed"]');
       for (var p = 0; p < mixedBars.length; p++) {
         if (!rule.pinMixed) { unpinTabs(mixedBars[p]); continue; }
@@ -1334,63 +1373,121 @@
     return false;
   }
 
-  // On screen: the bar itself, or (pinned) any of its tabs.
+  // On screen (not on a hidden screen).
   function barShown(bar) {
-    if (bar.getClientRects().length) return true;
-    var pinned = bar.querySelectorAll('[data-detox-pin]');
-    for (var i = 0; i < pinned.length; i++) if (pinned[i].getClientRects().length) return true;
-    return false;
+    return bar.getClientRects().length > 0;
   }
 
-  // Each tab is fixed to the bottom on its own, in even slots across the screen; a strip behind
-  // them (the block's ::after) is the bar's background. Checked like a moved bar: if the tabs
-  // can't sit at the bottom (the screen still sliding in), they go back and it's tried again.
-  var pinTries = new WeakMap();
+  // The tabs of a tabs + header block get a bar of their own at the bottom, drawn outside the
+  // site's page (build 231 fixed the real tabs in place, and on Marketplace and Groups Facebook's
+  // own layers covered them: no bar at all). It shows copies of the tabs; a tap goes to the real
+  // tab, which stays in the block, hidden. If taps don't reach Facebook (nothing happens, twice),
+  // the copies go and the real tabs show at the top again, as in build 221.
+  var proxy = { el: null, src: null, sig: '', misses: 0 };
   function pinTabs(bar) {
-    var info = pinTries.get(bar);
-    if (info && (info.n >= 8 || Date.now() - info.at < 700)) return;
+    if (S.proxyOff) { unpinTabs(bar); return; }
     var cells = tabCells(barRow(bar)).filter(function (c) { return !c.hasAttribute(HIDDEN); });
-    if (cells.length < 2) return;
-    var fresh = !bar.hasAttribute('data-detox-pinbar');
-    if (fresh) freeFixed(bar);
+    if (cells.length < 2) { unpinTabs(bar); return; }
     cells.forEach(function (c) {
-      if (c.hasAttribute('data-detox-pin') && c.__detoxPinW) return;
+      if (c.__detoxPinW) return;
       var r = c.getBoundingClientRect();
-      if (r.width && r.height) { c.__detoxPinW = r.width; c.__detoxPinH = r.height; }
+      if (r.width && r.height) { c.__detoxPinW = Math.round(r.width); c.__detoxPinH = Math.round(r.height); }
     });
-    var vw = window.innerWidth || 390, slot = vw / cells.length, h = 0;
-    cells.forEach(function (c, k) {
-      var w = Math.min(c.__detoxPinW || slot, slot);
-      h = Math.max(h, c.__detoxPinH || 0);
-      setVar(c, '--detox-pin-l', Math.round(k * slot + (slot - w) / 2) + 'px');
-      setVar(c, '--detox-pin-w', Math.round(w) + 'px');
-      if (c.style.getPropertyValue('translate')) c.style.removeProperty('translate');   // respaceTabs, from before
-      if (!c.hasAttribute('data-detox-pin')) c.setAttribute('data-detox-pin', '1');
-    });
-    setVar(bar, '--detox-pin-h', Math.round(h || 50) + 'px');
-    if (fresh) bar.setAttribute('data-detox-pinbar', '1');
-    updateBars();
-    var target = (window.innerHeight || 800) - safeBottom();
-    var cr = cells[0].getBoundingClientRect();
-    if (Math.abs(cr.bottom - target) > 3) {
-      unpinTabs(bar);
-      info = info || { n: 0, at: 0 };
-      info.n++;
-      info.at = Date.now();
-      pinTries.set(bar, info);
-      bar.setAttribute('data-detox-pintries', String(info.n));   // shows in the outline
-      if (info.n < 8) schedule(800);
-      updateBars();
-    } else if (info) {
-      pinTries.delete(bar);
-      bar.removeAttribute('data-detox-pintries');
+    var h = 0;
+    cells.forEach(function (c) { h = Math.max(h, c.__detoxPinH || 0); });
+    h = h || 50;
+    var sig = cells.map(function (c) {
+      return (c.getAttribute('aria-label') || '') + '|' + c.innerHTML.length + '|' + (c.getAttribute('data-client-focused-component') || '');
+    }).join('#') + '|' + h;
+    if (!proxy.el || !proxy.el.isConnected) {
+      proxy.el = document.createElement('div');
+      proxy.el.id = 'detox-tabbar';
+      proxy.el.addEventListener('click', onProxyTap, false);
+      (document.body || document.documentElement).appendChild(proxy.el);
+      proxy.sig = '';
     }
+    if (proxy.src !== bar || proxy.sig !== sig) {
+      while (proxy.el.firstChild) proxy.el.removeChild(proxy.el.firstChild);
+      cells.forEach(function (c) {
+        var slot = document.createElement('div');
+        slot.className = 'detox-tab';
+        slot.setAttribute('role', 'button');   // not a tab: the rules look for tabs
+        slot.setAttribute('aria-label', c.getAttribute('aria-label') || '');
+        slot.__detoxReal = c;
+        var copy = c.cloneNode(true);
+        // a copy only shows: the site acts on the real tab
+        [copy].concat(Array.prototype.slice.call(copy.querySelectorAll('*'))).forEach(function (el) {
+          ['role', 'tabindex', 'data-action-id', 'data-focusable', 'aria-label', 'id', 'data-detox-proxied'].forEach(function (a) {
+            if (el.hasAttribute(a)) el.removeAttribute(a);
+          });
+        });
+        copy.style.setProperty('display', 'flex', 'important');
+        copy.style.setProperty('position', 'relative', 'important');
+        copy.style.setProperty('flex', 'none', 'important');
+        copy.style.setProperty('width', (c.__detoxPinW || 60) + 'px', 'important');
+        copy.style.setProperty('height', h + 'px', 'important');
+        copy.style.setProperty('pointer-events', 'none', 'important');
+        copy.style.removeProperty('translate');
+        slot.appendChild(copy);
+        proxy.el.appendChild(slot);
+      });
+      proxy.src = bar;
+      proxy.sig = sig;
+    }
+    proxy.el.style.setProperty('--detox-pin-h', h + 'px');
+    // the real tabs go from the block (the header stays); hidden, they still take taps from the copies
+    cells.forEach(function (c) { if (!c.hasAttribute('data-detox-proxied')) c.setAttribute('data-detox-proxied', '1'); });
+    if (!bar.hasAttribute('data-detox-pinbar')) bar.setAttribute('data-detox-pinbar', '1');
+    updateBars();
+  }
+
+  function onProxyTap(e) {
+    var slot = e.target && e.target.closest && e.target.closest('.detox-tab');
+    if (!slot) return;
+    e.preventDefault();
+    e.stopPropagation();
+    var real = slot.__detoxReal;
+    if (!real || !real.isConnected) { proxy.sig = ''; schedule(50); return; }
+    var before = location.href, current = real.getAttribute('data-client-focused-component') === 'true';
+    try { real.click(); } catch (err) { /* ignore */ }
+    post('tab');
+    if (current) return;   // the tab you're on: nothing is meant to happen
+    setTimeout(function () {
+      if (location.href !== before || !proxy.el) { proxy.misses = 0; return; }
+      proxy.misses++;
+      if (proxy.misses < 2) return;
+      // taps don't get through: back to the real tabs at the top
+      S.proxyOff = true;
+      document.documentElement.setAttribute('data-detox-proxyoff', '1');   // shows in the outline
+      var bars = qsa('[data-detox-pinbar]');
+      for (var i = 0; i < bars.length; i++) unpinTabs(bars[i]);
+      updateBars();
+    }, 1200);
+  }
+
+  function removeProxyBar() {
+    if (proxy.el && proxy.el.parentNode) proxy.el.parentNode.removeChild(proxy.el);
+    proxy.el = null;
+    proxy.src = null;
+    proxy.sig = '';
   }
 
   function unpinTabs(bar) {
     if (bar.hasAttribute('data-detox-pinbar')) bar.removeAttribute('data-detox-pinbar');
-    var pinned = bar.querySelectorAll('[data-detox-pin]');
-    for (var i = 0; i < pinned.length; i++) pinned[i].removeAttribute('data-detox-pin');
+    var held = bar.querySelectorAll('[data-detox-proxied]');
+    for (var i = 0; i < held.length; i++) held[i].removeAttribute('data-detox-proxied');
+    if (proxy.src === bar) removeProxyBar();
+  }
+
+  // the bar the copies show: the mixed bar on screen (none → no copies)
+  function syncProxy() {
+    if (!proxy.el) return;
+    if (!proxy.src || !proxy.src.isConnected || !barShown(proxy.src) ||
+        proxy.src.getAttribute('data-detox-nomove') !== 'mixed') {
+      if (proxy.src && proxy.src.isConnected && proxy.src.getAttribute('data-detox-nomove') !== 'mixed') unpinTabs(proxy.src);
+      removeProxyBar();
+      updateBars();
+    }
   }
 
   // position:fixed only sticks to the screen if no ancestor creates its own containing block.
@@ -1447,11 +1544,8 @@
     for (var i = 0; i < moved.length && !height; i++) {
       if (moved[i].getClientRects().length) height = Math.ceil(moved[i].getBoundingClientRect().height);
     }
-    if (!height) {
-      var pinned = qsa('[data-detox-pinbar]');
-      for (var p = 0; p < pinned.length && !height; p++) {
-        if (barShown(pinned[p])) height = parseFloat(pinned[p].style.getPropertyValue('--detox-pin-h')) || 50;
-      }
+    if (!height && proxy.el && proxy.el.isConnected) {
+      height = parseFloat(proxy.el.style.getPropertyValue('--detox-pin-h')) || 50;
     }
     if (!height) {
       if (root.hasAttribute('data-detox-bar')) root.removeAttribute('data-detox-bar');
@@ -1762,6 +1856,7 @@
     removeEnd();
     S.endBlock = block;
     S.endList = host;
+    S.endRule = rule;
     S.endNote = endNotice(rule);
     host.insertBefore(S.endNote, block);
     keepEnd();
@@ -1800,6 +1895,21 @@
     }
     for (var a = S.endList, k = 0; a && k < 4 && a !== document.body && !a.matches('main, [role="main"]'); a = a.parentElement, k++) {
       if (!a.hasAttribute('data-detox-endpad')) a.setAttribute('data-detox-endpad', '1');
+    }
+    // whatever follows the list higher up, inside the page's main part (more suggestions, a
+    // loading area): never the tab bar or anything fixed, never something holding a post you'd see
+    var sel = S.endRule && S.endRule.container || 'article';
+    for (var up = S.endList, n = 0; up && up.parentElement && n < 6; up = up.parentElement, n++) {
+      if (up === document.body || up.matches('main, [role="main"]')) break;
+      for (var sib = up.nextElementSibling; sib; sib = sib.nextElementSibling) {
+        if (sib.hasAttribute(HIDDEN) || sib === S.endNote) continue;
+        if (sib.matches('nav, header, [role="navigation"], [role="banner"]') || sib.querySelector('nav, [role="navigation"]')) continue;
+        var pos = getComputedStyle(sib).position;
+        if (pos === 'fixed' || pos === 'sticky') continue;
+        var posts = sib.querySelectorAll(sel), real = false;
+        for (var q = 0; q < posts.length; q++) if (!posts[q].closest('[' + HIDDEN + ']')) { real = true; break; }
+        if (!real) mark(sib, 'end');
+      }
     }
   }
 
@@ -1966,6 +2076,81 @@
       'pointer-events:none;box-sizing:border-box;display:' + (y < h + vt && y + BE_NOTE_H > 0 ? 'flex' : 'none') + ';' +
       'flex-direction:column;align-items:center;justify-content:flex-start;gap:6px;padding:28px 28px 0;' +
       'text-align:center;font:15px/1.4 -apple-system,system-ui,sans-serif;color:rgb(142,142,142)';
+  }
+
+  // ---- The end of the feed when only empty space is left
+  // No marker, and below the last post you'd see there is nothing but empty space (the hidden
+  // suggestions and what the site keeps for them). Once that's all the screen shows for a moment,
+  // with your finger off the screen, the feed ends at the first hidden post after the last one you
+  // saw: the notice there, and everything after it gone, so the page itself ends (nothing pulls
+  // the scroll back). On by rule ("deadEnd": true).
+  var DE = { since: 0, at: 0 };
+  function deadEndRule(page) {
+    var rules = list(R().hideAfterText);
+    for (var i = 0; i < rules.length; i++) {
+      var r = rules[i];
+      if (r.deadEnd && active(r) && onPage(r, page)) return r;
+    }
+    return null;
+  }
+
+  // a spot showing nothing. elementFromPoint gives the innermost box at the spot: if that's a
+  // plain container (no text of its own, no picture, button, link or post, no coloured box), the
+  // spot is empty
+  function emptyAt(x, y, bg, sel) {
+    var el = document.elementFromPoint(x, y);
+    if (!el || el === document.body || el === document.documentElement) return true;
+    if (el.closest('#detox-tabbar, .detox-notice')) return false;
+    try { if (el.closest(sel)) return false; } catch (e) { return false; }
+    for (var a = el, d = 0; a && a !== document.body && d < 4; a = a.parentElement, d++) {
+      if (/^(IMG|VIDEO|CANVAS|PICTURE|SVG|ARTICLE|BUTTON|A|INPUT|TEXTAREA)$/i.test(a.tagName)) return false;
+      var cs = getComputedStyle(a);
+      if (cs.backgroundImage && cs.backgroundImage !== 'none') return false;
+      if (opaque(cs.backgroundColor) && cs.backgroundColor !== bg) return false;
+    }
+    for (var c = el.firstChild; c; c = c.nextSibling) if (c.nodeType === 3 && norm(c.nodeValue)) return false;
+    return true;
+  }
+
+  function runDeadEnd(page) {
+    var rule = deadEndRule(page);
+    if (!rule || (S.endNote && S.endNote.isConnected)) { DE.since = 0; return; }
+    if (endSettle.touching) { DE.since = 0; return; }
+    var now = Date.now();
+    if (now - DE.at < 250) return;
+    DE.at = now;
+    var vh = window.innerHeight || 800, vw = window.innerWidth || 390;
+    if ((window.scrollY || 0) < 400) { DE.since = 0; return; }
+    var sel = rule.container || 'article', arts = qsa(sel), lastVis = -1;
+    for (var i = 0; i < arts.length; i++) {
+      if (arts[i].closest('[' + HIDDEN + ']')) continue;
+      var r = arts[i].getBoundingClientRect();
+      if (r.height < 40) continue;
+      if (r.bottom > 70 && r.top < vh - 70) { DE.since = 0; return; }   // a post on screen
+      lastVis = i;
+    }
+    if (lastVis >= 0 && arts[lastVis].getBoundingClientRect().bottom > 70) { DE.since = 0; return; }   // below: not past it
+    var anchor = null, at = -1;
+    for (var j = lastVis + 1; j < arts.length; j++) {
+      if (arts[j].closest('[' + HIDDEN + ']')) { anchor = arts[j]; at = j; break; }
+    }
+    if (!anchor) { DE.since = 0; return; }
+    for (var k = at + 1; k < arts.length; k++) {
+      if (!arts[k].closest('[' + HIDDEN + ']') && arts[k].getBoundingClientRect().height >= 40) { DE.since = 0; return; }   // real posts further down
+    }
+    var spins = qsa('[role="progressbar"], [data-visualcompletion="loading-state"], svg[aria-label*="oading"]');
+    for (var s = 0; s < spins.length; s++) {
+      var sr = spins[s].getBoundingClientRect();
+      if (sr.height > 0 && sr.top < vh && sr.bottom > 0 && !spins[s].closest('[' + HIDDEN + ']')) { DE.since = 0; return; }   // still loading
+    }
+    var bg = pageBackground(), spots = [[0.5, 0.3], [0.5, 0.5], [0.5, 0.7], [0.25, 0.5], [0.75, 0.5]];
+    for (var p = 0; p < spots.length; p++) {
+      if (!emptyAt(vw * spots[p][0], vh * spots[p][1], bg, sel)) { DE.since = 0; return; }
+    }
+    if (!DE.since) { DE.since = now; schedule(1600); return; }
+    if (now - DE.since < 1500) { schedule(400); return; }
+    DE.since = 0;
+    endFeed(anchor, rule);
   }
 
   // ---- Instagram: sponsored stories are skipped (they're blank with the ad blocker anyway)
@@ -2300,7 +2485,7 @@
       reportIcon();
       if (S.endBlock && (!S.endBlock.isConnected || page !== 'home')) removeEnd();
       var steps = [runSelectors, runContainers, runBranches, runChildText, runItemsWithText, runBanners,
-                   runMoveToBottom, runAfterText, runBlankEnd, runStoryAds, reportUnread, reportLayout];
+                   runMoveToBottom, runAfterText, runBlankEnd, runDeadEnd, runStoryAds, reportUnread, reportLayout];
       if (page !== 'stories') steps.push(applyEdgeBars, reportEdges);
       else steps.push(clearEdges);
       steps.push(runStoriesButton);
@@ -2448,6 +2633,17 @@
       for (var k = 0; k < tabs.length && k < 8; k++) lines.push('   tab ' + sig(tabs[k]).slice(0, 90) + boxInfo(tabs[k]));
       lines.push.apply(lines, chainInfo(lists[t]));
     }
+    // the app's own bottom bar for a tabs + header block, and what sits on top of it, if anything
+    var tb = document.getElementById('detox-tabbar');
+    if (tb || S.proxyOff) {
+      var line = '== app tab bar: ' + (tb ? tb.children.length + ' tabs' + boxInfo(tb) : 'none') + (S.proxyOff ? ' (off: taps did not reach the site)' : '');
+      if (tb && tb.firstElementChild) {
+        var tr = tb.firstElementChild.getBoundingClientRect();
+        var hit = document.elementFromPoint ? document.elementFromPoint(tr.left + tr.width / 2, tr.top + tr.height / 2) : null;
+        line += ' | at its first tab: ' + (hit ? (tb.contains(hit) ? 'the bar' : sig(hit).slice(0, 80)) : 'nothing');
+      }
+      lines.push(line);
+    }
     var texts = [];
     list(R().hideItemsWithText).forEach(function (r) { texts = texts.concat(list(r.texts)); });
     if (!document.body || !texts.length) return;
@@ -2570,12 +2766,16 @@
   });
   window.addEventListener('scroll', edgesSoon, { passive: true, capture: true });
   window.addEventListener('scroll', settleEnd, { passive: true });
+  window.addEventListener('scroll', function () {
+    if (S.lastPage) { try { runDeadEnd(S.lastPage); } catch (e) { /* never break the page */ } }
+  }, { passive: true });
   window.addEventListener('touchstart', function () { endSettle.touching = true; clearTimeout(endSettle.timer); }, { passive: true, capture: true });
   ['touchend', 'touchcancel'].forEach(function (name) {
     window.addEventListener(name, function (e) {
       if (e.touches && e.touches.length) return;
       endSettle.touching = false;
       settleEnd();
+      if (S.lastPage && deadEndRule(S.lastPage)) schedule(300);
     }, { passive: true, capture: true });
   });
   // the feed's own end (no marker): keep the notice in place and the scroll stopped at it

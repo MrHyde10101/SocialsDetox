@@ -591,10 +591,15 @@ final class WebViewStore: NSObject, ObservableObject {
             miniView = nil
             viewGeneration += 1
             withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) { mini = nil }
-            // once it's full size again: out of mini mode for sure, re-measured, video fitted
+            // once it's full size again: out of mini mode for sure, re-measured, video fitted; and
+            // really on screen (if it isn't, the site views are laid out again so it's put back)
             for delay in [0.35, 1.2] {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak player] in
                     guard let self, let player, player === self.views[.youtube] else { return }
+                    if player.window == nil || player.bounds.width < 200 {
+                        self.note("expanded video page not on screen (\(Int(player.bounds.width)) pt wide): putting it back")
+                        self.viewGeneration += 1
+                    }
                     self.run("window.__detox && window.__detox.afterExpand && window.__detox.afterExpand();", in: player)
                 }
             }

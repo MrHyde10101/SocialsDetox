@@ -19,7 +19,10 @@ struct ContentView: View {
                 // Every site stays alive in the background, so each keeps its place.
                 ForEach(Site.allCases) { s in
                     // app-like pages (e.g. Instagram messages) stay inside the safe area
-                    WebViewContainer(webView: store.webView(for: s))
+                    let owner = store
+                    WebViewContainer(webView: store.webView(for: s), owns: { [weak owner] view in
+                        owner?.webView(for: s) === view
+                    })
                         .ignoresSafeArea(.container, edges: edgeToEdge && !store.fitSafeArea.contains(s) ? [.top, .bottom] : [])
                         .opacity(current == s && store.ready.contains(s) ? 1 : 0)
                         .allowsHitTesting(current == s)
@@ -152,18 +155,23 @@ private struct StatusBarStrip: View {
 }
 
 /// Hosts a long-lived WKWebView owned by the store.
+/// A web view moves between places (the YouTube video page ↔ the mini player). A place takes it
+/// only while the store still says it belongs there: the mini player, still animating away after
+/// "make it big again", used to take the video page back and drop it when it vanished (the sound
+/// went on over a white screen).
 struct WebViewContainer: UIViewRepresentable {
     let webView: WKWebView
+    let owns: (WKWebView) -> Bool
 
     func makeUIView(context: Context) -> UIView {
         let container = UIView()
         container.backgroundColor = .clear
-        attach(to: container)
+        if owns(webView) { attach(to: container) }
         return container
     }
 
     func updateUIView(_ uiView: UIView, context: Context) {
-        if webView.superview !== uiView { attach(to: uiView) }
+        if webView.superview !== uiView, owns(webView) { attach(to: uiView) }
     }
 
     private func attach(to container: UIView) {
@@ -193,7 +201,10 @@ struct MiniPlayerView: View {
 
             Group {
                 if let view = store.miniDisplayView {
-                    WebViewContainer(webView: view)
+                    let owner = store
+                    WebViewContainer(webView: view, owns: { [weak owner] view in
+                        owner?.miniDisplayView === view
+                    })
                 } else {
                     Color.black
                 }
