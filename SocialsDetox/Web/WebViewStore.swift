@@ -20,6 +20,8 @@ final class WebViewStore: NSObject, ObservableObject {
         var started = false
         /// The playing video page itself was moved into the mini player (no reload, no gap in the sound).
         var swapped = false
+        /// Its video floats in Picture in Picture right now (the in-app player hides meanwhile).
+        var floating = false
     }
 
     /// Coming back after this long counts as opening the app fresh: every site on its home page,
@@ -82,6 +84,15 @@ final class WebViewStore: NSObject, ObservableObject {
     private var unmuteAfterLoad = false
     /// What the app did around YouTube video (Settings → Copy YouTube video log).
     private var videoEvents: [String] = []
+    /// The mini player's PiP button was used (its floating window closing then brings the video back).
+    private var miniPipByButton = false
+    /// Expand the mini player as soon as its video is back from Picture in Picture.
+    private var expandAfterPip = false
+    /// When the app itself last brought the mini player's video back from PiP (not the user).
+    private var ownInlineAt = Date.distantPast
+    private weak var windowScene: UIWindowScene?
+    /// The phone's own light/dark mode: the pages always follow it (see refreshPageStyle).
+    var systemStyle: UIUserInterfaceStyle { windowScene?.traitCollection.userInterfaceStyle ?? .unspecified }
 
     private func note(_ event: String) {
         let time = Date().formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
@@ -145,7 +156,7 @@ final class WebViewStore: NSObject, ObservableObject {
     }
 
     private func makeWebView(site: Site) -> WKWebView {
-        let webView = WKWebView(frame: .zero, configuration: makeConfiguration(site: site, mini: false))
+        let webView = AppWebView(frame: .zero, configuration: makeConfiguration(site: site, mini: false))
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
@@ -160,6 +171,7 @@ final class WebViewStore: NSObject, ObservableObject {
         webView.scrollView.pinchGestureRecognizer?.isEnabled = false
         if site == .facebook, Self.facebookZoom != 1 { webView.pageZoom = Self.facebookZoom }
         if #available(iOS 16.4, *) { webView.isInspectable = true }
+        webView.overrideUserInterfaceStyle = systemStyle
 
         let id = ObjectIdentifier(webView)
         let refresh = UIRefreshControl()
@@ -297,7 +309,7 @@ final class WebViewStore: NSObject, ObservableObject {
         }
         if site == .youtube {
             run("window.__detox && window.__detox.inline();", in: views[.youtube])
-            run("window.__detox && window.__detox.inline();", in: miniView)
+            inlineMini()
         } else if previous == .youtube, mini != nil {
             // the mini player floats on as PiP while you're in another app (or pauses)
             run("window.__detox && window.__detox.leave(\(prefs.pip));", in: miniView)
@@ -497,7 +509,7 @@ final class WebViewStore: NSObject, ObservableObject {
     // MARK: - YouTube mini player
 
     private func makeMiniView() -> WKWebView {
-        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 180),
+        let webView = AppWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 180),
                                 configuration: makeConfiguration(site: .youtube, mini: true))
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -537,6 +549,55 @@ final class WebViewStore: NSObject, ObservableObject {
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
             mini = MiniPlayer(videoID: id, paused: paused, started: true, swapped: true)
         }
+        syncMiniVideoID()
+    }
+
+    /// The page you browse knows which video sits in the mini player: tapping that same video
+    /// there makes the mini player big again instead of starting the video over.
+    private func syncMiniVideoID() {
+        let id = (mini?.videoID ?? "").filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+        let arg = id.isEmpty ? "null" : "'\(id)'"
+        run("window.__detox && window.__detox.setMiniVideo && window.__detox.setMiniVideo(\(arg));", in: views[.youtube])
+    }
+
+    /// Brings the mini player's video back from Picture in Picture (the app's own doing, so the
+    /// mini player stays small).
+    private func inlineMini() {
+        guard miniView != nil else { return }
+        ownInlineAt = Date()
+        run("window.__detox && window.__detox.inline();", in: miniView)
+    }
+
+    /// The mini player's video started or stopped floating.
+    private func miniPipChanged(mode: String) {
+        guard mini != nil else { return }
+        let floating = mode == "picture-in-picture"
+        note("mini player video: \(mode)")
+        if floating {
+            if mini?.floating != true { mini?.floating = true }
+            return
+        }
+        guard mini?.floating == true else { return }
+        mini?.floating = false
+        let byButton = miniPipByButton
+        miniPipByButton = false
+        if expandAfterPip {
+            expandAfterPip = false
+            expandMini()
+            return
+        }
+        // The floating window's "back to the app" button: the video comes back full size, like the
+        // YouTube app. Its X pauses the video: then the mini player just shows again.
+        guard byButton, UIApplication.shared.applicationState == .active,
+              Date().timeIntervalSince(ownInlineAt) > 1.5 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self, let view = self.miniView, self.mini?.floating == false else { return }
+            self.evaluate("window.__detox && window.__detox.isPlaying ? window.__detox.isPlaying() : 'no'", in: view) { [weak self] playing in
+                guard let self, playing == "yes", self.mini != nil else { return }
+                self.note("PiP window sent the video back: expanding the mini player")
+                self.expandMini()
+            }
+        }
     }
 
     /// The last page in a video page's history that isn't a video (where you came from).
@@ -567,10 +628,24 @@ final class WebViewStore: NSObject, ObservableObject {
         }
         view.load(URLRequest(url: url))
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { mini = MiniPlayer(videoID: id) }
+        syncMiniVideoID()
     }
 
     func expandMini() {
         guard let current = mini else { return }
+        if current.floating, miniView != nil {
+            // back from the floating window first; it continues when the video is in the page
+            expandAfterPip = true
+            inlineMini()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                guard let self, self.expandAfterPip else { return }
+                self.expandAfterPip = false
+                self.mini?.floating = false
+                self.expandMini()
+            }
+            return
+        }
+        run("window.__detox && window.__detox.setMiniVideo && window.__detox.setMiniVideo(null);", in: views[.youtube])
         if current.swapped, let player = miniView {
             // the video page comes back full size, exactly where it was
             run("window.__detox && window.__detox.exitMini && window.__detox.exitMini(); window.__detox && window.__detox.inline && window.__detox.inline();", in: player)
@@ -599,6 +674,9 @@ final class WebViewStore: NSObject, ObservableObject {
 
     func closeMini() {
         guard let current = mini else { return }
+        miniPipByButton = false
+        expandAfterPip = false
+        run("window.__detox && window.__detox.setMiniVideo && window.__detox.setMiniVideo(null);", in: views[.youtube])
         if current.swapped, let player = miniView {
             miniView = nil
             discard(player)
@@ -651,6 +729,7 @@ final class WebViewStore: NSObject, ObservableObject {
     }
 
     @objc private func appDidBecomeActive() {
+        refreshPageStyle()
         for webView in [views[.youtube], miniView] {
             run("window.__detox && window.__detox.foregrounded && window.__detox.foregrounded();", in: webView)
         }
@@ -663,7 +742,7 @@ final class WebViewStore: NSObject, ObservableObject {
         note(returning ? "back in the app after \(Int(awayFor)) s" : "active again (Control Center / Notification Center)")
         if returning, activeSite == .youtube {
             run("window.__detox && window.__detox.inline();", in: views[.youtube])
-            run("window.__detox && window.__detox.inline();", in: miniView)
+            inlineMini()
         }
         // the fullscreen used for leaving goes back into the page (or the mini player); after
         // Control Center / Notification Center that happens straight away
@@ -773,6 +852,7 @@ final class WebViewStore: NSObject, ObservableObject {
 
     /// Floating Picture-in-Picture window for the mini player's video (works outside the app too).
     func miniPictureInPicture() {
+        miniPipByButton = true
         run("window.__detox && window.__detox.pip();", in: miniView)
     }
 
@@ -874,12 +954,33 @@ final class WebViewStore: NSObject, ObservableObject {
         UIPasteboard.general.string = parts.joined(separator: "\n")
     }
 
-    func copyOutline(_ site: Site) async {
+    /// Copies the page outline and says what was copied (or what went wrong), for Settings.
+    func copyOutline(_ site: Site) async -> String {
+        let js = "(function(){ try { return window.__detox && window.__detox.outline ? String(window.__detox.outline()) : 'filters not running on this page (' + location.pathname + ')'; } catch (e) { return 'outline failed: ' + e + ' (' + location.pathname + ')'; } })()"
         let text: String = await withCheckedContinuation { cont in
-            evaluate("window.__detox && window.__detox.outline ? window.__detox.outline() : 'filters not running on this page'",
-                     in: views[site]) { cont.resume(returning: $0) }
+            evaluate(js, in: views[site]) { cont.resume(returning: $0) }
         }
-        UIPasteboard.general.string = text
+        let body = text.isEmpty ? "(empty outline from \(views[site]?.url?.path ?? "?"))" : text
+        UIPasteboard.general.string = body
+        let lines = body.split(separator: "\n", omittingEmptySubsequences: false).count
+        let first = body.split(separator: "\n").first.map(String.init) ?? ""
+        if lines < 3 { return "\(site.title): \(first)" }
+        return "\(site.title) page outline copied (\(lines) lines, \(views[site]?.url?.path ?? "?")). Paste it to Claude."
+    }
+
+    /// Keeps the pages in the phone's own light/dark mode even while the app switches its status
+    /// bar the other way (see ContentView: a dark header in light mode gets a white clock).
+    func refreshPageStyle() {
+        let style = systemStyle
+        for entry in allViews where entry.view.overrideUserInterfaceStyle != style {
+            entry.view.overrideUserInterfaceStyle = style
+        }
+    }
+
+    func followSystemStyle(of scene: UIWindowScene) {
+        windowScene = scene
+        refreshPageStyle()
+        objectWillChange.send()
     }
 
     private func allowNativeRedirect(_ url: URL) -> Bool {
@@ -936,6 +1037,7 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
               let webView = message.webView else { return }
         if webView === miniView {
             if type == "miniPlaying", mini != nil { mini?.started = true }
+            if type == "pip" { miniPipChanged(mode: body["mode"] as? String ?? "inline") }
             return
         }
         if webView === parkedView {
@@ -945,6 +1047,7 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
         guard let site = site(of: webView) else { return }
         switch type {
         case "edges":
+            refreshPageStyle()
             let colors = EdgeColors(top: UIColor(css: body["top"] as? String ?? ""),
                                     bottom: UIColor(css: body["bottom"] as? String ?? ""))
             if edges[site] != colors { edges[site] = colors }
@@ -959,7 +1062,28 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
                 startMini(id: id, time: body["time"] as? Double ?? 0)
             }
         case "watching":
-            closeMini()   // a new video opened full size replaces the mini player
+            let id = body["id"] as? String ?? ""
+            if let current = mini, current.swapped, current.videoID == id, webView === views[.youtube] {
+                // the video in the mini player, opened again from the page (e.g. its feed preview):
+                // the mini player's copy comes back instead of the video starting over
+                note("same video opened from the page: expanding the mini player instead")
+                let quiet = "window.__detox && window.__detox.leave && window.__detox.leave(false);"
+                run(quiet + " if (history.length > 1) history.back();", in: webView)
+                expandMini()
+                for delay in [0.7, 1.6, 3.0] {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak webView] in
+                        guard let self, let webView, webView === self.parkedView else { return }
+                        self.run(quiet, in: webView)
+                    }
+                }
+            } else {
+                closeMini()   // a new video opened full size replaces the mini player
+            }
+        case "expandMini":
+            if mini != nil {
+                note("mini player's video tapped on the page: expanding")
+                expandMini()
+            }
         case "page":
             let page = body["page"] as? String ?? ""
             pages[ObjectIdentifier(webView)] = page
@@ -969,6 +1093,7 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
         case "icon":
             fetchIcon(body["href"] as? String ?? "", for: site)
         case "unread":
+            guard site.inboxURL != nil else { break }   // Facebook: Messenger isn't part of the app
             let count = max(0, body["count"] as? Int ?? 0)
             if unread[site] != count { unread[site] = count }
         case "layout":
@@ -1018,6 +1143,7 @@ extension WebViewStore: WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         webView.scrollView.pinchGestureRecognizer?.isEnabled = false   // no pinch-zoom, like an app
         if webView !== miniView, webView !== parkedView, let site = site(of: webView) { markReady(site) }
+        if webView === views[.youtube], mini != nil { syncMiniVideoID() }
         if unmuteAfterLoad, webView === views[.youtube] {
             unmuteAfterLoad = false
             run("window.__detox && window.__detox.unmuteSoon && window.__detox.unmuteSoon();", in: webView)

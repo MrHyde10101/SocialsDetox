@@ -18,6 +18,8 @@ final class FilterEngine {
         let to: String
         let unlessPref: String?
         let ifPref: String?
+        /// Not when the address's query matches this (e.g. Instagram's stories page, ?detox=stories).
+        let exceptQuery: NSRegularExpression?
     }
 
     private var redirectCache: [Site: [Redirect]] = [:]
@@ -89,7 +91,8 @@ final class FilterEngine {
                       let regex = try? NSRegularExpression(pattern: pattern) else { continue }
                 out.append(Redirect(regex: regex, to: to,
                                     unlessPref: item["unlessPref"] as? String,
-                                    ifPref: item["ifPref"] as? String))
+                                    ifPref: item["ifPref"] as? String,
+                                    exceptQuery: (item["exceptQuery"] as? String).flatMap { try? NSRegularExpression(pattern: $0) }))
             }
         }
         redirectCache[site] = out
@@ -105,6 +108,10 @@ final class FilterEngine {
             if let p = rule.unlessPref, prefs[p] == true { continue }
             if let p = rule.ifPref, prefs[p] != true { continue }
             guard let match = rule.regex.firstMatch(in: path, range: NSRange(location: 0, length: ns.length)) else { continue }
+            if let except = rule.exceptQuery {
+                let query = comps.query.map { "?" + $0 } ?? ""
+                if except.firstMatch(in: query, range: NSRange(location: 0, length: (query as NSString).length)) != nil { continue }
+            }
             var to = rule.to
             if match.numberOfRanges > 1 {
                 for i in stride(from: min(match.numberOfRanges - 1, 9), through: 1, by: -1) {

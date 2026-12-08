@@ -5,6 +5,7 @@ struct ContentView: View {
     @EnvironmentObject private var store: WebViewStore
     @ObservedObject private var quick = QuickActions.shared
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var colorScheme
     @AppStorage("site") private var lastSiteRaw: String = Site.instagram.rawValue
     @State private var current: Site?          // nil = chooser (only at a fresh launch)
     @State private var showSettings = false
@@ -22,6 +23,13 @@ struct ContentView: View {
                         .ignoresSafeArea(.container, edges: edgeToEdge && !store.fitSafeArea.contains(s) ? [.top, .bottom] : [])
                         .opacity(current == s && store.ready.contains(s) ? 1 : 0)
                         .allowsHitTesting(current == s)
+                }
+
+                // Behind the clock: the page's own header colour, so nothing scrolls under the
+                // status bar (Facebook posts showed through) and a dark header (YouTube's video
+                // page) has no white strip above it.
+                if let s = current, edgeToEdge, !store.fitSafeArea.contains(s), let top = topColor {
+                    StatusBarStrip(color: Color(uiColor: top))
                 }
 
                 if current == .youtube, store.mini != nil {
@@ -47,6 +55,11 @@ struct ContentView: View {
         .animation(.easeOut(duration: 0.22), value: current)
         .animation(.easeOut(duration: 0.22), value: store.ready)
         .background(bands.ignoresSafeArea())
+        // a dark header in light mode gets a white clock and battery (and the reverse); the pages
+        // themselves stay in the phone's own mode
+        .preferredColorScheme(statusScheme)
+        .background(SceneFinder { scene in store.followSystemStyle(of: scene) })
+        .onChange(of: colorScheme) { store.refreshPageStyle() }
         .ignoresSafeArea(.keyboard)
         .onAppear {
             store.preloadAll()
@@ -84,6 +97,20 @@ struct ContentView: View {
         }
     }
 
+    /// The page's colour at its very top (its header), for the strip behind the clock.
+    private var topColor: UIColor? {
+        guard let s = current, store.ready.contains(s) else { return nil }
+        return store.edges[s]?.top
+    }
+
+    private var statusScheme: ColorScheme? {
+        guard let top = topColor, store.systemStyle != .unspecified else { return nil }
+        let darkTop = top.luminance < 0.5
+        let systemDark = store.systemStyle == .dark
+        if darkTop == systemDark { return nil }
+        return darkTop ? .dark : .light
+    }
+
     /// Colour behind the status bar / home indicator (used when edge-to-edge is off, and at the bottom).
     private var bands: some View {
         let launch = Color("LaunchBackground")
@@ -111,6 +138,43 @@ struct ContentView: View {
         if let site = quick.requested {
             quick.requested = nil
             open(site)
+        }
+    }
+}
+
+/// The strip of colour behind the status bar.
+private struct StatusBarStrip: View {
+    let color: Color
+
+    var body: some View {
+        GeometryReader { geo in
+            color.frame(height: geo.safeAreaInsets.top)
+        }
+        .ignoresSafeArea(edges: .top)
+        .allowsHitTesting(false)
+    }
+}
+
+/// Hands over the window scene once the view is on screen (for following light/dark mode).
+private struct SceneFinder: UIViewRepresentable {
+    let found: @MainActor (UIWindowScene) -> Void
+
+    func makeUIView(context: Context) -> FinderView {
+        let view = FinderView()
+        view.found = found
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ uiView: FinderView, context: Context) {}
+
+    final class FinderView: UIView {
+        var found: (@MainActor (UIWindowScene) -> Void)?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard let scene = window?.windowScene, let found else { return }
+            self.found = nil
+            Task { @MainActor in found(scene) }
         }
     }
 }
@@ -201,6 +265,9 @@ struct MiniPlayerView: View {
                 )
                 .position(x: baseX + drag.width, y: baseY + drag.height)
         }
+        // while its video floats in Picture in Picture, only the floating window shows
+        .opacity(store.mini?.floating == true ? 0 : 1)
+        .allowsHitTesting(store.mini?.floating != true)
     }
 }
 

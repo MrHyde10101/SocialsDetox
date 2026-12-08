@@ -23,12 +23,12 @@ enum Site: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The site's private messages, if it has them.
+    /// The site's private messages, if the app shows them (Facebook's live in Messenger, which
+    /// isn't part of the app, so it has no messages row or unread badge).
     var inboxURL: URL? {
         switch self {
         case .instagram: return URL(string: "https://www.instagram.com/direct/inbox/")
-        case .youtube: return nil
-        case .facebook: return URL(string: "https://m.facebook.com/messages/")
+        case .youtube, .facebook: return nil
         }
     }
 

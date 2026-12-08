@@ -79,6 +79,22 @@
   if (S.site === 'youtube' && (S.prefs.pip || S.prefs.miniPlayer || cfg.mini)) keepPlayingInBackground();
   if (S.site === 'youtube' && S.prefs.pip) guardPictureInPicture();
 
+  // The app hides its mini player while that video floats in Picture in Picture, and brings it
+  // back (or the full-size page) when the floating window closes.
+  var lastPipMode = null;
+  function reportPip(v) {
+    if (!v || v.tagName !== 'VIDEO') return;
+    setTimeout(function () {
+      var m = modeOf(v);
+      if (m === lastPipMode) return;
+      lastPipMode = m;
+      post({ type: 'pip', mode: m, paused: !!v.paused });
+    }, 0);
+  }
+  if (S.site === 'youtube' && !S.prefs.pip) {
+    window.addEventListener('webkitpresentationmodechanged', function (e) { reportPip(e.target); }, true);
+  }
+
   // YouTube's mobile site pushes a Picture-in-Picture video straight back into the page (and stops
   // it) for accounts without Premium: the floating window shows for a second and vanishes. Calls
   // from the page that end PiP, pause a floating video or forbid PiP are ignored. The app's own
@@ -126,6 +142,7 @@
           var t = e.target;
           vl(name + (t && t.tagName === 'VIDEO' ? ' -> ' + modeOf(t) : ''));
           e.stopImmediatePropagation();
+          if (name === 'webkitpresentationmodechanged') reportPip(t);
           refitSoon();
         }, true);
       });
@@ -276,6 +293,9 @@
       if (!miniMode && !cfg.mini && !/^\/watch/.test(location.pathname)) return 'skip: not a video page';
       if (!v || v.paused || v.ended) return 'skip: nothing playing';
       if (modeOf(v) === 'picture-in-picture') return 'skip: already floating';
+      // still loading (no picture yet): iOS accepts the request but shows no window, and the page
+      // then sits on "playing in picture in picture" when you come back (build 181 recording)
+      if (v.readyState < 2 || (v.currentTime || 0) < 0.3) return 'skip: video still loading (t=' + (v.currentTime || 0).toFixed(1) + ', ready ' + v.readyState + ')';
       if (v.webkitDisplayingFullscreen) return 'already fullscreen (iOS floats it by itself)';
       S.autoPip = v;
       S.leavingUntil = Date.now() + 4000;
@@ -619,7 +639,7 @@
     }, { passive: true, capture: true });
     document.addEventListener('touchmove', function (e) {
       if (!start || !e.touches.length) return;
-      if (PG.touch && (PG.touch.scrub || PG.touch.mine)) { start = null; return; }
+      if (PG.touch && (PG.touch.scrub || PG.touch.mine || PG.touch.bar)) { start = null; return; }
       var t = e.touches[0];
       if (t.clientY - start.y > 70 && Math.abs(t.clientX - start.x) < 50) {
         start = null;
@@ -636,7 +656,12 @@
   // from the page; single taps still reach YouTube (controls, play/pause, its buttons).
   // The listeners can cancel touches, which makes scrolling wait for them, so they're only
   // attached on video pages.
-  var PG = { on: false, lastTap: null, run: null, touch: null, ui: null, fade: null, synth: false };
+  var PG = { on: false, lastTap: null, run: null, touch: null, ui: null, fade: null, synth: false, style: null };
+
+  // The player never lets the page scroll or rubber-band under a finger (YouTube's player stays
+  // at the top anyway). Without this a sideways drag could start a native pan, and WebKit then
+  // cancels the page's own drag halfway (why YouTube's progress-bar drag froze).
+  var PLAYER_TOUCH_CSS = '#player-container-id, .player-container, ytm-player, #player, .html5-video-player{touch-action:none!important}';
 
   function syncPlayerGestures() {
     var want = S.site === 'youtube' && !cfg.mini && /^\/watch/.test(location.pathname);
@@ -646,7 +671,68 @@
     [['touchstart', pgStart], ['touchmove', pgMove], ['touchend', pgEnd], ['touchcancel', pgCancel]].forEach(function (p) {
       if (want) window.addEventListener(p[0], p[1], opts); else window.removeEventListener(p[0], p[1], opts);
     });
+    if (want) {
+      if (!PG.style) {
+        PG.style = document.createElement('style');
+        PG.style.id = 'detox-player-touch';
+        PG.style.textContent = PLAYER_TOUCH_CSS;
+      }
+      if (!PG.style.isConnected) (document.head || document.documentElement).appendChild(PG.style);
+    } else if (PG.style && PG.style.parentNode) {
+      PG.style.parentNode.removeChild(PG.style);
+    }
     if (!want) { PG.touch = null; PG.lastTap = null; PG.run = null; }
+  }
+
+  // YouTube's progress bar: its element if it can be found, else where it sits in the player.
+  var BAR_SELECTORS = '[role="slider"], ytm-progress-bar, .ytm-progress-bar, [class*="progress-bar"], [class*="ProgressBar"], [class*="progressBar"]';
+
+  function progressBar(box, r) {
+    var found = null;
+    var els = qsa(BAR_SELECTORS, box);
+    for (var i = 0; i < els.length; i++) {
+      var b = els[i].getBoundingClientRect();
+      if (b.width < r.width * 0.5 || b.height > 50 || b.bottom < r.top + r.height * 0.5 || b.top > r.bottom + 10) continue;
+      if (!found || b.width > found.width) found = { left: b.left, right: b.right, y: b.top + b.height / 2, width: b.width, dom: true };
+    }
+    if (found) return found;
+    // measured on build 181: the bar line runs 7.6%–92.4% across, 22 pt above the player's bottom
+    return { left: r.left + r.width * 0.076, right: r.right - r.width * 0.076, y: r.bottom - 22, width: r.width * 0.848, dom: false };
+  }
+
+  // touching (or right next to) the progress bar line
+  function onBar(bar, r, x, y) {
+    return y >= bar.y - 20 && y <= Math.min(bar.y + 20, r.bottom + 4) && x >= bar.left - 16 && x <= bar.right + 16;
+  }
+
+  // Are YouTube's controls (play button, time, progress bar) showing? null = can't tell.
+  function controlsShown(box) {
+    var el = box.querySelector('.player-controls-content, #player-control-overlay, .player-controls-bottom, .ytm-time-display, .player-controls-background');
+    if (!el) return null;
+    for (var a = el; a && a !== box.parentElement; a = a.parentElement) {
+      var cs = getComputedStyle(a);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.05) return false;
+    }
+    return true;
+  }
+
+  function barTime(c, x) {
+    var b = c.bar, f = (x - b.left) / Math.max(1, b.right - b.left);
+    f = Math.max(0, Math.min(1, f));
+    return Math.min(c.v.duration - 0.5, f * c.v.duration);
+  }
+
+  // the video frame follows the finger while the part it's on is already loaded (no network
+  // requests per finger movement); everything else waits for the release
+  function previewSeek(c, t) {
+    var now = Date.now();
+    if (now - (c.previewAt || 0) < 280 || Math.abs(t - (c.previewTo == null ? -99 : c.previewTo)) < 0.6) return;
+    var v = c.v, buf = v.buffered, ok = false;
+    try { for (var i = 0; i < buf.length; i++) if (t >= buf.start(i) && t <= buf.end(i) - 0.3) { ok = true; break; } } catch (e) { ok = false; }
+    if (!ok) return;
+    c.previewAt = now;
+    c.previewTo = t;
+    try { if (v.fastSeek) v.fastSeek(t); else v.currentTime = t; } catch (e) { /* ignore */ }
   }
 
   function playerAt(x, y) {
@@ -659,8 +745,8 @@
     var r = box.getBoundingClientRect();
     if (r.height > r.width) r = v.getBoundingClientRect();
     if (r.width < 120 || r.height < 60) return null;
-    if (x < r.left || x > r.right || y < r.top || y > r.bottom) return null;
-    return { v: v, r: r };
+    if (x < r.left || x > r.right || y < r.top || y > r.bottom + 4) return null;
+    return { v: v, r: r, box: box };
   }
 
   // left or right part of the player, away from the top buttons and the progress bar
@@ -681,7 +767,26 @@
     var t = e.touches[0], p = playerAt(t.clientX, t.clientY);
     if (!p) return;
     var now = Date.now(), side = sideAt(p.r, t.clientX, t.clientY);
-    var c = { x: t.clientX, y: t.clientY, t0: now, v: p.v, r: p.r, side: side, mine: false, scrub: null, dead: false };
+    var c = { x: t.clientX, y: t.clientY, t0: now, v: p.v, r: p.r, side: side, mine: false, scrub: null, dead: false,
+              bar: null, ownBar: false, moves: 0 };
+    var bar = progressBar(p.box, p.r);
+    if (onBar(bar, p.r, t.clientX, t.clientY)) {
+      // On the progress bar the finger's spot is the time (like the bar itself). With the controls
+      // showing, the app takes the whole touch from the start, so YouTube's own (frozen) drag never
+      // begins; with them hidden a tap still goes to YouTube (it shows the controls).
+      c.bar = bar;
+      c.side = null;
+      var shown = controlsShown(p.box);
+      if (shown === true) {
+        c.ownBar = true;
+        keepTouch(e);
+      }
+      vl('touch on the progress bar (' + (bar.dom ? 'found' : 'estimated') + ', controls ' +
+        (shown === null ? 'unknown' : shown ? 'shown' : 'hidden') + ')');
+      PG.lastTap = null;
+      PG.touch = c;
+      return;
+    }
     var inRun = PG.run && now < PG.run.until;
     var last = PG.lastTap;
     var second = last && now - last.t < 320 && last.side === side &&
@@ -693,23 +798,39 @@
     PG.touch = c;
   }
 
+  function startScrub(c, e, x) {
+    var from = c.v.currentTime;
+    c.scrub = { from: from, to: from, d: c.v.duration, x0: x };
+    PG.lastTap = null;
+    if (!c.ownBar) cancelForPage(e);
+    vl('drag starts on the ' + (c.bar ? 'progress bar' : 'player') + ' at ' + clock(from));
+  }
+
   function pgMove(e) {
     var c = PG.touch;
     if (!c || !e.touches.length) return;
+    c.moves++;
     if (c.mine) { keepTouch(e); return; }
     if (c.dead) return;
     var t = e.touches[0], dx = t.clientX - c.x, dy = t.clientY - c.y;
     if (!c.scrub) {
-      if (Math.abs(dy) > 12 && Math.abs(dy) >= Math.abs(dx)) { c.dead = true; return; }   // scrolling / pull-down
-      if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
-      c.scrub = { from: c.v.currentTime, to: c.v.currentTime, d: c.v.duration, x0: t.clientX };
-      PG.lastTap = null;
-      cancelForPage(e);
+      if (c.ownBar) {
+        if (Math.abs(dx) < 4 && Math.abs(dy) < 4) { keepTouch(e); return; }
+        startScrub(c, e, t.clientX);
+      } else {
+        // a wobbly finger on the bar is still a drag along it
+        var limit = c.bar ? 40 : 12;
+        if (Math.abs(dy) > limit && Math.abs(dy) >= Math.abs(dx)) { c.dead = true; return; }   // scrolling / pull-down
+        if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * (c.bar ? 0.8 : 1.4)) return;
+        startScrub(c, e, t.clientX);
+      }
     }
     keepTouch(e);
     var s = c.scrub;
-    s.to = Math.max(0, Math.min(s.d - 0.5, s.from + (t.clientX - s.x0) / c.r.width * s.d));
+    if (c.bar) s.to = barTime(c, t.clientX);
+    else s.to = Math.max(0, Math.min(s.d - 0.5, s.from + (t.clientX - s.x0) / c.r.width * s.d));
     showScrub(c.r, s.to, s.d);
+    previewSeek(c, s.to);
   }
 
   function pgEnd(e) {
@@ -720,8 +841,19 @@
     if (c.scrub) {
       keepTouch(e);
       seekVideo(c.v, c.scrub.to);
-      vl('drag: ' + clock(c.scrub.from) + ' -> ' + clock(c.scrub.to));
+      vl('drag: ' + clock(c.scrub.from) + ' -> ' + clock(c.scrub.to) + ' (' + c.moves + ' moves)');
       fadeSeekLayer(250);
+      return;
+    }
+    if (c.ownBar) {
+      // a tap on the bar: go to that spot
+      keepTouch(e);
+      var ct0 = e.changedTouches && e.changedTouches[0];
+      var to = barTime(c, ct0 ? ct0.clientX : c.x);
+      vl('tap on the progress bar: ' + clock(c.v.currentTime) + ' -> ' + clock(to));
+      seekVideo(c.v, to);
+      showScrub(c.r, to, c.v.duration);
+      fadeSeekLayer(500);
       return;
     }
     if (c.mine) {
@@ -759,7 +891,13 @@
     if (PG.synth) return;
     var c = PG.touch;
     PG.touch = null;
-    if (c && c.scrub) fadeSeekLayer(0);
+    if (!c) return;
+    if (c.scrub || c.ownBar || c.moves) vl('touch cancelled by the browser' + (c.scrub ? ' during a drag' : '') + ' after ' + c.moves + ' moves');
+    if (c.scrub) {
+      // the finger was still on the screen: keep where it got to rather than losing the drag
+      seekVideo(c.v, c.scrub.to);
+      fadeSeekLayer(250);
+    }
   }
 
   function seekVideo(v, t) {
@@ -826,7 +964,7 @@
   function showScrub(r, to, d) {
     var L = seekLayer(r, 'scrub');
     if (!L.firstChild) {
-      part(L, 'position:absolute;inset:0;background:rgba(0,0,0,0.35)');
+      part(L, 'position:absolute;inset:0;background:rgba(0,0,0,0.25)');
       part(L, 'position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;font-size:20px', '');
       var track = part(L, 'position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(255,255,255,0.35)');
       part(track, 'position:absolute;left:0;top:0;bottom:0;width:0;background:#f00');
@@ -874,6 +1012,14 @@
   }
 
   // ------------------------------------------------------------ redirects
+  // Short-lived switches kept for this tab (e.g. "showing Instagram's stories page").
+  function flagOn(name) {
+    try { return sessionStorage.getItem('detox-flag-' + name) === '1'; } catch (e) { return false; }
+  }
+  function setFlag(name, on) {
+    try { if (on) sessionStorage.setItem('detox-flag-' + name, '1'); else sessionStorage.removeItem('detox-flag-' + name); } catch (e) { /* ignore */ }
+  }
+
   function redirectTarget(href) {
     var url;
     try { url = new URL(href, location.href); } catch (e) { return null; }
@@ -885,6 +1031,8 @@
       var r = re(rule.match);
       var m = r && r.exec(url.pathname);
       if (!m) continue;
+      if (rule.exceptQuery) { var q = re(rule.exceptQuery); if (q && q.test(url.search)) continue; }
+      if (rule.exceptFlag && flagOn(rule.exceptFlag)) continue;
       var to = String(rule.to).replace(/\$(\d)/g, function (_, n) { return m[+n] || ''; });
       if (to === url.pathname || to === url.pathname + url.search) continue;
       return to;
@@ -1225,7 +1373,9 @@
         var found = qsa(sel);
         for (var i = 0; i < found.length; i++) {
           var f = found[i];
-          if (links.indexOf(f) >= 0 || f.closest('[data-detox-moved], [data-detox-nomove]')) continue;
+          if (links.indexOf(f) >= 0 || f.closest('[data-detox-moved]')) continue;
+          var held = f.closest('[data-detox-nomove]');
+          if (held && !retryMove(held)) continue;
           var r = f.getBoundingClientRect();
           if (r.height > 0 && r.top < vh * 0.4) links.push(f);
         }
@@ -1244,11 +1394,23 @@
         }
       }
       if (rule.hideTabs) {
-        var moved = qsa('[data-detox-moved]');
+        // also bars that had to stay at the top: their Video tab goes all the same
+        var moved = qsa('[data-detox-moved], [data-detox-nomove]');
         for (var m = 0; m < moved.length; m++) hideTabs(moved[m], rule.hideTabs);
       }
     });
     updateBars();
+  }
+
+  // A bar that couldn't be pinned yet (on Friends and Marketplace the screen slides in, and while
+  // it moves the bar can't be fixed to the bottom) is tried again a little later, a few times.
+  var moveTries = new WeakMap();
+  function retryMove(bar) {
+    var info = moveTries.get(bar);
+    if (!info) return false;
+    if (info.n >= 8 || Date.now() - info.at < 700) return false;
+    bar.removeAttribute('data-detox-nomove');
+    return true;
   }
 
   function moveBar(bar) {
@@ -1267,9 +1429,15 @@
       if (cs.contain && cs.contain !== 'none') a.style.setProperty('contain', 'none', 'important');
     }
     if (Math.abs(bar.getBoundingClientRect().bottom - target) > 3) {
-      // can't be pinned here: leave it where the site put it rather than mid-page
+      // can't be pinned here (yet): leave it where the site put it rather than mid-page
       bar.removeAttribute('data-detox-moved');
-      bar.setAttribute('data-detox-nomove', '1');
+      var info = moveTries.get(bar) || { n: 0, at: 0 };
+      info.n++;
+      info.at = Date.now();
+      moveTries.set(bar, info);
+      bar.setAttribute('data-detox-nomove', String(info.n));
+      if (info.n < 8) schedule(800);
+      updateBars();
     }
   }
 
@@ -1895,6 +2063,77 @@
     post({ type: 'icon', href: best });
   }
 
+  function clearEdges() {
+    if (S.edges === '|') return;
+    S.edges = '|';
+    post({ type: 'edges', top: '', bottom: '' });
+  }
+
+  // ---- Instagram: stories from the Following feed
+  // Instagram's Following feed (where the app sends Home) has no stories row. A small button at
+  // its top opens the normal home page, which has one (same filters: no suggestions, it ends when
+  // you're caught up); a button there goes back to the Following feed.
+  function runStoriesButton(page) {
+    var rule = R().storiesButton;
+    var want = null;
+    if (rule && active(rule) && page === 'home') {
+      var search = location.search || '';
+      // (Instagram may tidy the address afterwards; the feed stays the Following one)
+      if (rule.followingQuery && search.indexOf(rule.followingQuery) >= 0) S.onFollowing = true;
+      if (flagOn(rule.flag || 'stories')) want = 'following';
+      else if (S.onFollowing) want = 'stories';
+    } else {
+      S.onFollowing = false;
+    }
+    // the stories switch lasts while you're on the home page or watching stories
+    if (rule && page !== 'home' && page !== 'stories' && flagOn(rule.flag || 'stories')) setFlag(rule.flag || 'stories', false);
+    var b = S.storiesBtn;
+    if (!want) { if (b && b.parentNode) b.parentNode.removeChild(b); return; }
+    if (!b) {
+      b = S.storiesBtn = document.createElement('div');
+      b.setAttribute('role', 'button');
+      b.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var r = R().storiesButton || {};
+        if (b.getAttribute('data-want') === 'stories') {
+          setFlag(r.flag || 'stories', true);
+          location.assign(r.storiesUrl || '/?detox=stories');
+        } else {
+          setFlag(r.flag || 'stories', false);
+          location.assign(r.followingUrl || '/?variant=following');
+        }
+      }, true);
+    }
+    if (b.getAttribute('data-want') !== want) {
+      b.setAttribute('data-want', want);
+      b.textContent = want === 'stories' ? (rule.label || 'Stories') : (rule.backLabel || 'Following');
+    }
+    var dark = false;
+    try { dark = matchMedia('(prefers-color-scheme: dark)').matches; } catch (e) { /* ignore */ }
+    var bottom = storiesButtonBottom();
+    var shown = (window.scrollY || 0) < 40;
+    b.style.cssText = 'position:fixed;z-index:2147483100;left:50%;transform:translateX(-50%);bottom:' + bottom + 'px;' +
+      'padding:7px 16px;border-radius:18px;font:600 14px -apple-system,system-ui,sans-serif;cursor:pointer;' +
+      'box-shadow:0 2px 10px rgba(0,0,0,0.18);transition:opacity 0.2s;' +
+      (dark ? 'background:#262626;color:#fff;' : 'background:#fff;color:#000;border:0.5px solid rgba(0,0,0,0.12);') +
+      'opacity:' + (shown ? 1 : 0) + ';pointer-events:' + (shown ? 'auto' : 'none');
+    if (!b.isConnected && document.body) document.body.appendChild(b);
+  }
+
+  // just above Instagram's own bottom tab bar (at the top it would cover the stories row)
+  function storiesButtonBottom() {
+    var vh = window.innerHeight || 800, navTop = 0;
+    var els = qsa('nav, [role="navigation"], [role="tablist"], div[style*="position: fixed"]');
+    for (var i = 0; i < els.length && i < 60; i++) {
+      var r = els[i].getBoundingClientRect();
+      if (r.bottom >= vh - 2 && r.height > 30 && r.height < 120 && r.width > (window.innerWidth || 390) * 0.6) {
+        navTop = navTop ? Math.min(navTop, r.top) : r.top;
+      }
+    }
+    return Math.round(navTop ? vh - navTop + 14 : 100);
+  }
+
   function scan() {
     S.timer = null;
     if (document.hidden || miniMode) return;   // rescanned on visibilitychange
@@ -1906,6 +2145,8 @@
       var steps = [runSelectors, runContainers, runBranches, runChildText, runItemsWithText, runBanners,
                    runMoveToBottom, runAfterText, runStoryAds, reportUnread, reportLayout];
       if (page !== 'stories') steps.push(applyEdgeBars, reportEdges);
+      else steps.push(clearEdges);
+      steps.push(runStoriesButton);
       // each step on its own: one failing never skips the rest
       steps.forEach(function (step) { try { step(page); } catch (e) { /* keep going */ } });
     } catch (e) { /* never break the page */ }
@@ -2058,6 +2299,13 @@
     return lines.join('\n');
   }
 
+  function sameVideo(href, id) {
+    try {
+      var u = new URL(href, location.href);
+      return /^\/watch/.test(u.pathname) && u.searchParams.get('v') === id;
+    } catch (e) { return false; }
+  }
+
   // ------------------------------------------------------------ wiring
   if (redirect(location.href, true)) return;
 
@@ -2100,6 +2348,13 @@
     var a = t.closest('a[href]');
     if (!a) return;
     var href = a.getAttribute('href');
+    // the video already playing in the mini player: make it big again instead of starting over
+    if (S.miniId && href && sameVideo(href, S.miniId)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      post({ type: 'expandMini' });
+      return;
+    }
     if (!href || !redirectTarget(href)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -2117,6 +2372,13 @@
   });
   window.addEventListener('scroll', edgesSoon, { passive: true, capture: true });
   window.addEventListener('scroll', clampEnd, { passive: true });
+  window.addEventListener('scroll', function () {
+    var b = S.storiesBtn;
+    if (!b || !b.isConnected) return;
+    var shown = (window.scrollY || 0) < 40;
+    b.style.opacity = shown ? '1' : '0';
+    b.style.pointerEvents = shown ? 'auto' : 'none';
+  }, { passive: true });
   ['touchend', 'transitionend', 'animationend'].forEach(function (name) {
     document.addEventListener(name, edgesSoon, { passive: true, capture: true });
   });
@@ -2168,6 +2430,8 @@
     miniToggle: miniToggle,
     isPlaying: isPlaying,
     minimize: minimizeOrBack,
+    // the app tells the page you browse which video is in the mini player (null when none)
+    setMiniVideo: function (id) { S.miniId = id || null; return 'ok'; },
     leaveForPip: leaveForPip,
     undoAutoFullscreen: undoAutoFullscreen,
     videoLog: videoLog,

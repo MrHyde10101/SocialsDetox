@@ -305,10 +305,7 @@ struct SettingsSheet: View {
                     }
                     ForEach(Site.allCases) { site in
                         Button {
-                            Task {
-                                await store.copyOutline(site)
-                                note = "\(site.title) page outline copied. Paste it to Claude."
-                            }
+                            Task { note = await store.copyOutline(site) }
                         } label: {
                             Label("Copy \(site.title) page outline", systemImage: "doc.on.clipboard")
                         }
