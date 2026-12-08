@@ -23,6 +23,15 @@ enum Site: String, CaseIterable, Identifiable {
         }
     }
 
+    /// The site's private messages, if it has them.
+    var inboxURL: URL? {
+        switch self {
+        case .instagram: return URL(string: "https://www.instagram.com/direct/inbox/")
+        case .youtube: return nil
+        case .facebook: return URL(string: "https://m.facebook.com/messages/")
+        }
+    }
+
     /// Generic SF Symbols (no brand logos).
     var symbol: String {
         switch self {

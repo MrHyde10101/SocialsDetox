@@ -37,6 +37,11 @@ final class WebViewStore: NSObject, ObservableObject {
     @Published private(set) var backgrounds: [Site: UIColor] = [:]
     /// Each site's own home-screen icon, loaded from the site.
     @Published private(set) var icons: [Site: UIImage] = [:]
+    /// Unread private-message chats per site, read from each site's messages badge.
+    @Published private(set) var unread: [Site: Int] = [:]
+    /// Sites showing a page built like an app (fixed height, inner scrolling list), which is laid
+    /// out inside the safe area instead of under the Dynamic Island and home bar.
+    @Published private(set) var fitSafeArea: Set<Site> = []
     /// Bumped when the YouTube views trade places (video ↔ mini player), so SwiftUI re-attaches them.
     @Published private(set) var viewGeneration = 0
     /// Bumped when the app should look freshly opened (shows the chooser).
@@ -308,6 +313,12 @@ final class WebViewStore: NSObject, ObservableObject {
         } else {
             webView.reload()
         }
+    }
+
+    /// Opens a site's private messages.
+    func openInbox(_ site: Site) {
+        guard let url = site.inboxURL else { return }
+        open(url, in: site)
     }
 
     /// Opens a link that belongs to another site in that site's view and switches to it.
@@ -603,9 +614,15 @@ final class WebViewStore: NSObject, ObservableObject {
     // MARK: - Background, fresh starts and blank pages
 
     // Notification Center / Control Center only make the app "inactive": the video keeps playing.
+    // Leaving with a YouTube video playing: it goes fullscreen right away, because iOS floats a
+    // fullscreen video in Picture in Picture by itself (never one playing inside a page).
     @objc private func appWillResignActive() {
         for webView in [views[.youtube], miniView] {
             run("window.__detox && window.__detox.backgrounding && window.__detox.backgrounding();", in: webView)
+        }
+        if prefs.pip, activeSite == .youtube {
+            let playing = mini != nil ? miniView : views[.youtube]
+            run("window.__detox && window.__detox.leaveForPip && window.__detox.leaveForPip();", in: playing)
         }
     }
 
@@ -629,11 +646,16 @@ final class WebViewStore: NSObject, ObservableObject {
         wentToBackground = false
         let awayFor = backgroundedAt.map { Date().timeIntervalSince($0) } ?? 0
         backgroundedAt = nil
-        guard returning else { return }
-        if activeSite == .youtube {
+        if returning, activeSite == .youtube {
             run("window.__detox && window.__detox.inline();", in: views[.youtube])
             run("window.__detox && window.__detox.inline();", in: miniView)
         }
+        // the fullscreen used for leaving goes back into the page (or the mini player); after
+        // Control Center / Notification Center that happens straight away
+        for webView in [views[.youtube], miniView] {
+            run("window.__detox && window.__detox.undoAutoFullscreen && window.__detox.undoAutoFullscreen();", in: webView)
+        }
+        guard returning else { return }
         if awayFor >= Self.freshAfter {
             // a moment's wait: a link or quick action that opened the app arrives just after this
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.startFresh() }
@@ -916,6 +938,14 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
             if site == .youtube, page != "watch", webView === views[.youtube] { releaseParked() }
         case "icon":
             fetchIcon(body["href"] as? String ?? "", for: site)
+        case "unread":
+            let count = max(0, body["count"] as? Int ?? 0)
+            if unread[site] != count { unread[site] = count }
+        case "layout":
+            let fit = body["fit"] as? Bool ?? false
+            if fit != fitSafeArea.contains(site) {
+                if fit { fitSafeArea.insert(site) } else { fitSafeArea.remove(site) }
+            }
         default:
             break
         }

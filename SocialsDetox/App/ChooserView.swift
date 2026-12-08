@@ -74,7 +74,7 @@ struct ChooserView: View {
             Spacer(minLength: 0)
 
             ForEach(Site.allCases) { site in
-                SiteCard(site: site, icon: store.icons[site], highlighted: site == lastSite) {
+                SiteCard(site: site, icon: store.icons[site], unread: store.unread[site] ?? 0, highlighted: site == lastSite) {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     onChoose(site)
                 }
@@ -94,6 +94,8 @@ struct ChooserView: View {
                 }
             }
 
+            MessagesSummary()
+
             Spacer(minLength: 0)
 
             Text("Anywhere in Socials, swipe in from the right edge\nto switch apps or open Settings.")
@@ -108,9 +110,78 @@ struct ChooserView: View {
     }
 }
 
+/// Unread private messages, under the app cards: read from each site's messages badge when the
+/// app opens (the sites load behind this screen). Tap a row to go straight to those messages.
+struct MessagesSummary: View {
+    @EnvironmentObject private var store: WebViewStore
+    private let sites = Site.allCases.filter { $0.inboxURL != nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+        Text("Messages")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.leading, 4)
+        VStack(spacing: 0) {
+            ForEach(Array(sites.enumerated()), id: \.element) { index, site in
+                if index > 0 { Divider().padding(.leading, 56) }
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    store.openInbox(site)
+                } label: {
+                    HStack(spacing: 12) {
+                        SiteIcon(site: site, image: store.icons[site], size: 30, onCard: false)
+                            .foregroundStyle(.secondary)
+                        Text(site.title)
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(.primary)
+                        Spacer(minLength: 8)
+                        status(for: site)
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 11)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .background(Color(uiColor: .secondarySystemGroupedBackground),
+                    in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .padding(.top, 6)
+        .animation(.easeOut(duration: 0.2), value: store.unread)
+    }
+
+    @ViewBuilder
+    private func status(for site: Site) -> some View {
+        if let count = store.unread[site] {
+            if count > 0 {
+                Text(count == 1 ? "1 unread chat" : "\(count) unread chats")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Color.red, in: Capsule())
+            } else {
+                Text("No new messages")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        } else {
+            Text("Checking…")
+                .font(.subheadline)
+                .foregroundStyle(.tertiary)
+        }
+    }
+}
+
 struct SiteCard: View {
     let site: Site
     let icon: UIImage?
+    var unread = 0
     let highlighted: Bool
     let action: () -> Void
 
@@ -119,6 +190,18 @@ struct SiteCard: View {
             HStack(spacing: 18) {
                 SiteIcon(site: site, image: icon)
                     .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
+                    .overlay(alignment: .topTrailing) {
+                        if unread > 0 {
+                            Text(unread > 99 ? "99+" : "\(unread)")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 6)
+                                .frame(minWidth: 22, minHeight: 22)
+                                .background(Color.red, in: Capsule())
+                                .overlay(Capsule().strokeBorder(Color.white, lineWidth: 1.5))
+                                .offset(x: 8, y: -8)
+                        }
+                    }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(site.title)
                         .font(.title2.weight(.semibold))

@@ -26,6 +26,12 @@
   };
   // Height of the home-indicator area in CSS pixels (from the app; WebKit reports 0 to most pages).
   var INSET_BOTTOM = +cfg.insetBottom || 0;
+  // Set while the app itself pauses a video or moves it out of Picture in Picture.
+  var own = { mode: false, pause: false };
+  function asApp(kind, fn) {
+    own[kind] = true;
+    try { return fn(); } finally { own[kind] = false; }
+  }
 
   // Make the page behave like an app instead of a web page:
   // no tap flashes, no long-press link menus, no text-selection loupe (inputs still work),
@@ -56,6 +62,44 @@
   // ------------------------------------------------------------ YouTube extras
   if (S.site === 'youtube' && S.prefs.blockAds) youtubeAdShield();
   if (S.site === 'youtube' && (S.prefs.pip || S.prefs.miniPlayer || cfg.mini)) keepPlayingInBackground();
+  if (S.site === 'youtube' && S.prefs.pip) guardPictureInPicture();
+
+  // YouTube's mobile site pushes a Picture-in-Picture video straight back into the page (and stops
+  // it) for accounts without Premium: the floating window shows for a second and vanishes. Calls
+  // from the page that end PiP, pause a floating video or forbid PiP are ignored. The app's own
+  // calls, and the buttons on the PiP window (handled by iOS, not the page), still work.
+  function guardPictureInPicture() {
+    try {
+      var VP = HTMLVideoElement.prototype, MP = HTMLMediaElement.prototype;
+      var setMode = VP.webkitSetPresentationMode;
+      if (setMode) {
+        VP.webkitSetPresentationMode = function (mode) {
+          if (!own.mode && mode !== 'picture-in-picture' && this.webkitPresentationMode === 'picture-in-picture') return;
+          return setMode.apply(this, arguments);
+        };
+      }
+      var exitPip = Document.prototype.exitPictureInPicture;
+      if (exitPip) {
+        Document.prototype.exitPictureInPicture = function () {
+          if (!own.mode) return Promise.resolve();
+          return exitPip.apply(this, arguments);
+        };
+      }
+      var pause = MP.pause;
+      MP.pause = function () {
+        if (!own.pause && this.webkitPresentationMode === 'picture-in-picture') return;
+        return pause.apply(this, arguments);
+      };
+      Object.defineProperty(VP, 'disablePictureInPicture', {
+        configurable: true, get: function () { return false; }, set: function () { /* ignored */ }
+      });
+      var setAttr = Element.prototype.setAttribute;
+      Element.prototype.setAttribute = function (name) {
+        if (this instanceof HTMLVideoElement && String(name).toLowerCase() === 'disablepictureinpicture') return;
+        return setAttr.apply(this, arguments);
+      };
+    } catch (e) { /* never break the page */ }
+  }
 
   // Video ads: strip ad instructions from YouTube's player data (the same approach ad-block
   // extensions use), and fast-forward/skip any ad that still slips through.
@@ -140,7 +184,8 @@
     var vids = qsa('video');
     for (var i = 0; i < vids.length; i++) {
       if (vids[i].webkitPresentationMode === 'picture-in-picture') {
-        try { vids[i].webkitSetPresentationMode('inline'); } catch (e) { /* ignore */ }
+        var v = vids[i];
+        asApp('mode', function () { try { v.webkitSetPresentationMode('inline'); } catch (e) { /* ignore */ } });
       }
     }
     return 'ok';
@@ -149,10 +194,34 @@
   function leaveNow(allowPip) {
     if (allowPip && pipNow() === 'pip') return 'pip';
     var media = qsa('video,audio');
-    for (var i = 0; i < media.length; i++) {
-      if (media[i].webkitPresentationMode !== 'picture-in-picture') { try { media[i].pause(); } catch (e) { /* ignore */ } }
-    }
+    asApp('pause', function () {
+      for (var i = 0; i < media.length; i++) {
+        if (media[i].webkitPresentationMode !== 'picture-in-picture') { try { media[i].pause(); } catch (e) { /* ignore */ } }
+      }
+    });
     return 'paused';
+  }
+
+  // Leaving the app: iOS floats a fullscreen video in Picture in Picture by itself, but never one
+  // playing inside the page. So a playing video goes fullscreen the moment you start leaving, and
+  // comes back into the page (or the mini player) when you return.
+  function leaveForPip() {
+    var v = mainVideo();
+    if (!v || v.paused || v.ended || v.webkitDisplayingFullscreen || v.webkitPresentationMode === 'picture-in-picture') return 'skip';
+    if (v.webkitSupportsFullscreen === false) return 'unsupported';
+    S.autoFull = v;
+    try { v.webkitEnterFullscreen(); } catch (e) { S.autoFull = null; return 'error'; }
+    return 'fullscreen';
+  }
+
+  function undoAutoFullscreen() {
+    var v = S.autoFull;
+    S.autoFull = null;
+    if (v && v.webkitDisplayingFullscreen && v.webkitPresentationMode !== 'picture-in-picture') {
+      try { v.webkitExitFullscreen(); } catch (e) { /* ignore */ }
+    }
+    refitSoon();
+    return 'ok';
   }
 
   // ---- Background playback
@@ -279,7 +348,7 @@
     if (!v) return 'none';
     if (v.paused) { S.miniPaused = false; resume(v); return 'playing'; }
     S.miniPaused = true;
-    v.pause();
+    asApp('pause', function () { v.pause(); });
     return 'paused';
   }
 
@@ -293,6 +362,8 @@
       miniTime: miniTime,
       miniToggle: miniToggle,
       isPlaying: isPlaying,
+      leaveForPip: leaveForPip,
+      undoAutoFullscreen: undoAutoFullscreen,
       pip: pipNow,
       inline: inlineNow,
       leave: leaveNow,
@@ -407,7 +478,7 @@
       post({ type: 'minimize', id: id, time: time, swap: true, paused: !!v.paused });
       return true;
     }
-    try { v.pause(); } catch (e) { /* ignore */ }
+    asApp('pause', function () { try { v.pause(); } catch (e) { /* ignore */ } });
     post({ type: 'minimize', id: id, time: time });
     return true;
   }
@@ -1361,6 +1432,80 @@
     setTimeout(function () { if (d.parentNode) d.parentNode.removeChild(d); }, 900);
   }
 
+  // ---- Unread private messages (for the app's home screen)
+  // The count is the badge on the site's messages tab: its digits, or a "2 new" style label.
+  function unreadCount() {
+    var rule = R().unread;
+    if (!rule) return null;
+    var cells = [];
+    list(rule.links).forEach(function (sel) {
+      var f = qsa(sel);
+      for (var i = 0; i < f.length; i++) if (cells.indexOf(f[i]) < 0) cells.push(f[i]);
+    });
+    if (rule.tabPattern) {
+      if (!S.unreadRx || S.unreadRx.src !== rule.tabPattern) {
+        try { S.unreadRx = { src: rule.tabPattern, re: new RegExp(rule.tabPattern, 'i') }; } catch (e) { S.unreadRx = null; }
+      }
+      var bars = qsa('[data-detox-moved], [role="tablist"]');
+      for (var b = 0; b < bars.length && S.unreadRx; b++) {
+        var row = bars[b];
+        while (row.children.length === 1) row = row.children[0];
+        for (var c = 0; c < row.children.length; c++) {
+          if (cells.indexOf(row.children[c]) < 0 && S.unreadRx.re.test(describe(row.children[c]))) cells.push(row.children[c]);
+        }
+      }
+    }
+    if (!cells.length) return null;
+    var best = 0;
+    cells.forEach(function (el) {
+      var m = norm(el.textContent).match(/(\d+)\s*\+?/) ||
+              (el.getAttribute('aria-label') || '').match(/(\d+)\+?\s*(new|unread|חדש)/i);
+      if (m) best = Math.max(best, parseInt(m[1], 10));
+    });
+    return best;
+  }
+
+  function reportUnread() {
+    var now = Date.now();
+    if (now - (S.unreadAt || 0) < 2000) return;
+    S.unreadAt = now;
+    var n = unreadCount();
+    if (n === null || n === S.unread) return;
+    S.unread = n;
+    post({ type: 'unread', count: n });
+  }
+
+  // ---- Pages built like an app
+  // A fixed-height page with an inner list doing the scrolling (Instagram's messages) assumes the
+  // screen ends at the safe area. The app lays such pages out inside it, so nothing hides under the
+  // Dynamic Island or the home bar.
+  function appLike() {
+    var se = document.scrollingElement || document.documentElement;
+    var vh = window.innerHeight || 800;
+    if (!se || !document.body || se.scrollHeight - vh > 150) return false;
+    var els = document.body.getElementsByTagName('*');
+    for (var i = 0; i < els.length && i < 4000; i++) {
+      var el = els[i];
+      if (el.clientHeight < vh * 0.35 || el.scrollHeight < el.clientHeight + 40) continue;
+      var oy = getComputedStyle(el).overflowY;
+      if (oy === 'auto' || oy === 'scroll') return true;
+    }
+    return false;
+  }
+
+  function reportLayout(page) {
+    var now = Date.now();
+    if (now - (S.layoutAt || 0) < 700) return;
+    S.layoutAt = now;
+    var fit = page !== 'stories' && appLike();
+    // only report an answer seen twice in a row, so pages in mid-change don't make it flicker
+    if (fit === S.fitSeen && fit !== S.fit) {
+      S.fit = fit;
+      post({ type: 'layout', fit: fit });
+    }
+    S.fitSeen = fit;
+  }
+
   // The site's own home-screen icon, for the app's chooser and dock.
   function reportIcon() {
     if (S.iconSent || !document.head) return;
@@ -1396,6 +1541,8 @@
       runMoveToBottom(page);
       runAfterText(page);
       runStoryAds(page);
+      reportUnread();
+      reportLayout(page);
       if (page !== 'stories') { applyEdgeBars(); reportEdges(); }
     } catch (e) { /* never break the page */ }
   }
@@ -1616,6 +1763,8 @@
     miniToggle: miniToggle,
     isPlaying: isPlaying,
     minimize: minimizeOrBack,
+    leaveForPip: leaveForPip,
+    undoAutoFullscreen: undoAutoFullscreen,
     // the app's blank-page check: undo all hiding on this page
     unhideAll: function () {
       clearMarks();

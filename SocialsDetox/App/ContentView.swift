@@ -17,8 +17,9 @@ struct ContentView: View {
             ZStack(alignment: .top) {
                 // Every site stays alive in the background, so each keeps its place.
                 ForEach(Site.allCases) { s in
+                    // app-like pages (e.g. Instagram messages) stay inside the safe area
                     WebViewContainer(webView: store.webView(for: s))
-                        .ignoresSafeArea(.container, edges: edgeToEdge ? [.top, .bottom] : [])
+                        .ignoresSafeArea(.container, edges: edgeToEdge && !store.fitSafeArea.contains(s) ? [.top, .bottom] : [])
                         .opacity(current == s && store.ready.contains(s) ? 1 : 0)
                         .allowsHitTesting(current == s)
                 }
@@ -187,7 +188,9 @@ struct MiniPlayerView: View {
                 .contentShape(Rectangle())
                 .onTapGesture { store.expandMini() }
                 .gesture(
-                    DragGesture(minimumDistance: 6)
+                    // measured on the screen, not on the player itself (which moves with the finger:
+                    // that made it jump around)
+                    DragGesture(minimumDistance: 6, coordinateSpace: .global)
                         .onChanged { drag = $0.translation }
                         .onEnded { value in
                             let endX = baseX + value.translation.width

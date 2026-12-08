@@ -76,6 +76,7 @@ struct DockOverlay: View {
                     ForEach(DockItem.all, id: \.self) { item in
                         DockButton(item: item,
                                    icon: icon(for: item),
+                                   unread: unread(for: item),
                                    isCurrent: current.map { DockItem.site($0) } == item,
                                    showLabel: dock.pinned && dock.progress > 0.95) {
                             store.pick(item)
@@ -105,11 +106,17 @@ struct DockOverlay: View {
         if case .site(let site) = item { return store.icons[site] }
         return nil
     }
+
+    private func unread(for item: DockItem) -> Int {
+        if case .site(let site) = item { return store.unread[site] ?? 0 }
+        return 0
+    }
 }
 
 private struct DockButton: View {
     let item: DockItem
     let icon: UIImage?
+    var unread = 0
     let isCurrent: Bool
     let showLabel: Bool
     let action: () -> Void
@@ -131,6 +138,14 @@ private struct DockButton: View {
             }
                 .frame(width: DockLayout.itemSize, height: DockLayout.itemSize)
                 .background(Circle().fill(isCurrent ? Color.accentColor.opacity(0.28) : Color.primary.opacity(0.07)))
+                .overlay(alignment: .topTrailing) {
+                    if unread > 0 {
+                        Circle().fill(Color.red)
+                            .frame(width: 12, height: 12)
+                            .overlay(Circle().strokeBorder(Color.white, lineWidth: 1.5))
+                            .offset(x: -3, y: 3)
+                    }
+                }
         }
         .buttonStyle(PressableStyle())
         .accessibilityLabel(item.title)

@@ -33,6 +33,8 @@ from pathlib import Path
 
 API = "https://api.appstoreconnect.apple.com"
 BUNDLE_ID = os.environ.get("BUNDLE_ID", "com.yali.SocialsDetox")
+# the Share-sheet extension ("Socials" in the share sheet), signed with its own profile
+EXT_BUNDLE_ID = os.environ.get("EXT_BUNDLE_ID", BUNDLE_ID + ".Share")
 TEAM_ID = os.environ.get("TEAM_ID", "MAYMH8P9BH")
 TMP = Path(os.environ.get("RUNNER_TEMP", "/tmp"))
 STATE = TMP / "asc_state.json"
@@ -240,6 +242,30 @@ def run(cmd, secret=False):
     return res.stdout
 
 
+def find_bundle(identifier):
+    st, r = api("GET", f"/v1/bundleIds?filter[identifier]={identifier}&limit=200")
+    require(st, r, "look up bundle ID")
+    return next((b for b in r.get("data", []) if b["attributes"]["identifier"] == identifier), None)
+
+
+def make_profile(name, bundle_resource_id, cert_id):
+    """Create an App Store profile for one bundle ID, install it, return its id."""
+    st, r = api("POST", "/v1/profiles", {
+        "data": {"type": "profiles",
+                 "attributes": {"name": name, "profileType": "IOS_APP_STORE"},
+                 "relationships": {
+                     "bundleId": {"data": {"type": "bundleIds", "id": bundle_resource_id}},
+                     "certificates": {"data": [{"type": "certificates", "id": cert_id}]}}}})
+    require(st, r, f"create provisioning profile '{name}'")
+    attrs = r["data"]["attributes"]
+    content = base64.b64decode(attrs["profileContent"])
+    for d in (Path.home() / "Library/MobileDevice/Provisioning Profiles",
+              Path.home() / "Library/Developer/Xcode/UserData/Provisioning Profiles"):
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"{attrs['uuid']}.mobileprovision").write_bytes(content)
+    return r["data"]["id"]
+
+
 def setup_signing():
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
@@ -247,12 +273,18 @@ def setup_signing():
     from cryptography.hazmat.primitives.serialization import pkcs12
     from cryptography.x509.oid import NameOID
 
-    # 1. bundle id resource
-    st, r = api("GET", f"/v1/bundleIds?filter[identifier]={BUNDLE_ID}&limit=200")
-    require(st, r, "look up bundle ID")
-    bundle = next((b for b in r.get("data", []) if b["attributes"]["identifier"] == BUNDLE_ID), None)
+    # 1. bundle id resources (the extension's is registered on first use)
+    bundle = find_bundle(BUNDLE_ID)
     if not bundle:
         die(f"Bundle ID {BUNDLE_ID} is not registered in the developer portal")
+    ext_bundle = find_bundle(EXT_BUNDLE_ID)
+    if not ext_bundle:
+        st, r = api("POST", "/v1/bundleIds", {
+            "data": {"type": "bundleIds",
+                     "attributes": {"identifier": EXT_BUNDLE_ID, "name": "SocialsDetox Share", "platform": "IOS"}}})
+        require(st, r, "register the share extension's bundle ID")
+        ext_bundle = r["data"]
+        log("Registered the share extension's bundle ID")
 
     # 2. distribution certificate: reuse the saved one, or create (and save) a new one
     cert_id, p12_bytes, p12_pw = None, None, None
@@ -336,23 +368,13 @@ def setup_signing():
     if n == 0:
         die("Certificate imported but no valid signing identity found")
 
-    # 4. App Store provisioning profile
-    name = f"SocialsDetox CI {os.environ.get('GITHUB_RUN_ID', int(time.time()))}"
-    st, r = api("POST", "/v1/profiles", {
-        "data": {"type": "profiles",
-                 "attributes": {"name": name, "profileType": "IOS_APP_STORE"},
-                 "relationships": {
-                     "bundleId": {"data": {"type": "bundleIds", "id": bundle["id"]}},
-                     "certificates": {"data": [{"type": "certificates", "id": cert_id}]}}}})
-    require(st, r, "create provisioning profile")
-    attrs = r["data"]["attributes"]
-    save_state(profile_id=r["data"]["id"])
-    content = base64.b64decode(attrs["profileContent"])
-    for d in (Path.home() / "Library/MobileDevice/Provisioning Profiles",
-              Path.home() / "Library/Developer/Xcode/UserData/Provisioning Profiles"):
-        d.mkdir(parents=True, exist_ok=True)
-        (d / f"{attrs['uuid']}.mobileprovision").write_bytes(content)
-    log("Installed provisioning profile")
+    # 4. App Store provisioning profiles (app + share extension)
+    run_id = os.environ.get('GITHUB_RUN_ID', int(time.time()))
+    name = f"SocialsDetox CI {run_id}"
+    ext_name = f"SocialsDetox Share CI {run_id}"
+    save_state(profile_id=make_profile(name, bundle["id"], cert_id))
+    save_state(ext_profile_id=make_profile(ext_name, ext_bundle["id"], cert_id))
+    log("Installed provisioning profiles")
 
     # 5. export options
     opts = {
@@ -361,7 +383,7 @@ def setup_signing():
         "signingStyle": "manual",
         "teamID": TEAM_ID,
         "signingCertificate": "Apple Distribution",
-        "provisioningProfiles": {BUNDLE_ID: name},
+        "provisioningProfiles": {BUNDLE_ID: name, EXT_BUNDLE_ID: ext_name},
         "manageAppVersionAndBuildNumber": False,
         "uploadSymbols": True,
     }
@@ -369,6 +391,7 @@ def setup_signing():
         plistlib.dump(opts, f)
 
     gh_env("PROFILE_NAME", name)
+    gh_env("EXT_PROFILE_NAME", ext_name)
     gh_env("KEYCHAIN_PATH", str(kc))
 
 
@@ -450,9 +473,10 @@ def finish():
 
 def cleanup_signing():
     s = load_state()
-    if s.get("profile_id"):
-        st, r = api("DELETE", f"/v1/profiles/{s['profile_id']}")
-        log("Deleted temporary profile" if st in (200, 204) else f"Profile delete failed: {errors(r)}")
+    for key in ("profile_id", "ext_profile_id"):
+        if s.get(key):
+            st, r = api("DELETE", f"/v1/profiles/{s[key]}")
+            log("Deleted temporary profile" if st in (200, 204) else f"Profile delete failed: {errors(r)}")
     if s.get("revoke_cert"):
         st, r = api("DELETE", f"/v1/certificates/{s['revoke_cert']}")
         log("Revoked unsaved certificate" if st in (200, 204) else f"Certificate revoke failed: {errors(r)}")

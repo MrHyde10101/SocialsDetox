@@ -1,7 +1,7 @@
 {
-  "version": 8,
+  "version": 9,
   "updated": "2026-12-08",
-  "notes": "Data only. One selector per string, no commas inside a CSS selector. Pages match location.pathname in order. Rule types: pages, tabs, redirects, noSwipe, hide (collapse: also hide wrappers left empty), hideContainers, hideBranches, hideIfChildText, hideItemsWithText (feed item holding an exact text), hideAfterText, hideBanners (small bar holding an exact text), moveToBottom (top bar holding >= minLinks of the links moves to the bottom; hideTabs: regex for tabs to hide inside it). hideItemsWithText may name a container (the item is its closest match). hideAfterText endNotice: the feed ends there with a notice. doubleTapLike: like/liked icon selectors inside container. skipStoryAds: header texts that mark an ad story, next-button selectors, tapX. hideBranches may carry a notice text. Prefs usable in ifPref/unlessPref: followedReels, exploreGrid, subscriptionShorts, blockAds. Bump version on every change.",
+  "notes": "Data only. One selector per string, no commas inside a CSS selector. Pages match location.pathname in order. Rule types: pages, tabs, redirects, noSwipe, hide (collapse: also hide wrappers left empty), hideContainers, hideBranches, hideIfChildText, hideItemsWithText (feed item holding an exact text), hideAfterText, hideBanners (small bar holding an exact text), moveToBottom (top bar holding >= minLinks of the links moves to the bottom; hideTabs: regex for tabs to hide inside it). hideItemsWithText may name a container (the item is its closest match). hideAfterText endNotice: the feed ends there with a notice. doubleTapLike: like/liked icon selectors inside container. skipStoryAds: header texts that mark an ad story, next-button selectors, tapX. unread: links (selectors) and/or tabPattern (regex over the tab cells of the bottom bar) whose badge holds the unread private-message count. hideBranches may carry a notice text. Prefs usable in ifPref/unlessPref: followedReels, exploreGrid, subscriptionShorts, blockAds. Bump version on every change.",
   "instagram": {
     "pages": [
       {
@@ -221,6 +221,11 @@
         "stories"
       ],
       "ifPref": "blockAds"
+    },
+    "unread": {
+      "links": [
+        "a[href^='/direct/inbox']"
+      ]
     }
   },
   "youtube": {
@@ -485,6 +490,12 @@
         "maxHeight": 90,
         "hideTabs": "video|reel|watch|וידאו|סרטונים|רילס"
       }
-    ]
+    ],
+    "unread": {
+      "links": [
+        "a[href*='/messages']"
+      ],
+      "tabPattern": "messeng|messages|chats|הודעות|צ'אט"
+    }
   }
 }
