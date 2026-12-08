@@ -18,12 +18,15 @@ struct ContentView: View {
             ZStack(alignment: .top) {
                 // Every site stays alive in the background, so each keeps its place.
                 ForEach(Site.allCases) { s in
-                    // app-like pages (e.g. Instagram messages) stay inside the safe area
+                    // Pages never run under the clock and Dynamic Island: a site's bar pinned to the
+                    // top (Instagram's search, YouTube's player) sat behind it (Yali, build 251). The
+                    // strip there takes the page's top colour. At the bottom, edge-to-edge pages run
+                    // under the home bar; app-like pages (Instagram messages) stay inside the safe area.
                     let owner = store
                     WebViewContainer(webView: store.webView(for: s), owns: { [weak owner] view in
                         owner?.webView(for: s) === view
                     })
-                        .ignoresSafeArea(.container, edges: edgeToEdge && !store.fitSafeArea.contains(s) ? [.top, .bottom] : [])
+                        .ignoresSafeArea(.container, edges: edgeToEdge && !store.fitSafeArea.contains(s) ? [.bottom] : [])
                         .opacity(current == s && store.ready.contains(s) ? 1 : 0)
                         .allowsHitTesting(current == s)
                 }

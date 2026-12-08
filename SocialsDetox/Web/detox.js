@@ -1037,6 +1037,9 @@
     var out = [APP_CSS, '[' + HIDDEN + ']{display:none!important}',
       // the end of the feed: no space reserved for posts that will never show
       '[data-detox-endpad]{padding-bottom:0!important;min-height:0!important}',
+      // a notice the app put in a page ("Explore is hidden…") goes while you search: the site draws
+      // its results over the page, and the text showed through them (Yali, build 251)
+      'html:has(input[placeholder]:focus, input[placeholder]:not(:placeholder-shown), textarea:focus) .detox-notice:not(.detox-end){display:none!important}',
       '[data-detox-endtrim]{padding-bottom:0!important;min-height:0!important;height:auto!important;max-height:none!important}',
       // a navigation bar moved to the bottom (Facebook), sitting above the home indicator
       '[data-detox-moved]{position:fixed!important;top:auto!important;left:0!important;right:0!important;' +
@@ -2453,10 +2456,11 @@
     post({ type: 'icon', href: best });
   }
 
+  // story pages: black, like the story (the strip above it by the clock goes black too)
   function clearEdges() {
-    if (S.edges === '|') return;
-    S.edges = '|';
-    post({ type: 'edges', top: '', bottom: '' });
+    if (S.edges === 'story') return;
+    S.edges = 'story';
+    post({ type: 'edges', top: 'rgb(0,0,0)', bottom: '' });
   }
 
   // ---- Instagram: stories from the Following feed

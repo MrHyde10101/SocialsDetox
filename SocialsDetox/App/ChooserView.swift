@@ -290,7 +290,7 @@ struct SettingsSheet: View {
                 } header: {
                     Text("All apps")
                 } footer: {
-                    Text("Ad blocking uses EasyList and EasyPrivacy, the lists behind AdBlock, plus YouTube video-ad skipping. Edge-to-edge runs pages under the clock and home bar, stretching each site's own top and bottom bars to the screen edges; turn it off to get plain coloured strips instead.")
+                    Text("Ad blocking uses EasyList and EasyPrivacy, the lists behind AdBlock, plus YouTube video-ad skipping. Edge-to-edge runs pages under the home bar, stretching each site's bottom bar to the screen edge; turn it off to get a plain coloured strip instead. Pages never go under the clock: that strip takes the page's own top colour.")
                 }
 
                 Section {
