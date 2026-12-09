@@ -82,6 +82,160 @@
     try { return (root || document).querySelectorAll(sel); } catch (e) { return []; }
   }
 
+  // ------------------------------------------------------------ Instagram: who moves the page
+  // Since iOS 27, WebKit moves the page by itself when content above the screen changes size
+  // (scroll anchoring, new in Safari 27). The engine makes up for the posts it collapses itself
+  // (keepInPlace), so on Instagram the browser's own adjusting is off ("scrollAnchoring": false in
+  // the filters gives overflow-anchor:none). Every script scroll of the page is noted with who
+  // asked for it, for the diagnostics. With "scrollGuard" in the filters, a big one from
+  // Instagram's own script on the home feed is dropped: more than 1.5 screens away, not to the
+  // top, not in the first 3 s on the page, and not making up for the page growing by about as
+  // much. (Build 351's diagnostics: the feed thrown from 313 to 2712 while the page grew by one
+  // post, with no finger on the screen.)
+  var SG = { own: 0, why: '', log: [], last: null, blocked: 0 };
+  function ownScroll(why, fn) {
+    var prev = SG.why;
+    SG.own++;
+    SG.why = why;
+    try { return fn(); } finally { SG.own--; SG.why = prev; }
+  }
+
+  function sgTime() { return new Date().toTimeString().slice(0, 8); }
+
+  // the first frames of the stack that aren't the engine's (Instagram's file and position)
+  function sgCaller() {
+    var st = '';
+    try { st = String(new Error().stack || ''); } catch (e) { return ''; }
+    var out = [], lines = st.split('\n');
+    for (var i = 0; i < lines.length && out.length < 2; i++) {
+      var l = lines[i].trim();
+      if (!l || l === 'Error' || /^(at )?(sgCaller|sgJudge|sgWrapped|ownScroll)\b/.test(l)) continue;
+      out.push(l.replace(/https?:\/\/[^\s@()]*\/([^\/\s@()]+)/g, '$1').slice(0, 70));
+    }
+    return out.join(' < ') || 'unknown';
+  }
+
+  function sgNote(body) {
+    var last = SG.log[SG.log.length - 1];
+    if (last && last.body === body) { last.n++; last.t = sgTime(); return; }
+    SG.log.push({ t: sgTime(), body: body, n: 1 });
+    if (SG.log.length > 14) SG.log.shift();
+  }
+
+  // true: let the scroll happen
+  function sgJudge(kind, to) {
+    if (typeof to !== 'number' || !isFinite(to)) return true;
+    var from = window.scrollY || 0;
+    to = Math.max(0, to);
+    var d = to - from;
+    if (Math.abs(d) < 2) return true;
+    var block = false, g = R().scrollGuard;
+    if (!SG.own && g && S.lastPage === 'home') {
+      var vh = window.innerHeight || 800, now = Date.now();
+      var se = document.scrollingElement || document.documentElement, h = se ? se.scrollHeight : 0;
+      var grew = h - (S.docH || h);
+      var far = Math.abs(d) > vh * (+g.screens || 1.5);
+      var toTop = to < (+g.topZone || 60);
+      var arriving = now - (S.pathAt || 0) < (+g.afterArrival || 3000);
+      var makesUp = grew * d > 0 && Math.abs(grew) >= Math.abs(d) * 0.7;
+      block = far && !toTop && !arriving && !makesUp;
+    }
+    var who = SG.own ? 'app (' + (SG.why || '?') + ')' : 'page';
+    if (block || Math.abs(d) >= 300) {
+      sgNote(who + ' ' + kind + ' ' + Math.round(from) + ' -> ' + Math.round(to) + (block ? ' BLOCKED' : '') +
+        (SG.own ? '' : ' [' + sgCaller() + ']'));
+    }
+    SG.last = { at: Date.now(), kind: kind, who: who, block: block };
+    if (block) SG.blocked++;
+    return !block;
+  }
+
+  // where scrollIntoView / focus would take the page (null: nowhere, it's already in view)
+  function intoViewTarget(el, arg) {
+    var r;
+    try { r = el.getBoundingClientRect(); } catch (e) { return null; }
+    if (!r || (!r.width && !r.height)) return null;
+    var vh = window.innerHeight || 800, y = window.scrollY || 0;
+    var block = arg === false ? 'end' : (arg && typeof arg === 'object' && arg.block) || 'start';
+    if (block === 'nearest') {
+      if (r.top >= 0 && r.bottom <= vh) return null;
+      block = r.top < 0 ? 'start' : 'end';
+    }
+    if (block === 'end') return y + r.bottom - vh;
+    if (block === 'center') return y + r.top + r.height / 2 - vh / 2;
+    return y + r.top;
+  }
+
+  function guardPageScroll() {
+    var W = window, EP = Element.prototype, HP = HTMLElement.prototype;
+    function isDoc(el) {
+      return el === document.scrollingElement || el === document.documentElement ||
+        (el === document.body && document.compatMode === 'BackCompat');
+    }
+    // scrollTo(x, y) or scrollTo({ top, left, behavior })
+    function targetOf(a, b, rel) {
+      var y = a && typeof a === 'object' ? a.top : b;
+      if (y == null) return null;
+      y = +y;
+      if (!isFinite(y)) return null;
+      return rel ? (W.scrollY || 0) + y : y;
+    }
+    ['scrollTo', 'scroll', 'scrollBy'].forEach(function (name) {
+      var orig = W[name];
+      if (typeof orig !== 'function') return;
+      W[name] = function sgWrapped(a, b) {
+        var to = targetOf(a, b, name === 'scrollBy');
+        if (to !== null && !sgJudge(name, to)) return undefined;
+        return orig.apply(this == null ? W : this, arguments);
+      };
+    });
+    ['scrollTo', 'scroll', 'scrollBy'].forEach(function (name) {
+      var orig = EP[name];
+      if (typeof orig !== 'function') return;
+      EP[name] = function sgWrapped(a, b) {
+        if (isDoc(this)) {
+          var to = targetOf(a, b, name === 'scrollBy');
+          if (to !== null && !sgJudge('element.' + name, to)) return undefined;
+        }
+        return orig.apply(this, arguments);
+      };
+    });
+    var st = Object.getOwnPropertyDescriptor(EP, 'scrollTop');
+    if (st && st.set && st.configurable) {
+      Object.defineProperty(EP, 'scrollTop', {
+        configurable: true,
+        enumerable: st.enumerable,
+        get: st.get,
+        set: function sgWrapped(v) {
+          if (isDoc(this) && !sgJudge('scrollTop', +v)) return;
+          st.set.call(this, v);
+        }
+      });
+    }
+    var siv = EP.scrollIntoView;
+    if (typeof siv === 'function') {
+      EP.scrollIntoView = function sgWrapped(arg) {
+        var to = intoViewTarget(this, arg);
+        if (to !== null && !sgJudge('scrollIntoView', to)) return undefined;
+        return siv.apply(this, arguments);
+      };
+    }
+    var focus = HP.focus;
+    if (typeof focus === 'function') {
+      HP.focus = function sgWrapped(opts) {
+        if (!(opts && opts.preventScroll)) {
+          var to = intoViewTarget(this, { block: 'nearest' });
+          if (to !== null && !sgJudge('focus', to)) return focus.call(this, { preventScroll: true });
+        }
+        return focus.apply(this, arguments);
+      };
+    }
+  }
+  if (S.site === 'instagram' && !cfg.mini) {
+    S.pathAt = Date.now();
+    try { guardPageScroll(); } catch (e) { /* the page scrolls as usual */ }
+  }
+
   // ------------------------------------------------------------ YouTube extras
   if (S.site === 'youtube' && S.prefs.blockAds) youtubeAdShield();
   // S.prefs.pip is the "Keep the sound playing when I leave the app" setting (its old name, so the
@@ -495,6 +649,18 @@
         (S.endEvents || []).forEach(function (e) { line('  ' + e); });
         line('made invisible on screen so far: ' + (S.veilCount || 0) + ', collapsed while still: ' + (S.veilIdle || 0) +
           ', invisible now: ' + qsa('[data-detox-veil]').length + (S.jumps && S.jumps.length ? ' | scroll jumps: ' + S.jumps.join(', ') : ''));
+        var anchorCSS = safe(function () { return getComputedStyle(document.body).getPropertyValue('overflow-anchor') || 'not supported'; });
+        line('scroll anchoring: ' + (R().scrollAnchoring === false ? 'off' : 'browser default') + ' (body ' + anchorCSS + '), guard ' +
+          (R().scrollGuard ? 'on' : 'off') + ', blocked ' + SG.blocked + ', shown again by the app ' + (S.shownAgain || 0) + ', kept in place ' + (S.keptCount || 0));
+        if (SG.log.length) {
+          line('script scrolls (latest):');
+          SG.log.forEach(function (e) { line('  ' + e.t + ' ' + e.body + (e.n > 1 ? ' (x' + e.n + ')' : '')); });
+        }
+        if (SW.log.length) {
+          line('posts moving in the page (latest):');
+          SW.log.forEach(function (e) { line('  ' + e); });
+        }
+        line('video bar: ' + vbDescribe());
         var rule = deadEndRule(S.lastPage || 'home') || {}, arts = qsa(rule.container || 'article');
         line(arts.length + ' posts on the page:');
         for (var j = 0; j < arts.length && j < 60; j++) {
@@ -1277,7 +1443,10 @@
     fn();
     if (!a || !a.isConnected || !a.getBoundingClientRect().height) return;
     var moved = a.getBoundingClientRect().top - before;
-    if (Math.abs(moved) > 0.5) { try { window.scrollBy(0, moved); } catch (e) { /* ignore */ } }
+    if (Math.abs(moved) > 0.5) {
+      S.keptCount = (S.keptCount || 0) + 1;
+      try { ownScroll('keep in place', function () { window.scrollBy(0, moved); }); } catch (e) { /* ignore */ }
+    }
   }
 
   // A hidden post can leave its row behind: the wrapper the site keeps around each post, with
@@ -1308,6 +1477,7 @@
   }
 
   function unmark(el) {
+    if (el.hasAttribute(HIDDEN)) S.shownAgain = (S.shownAgain || 0) + 1;
     el.removeAttribute(HIDDEN);
     el.style.removeProperty('display');
     el.__detoxKey = null;
@@ -1376,6 +1546,8 @@
         'touch-action:manipulation;transform:none!important}',
       '#detox-tabbar .detox-tab{flex:1 1 0!important;display:flex!important;align-items:center!important;' +
         'justify-content:center!important;overflow:hidden!important;cursor:pointer}'];
+    // no scroll anchoring (iOS 27's WebKit): the engine keeps what you're looking at in place itself
+    if (R().scrollAnchoring === false) out.push('html,body,body *{overflow-anchor:none!important}');
     list(R().hide).forEach(function (rule) {
       if (!active(rule)) return;
       var prefixes = [''];
@@ -1483,10 +1655,11 @@
 
     // The site sometimes reuses a hidden post's element for a different post: show it again
     // (it's re-checked just below).
+    var reshow = [];
     roots.forEach(function (root) {
       // a row whose hidden post is gone (the site put another post in it)
       var row = root.closest('[' + HIDDEN + '="row"]');
-      if (row && !(row.__detoxRowOf && row.contains(row.__detoxRowOf) && row.__detoxRowOf.hasAttribute(HIDDEN))) unmark(row);
+      if (row && !(row.__detoxRowOf && row.contains(row.__detoxRowOf) && row.__detoxRowOf.hasAttribute(HIDDEN))) reshow.push(row);
       // an invisible one too
       var veiled = root.closest('[data-detox-veil]');
       if (veiled && veiled.__detoxVeilKey && veiled.__detoxVeilKey.charAt(0) === '/') {
@@ -1497,11 +1670,22 @@
       if (!held || !held.__detoxKey || held.__detoxKey.charAt(0) !== '/') return;
       var now = itemKey(held);
       if (now && now.charAt(0) === '/' && now !== held.__detoxKey) {
-        unmark(held);
-        if (held.__detoxRow && held.__detoxRow.getAttribute(HIDDEN) === 'row') unmark(held.__detoxRow);
+        reshow.push(held);
+        if (held.__detoxRow && held.__detoxRow.getAttribute(HIDDEN) === 'row') reshow.push(held.__detoxRow);
       }
     });
 
+    // Shown again first (the checks below skip anything hidden), then re-checked and hidden.
+    // A post shown again above the screen pushes everything down: then the page moves with it
+    // (since build 361 WebKit's own scroll anchoring is off on Instagram, and nothing else would).
+    if (reshow.length) keepInPlace(function () {
+      reshow.forEach(function (el) { if (el.hasAttribute(HIDDEN)) unmark(el); });
+      checkAndHide(roots, textRules, childRules, contRules, endOn);
+    });
+    else checkAndHide(roots, textRules, childRules, contRules, endOn);
+  }
+
+  function checkAndHide(roots, textRules, childRules, contRules, endOn) {
     var hide = [];
     if (endOn) roots.forEach(function (root) {
       var item = afterEnd(root);
@@ -2617,7 +2801,9 @@
       var r = n.getBoundingClientRect();
       if (r.height <= 0 || r.bottom > 0) return;   // the notice is still on screen (or below it)
       var y = (window.scrollY || 0) + r.bottom - ((window.innerHeight || 800) - 120);   // 120 ≈ the tab bar plus air
-      try { window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' }); } catch (e) { window.scrollTo(0, Math.max(0, y)); }
+      ownScroll('back to the end', function () {
+        try { window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' }); } catch (e) { window.scrollTo(0, Math.max(0, y)); }
+      });
     }, 450);
   }
 
@@ -2674,7 +2860,7 @@
   function scTop(sc) { return isDocScroller(sc) ? (window.scrollY || 0) : sc.scrollTop; }
   function scViewTop(sc) { return isDocScroller(sc) ? 0 : sc.getBoundingClientRect().top; }
   function scViewH(sc) { return isDocScroller(sc) ? (window.innerHeight || 800) : sc.clientHeight; }
-  function scSet(sc, y) { if (isDocScroller(sc)) window.scrollTo(0, y); else sc.scrollTop = y; }
+  function scSet(sc, y) { ownScroll('blank end', function () { if (isDocScroller(sc)) window.scrollTo(0, y); else sc.scrollTop = y; }); }
 
   function dropBlankEnd() {
     if (BE.note && BE.note.parentNode) BE.note.parentNode.removeChild(BE.note);
@@ -3112,6 +3298,290 @@
     setTimeout(function () { if (d.parentNode) d.parentNode.removeChild(d); }, 900);
   }
 
+  // ---- Instagram: a bar to move through a video
+  // Instagram's web feed has no way to move through a video (a reel from someone you follow, a
+  // post's video). The video in view gets a thin line along its bottom showing how far it has got.
+  // Touching the bottom strip of the video and sliding along it moves through the video (the time
+  // shows above the bar, the picture follows the finger); a tap jumps to that spot. The strip
+  // leaves the corners free for Instagram's mute and tag buttons. The bar is the app's own element
+  // on <body>, outside Instagram's feed list (a node of ours inside the list threw off Instagram's
+  // layout, build 351): it scrolls with the page and is re-placed when the video moves.
+  var VB = { root: null, track: null, fill: null, knob: null, label: null, grip: null, v: null, rect: null,
+             touch: null, raf: 0, limits: null, limitsAt: 0, log: [], idle: null, on: false };
+  var VB_H = 30, VB_SIDE = 52;
+
+  function videoBarRule() {
+    var rule = R().videoBar;
+    if (!rule || !active(rule) || miniMode) return null;
+    return onPage(rule, S.lastPage || pageOf(location.pathname)) ? rule : null;
+  }
+
+  function vbLog(msg) {
+    VB.log.push(sgTime() + ' ' + msg);
+    if (VB.log.length > 6) VB.log.shift();
+  }
+
+  function vbBuild() {
+    if (!document.body) return null;
+    if (!VB.root) {
+      var root = document.createElement('div');
+      root.id = 'detox-vbar';
+      root.style.cssText = 'position:absolute;left:0;top:0;width:0;height:' + VB_H + 'px;margin:0;padding:0;z-index:10;' +
+        'pointer-events:none;display:none';
+      var track = part(root, 'position:absolute;left:0;right:0;bottom:0;height:2px;background:rgba(255,255,255,0.35);' +
+        'box-shadow:0 0 2px rgba(0,0,0,0.25);transition:height 0.15s');
+      var fill = part(track, 'position:absolute;left:0;top:0;bottom:0;width:0;background:#fff');
+      var knob = part(track, 'position:absolute;left:0;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;' +
+        'background:#fff;box-shadow:0 0 3px rgba(0,0,0,0.4);opacity:0;transition:opacity 0.15s');
+      var label = part(root, 'position:absolute;left:50%;bottom:18px;transform:translateX(-50%);padding:3px 9px;border-radius:11px;' +
+        'background:rgba(0,0,0,0.6);color:#fff;font:600 13px -apple-system,system-ui,sans-serif;font-variant-numeric:tabular-nums;' +
+        'white-space:nowrap;opacity:0;transition:opacity 0.15s', '');
+      var grip = part(root, 'position:absolute;left:' + VB_SIDE + 'px;right:' + VB_SIDE + 'px;bottom:0;height:' + VB_H + 'px;' +
+        'pointer-events:auto;touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none');
+      grip.addEventListener('touchstart', vbStart, { passive: false });
+      grip.addEventListener('touchmove', vbMove, { passive: false });
+      grip.addEventListener('touchend', vbEnd, { passive: false });
+      grip.addEventListener('touchcancel', vbCancel, { passive: false });
+      VB.root = root; VB.track = track; VB.fill = fill; VB.knob = knob; VB.label = label; VB.grip = grip;
+    }
+    if (VB.root.parentNode !== document.body) document.body.appendChild(VB.root);
+    return VB.root;
+  }
+
+  // Instagram's own bars at the top and bottom of the screen (the video bar never shows under them)
+  function vbLimits() {
+    var now = Date.now();
+    if (VB.limits && now - VB.limitsAt < 1500) return VB.limits;
+    var vh = window.innerHeight || 800, vw = window.innerWidth || 390, top = 0, bottom = vh;
+    var t = fixedBarAt(vw / 2, 3), b = fixedBarAt(vw / 2, vh - 3);
+    if (t) top = Math.max(top, t.bottom);
+    if (b) bottom = Math.min(bottom, b.top);
+    VB.limits = { top: top, bottom: bottom };
+    VB.limitsAt = now;
+    return VB.limits;
+  }
+
+  function topmostAt(x, y) {
+    var els = [];
+    try { els = document.elementsFromPoint ? document.elementsFromPoint(x, y) : [document.elementFromPoint(x, y)]; } catch (e) { return null; }
+    for (var i = 0; i < els.length; i++) {
+      if (els[i] && !(VB.root && VB.root.contains(els[i]))) return els[i];
+    }
+    return null;
+  }
+
+  function fixedBarAt(x, y) {
+    for (var a = topmostAt(x, y); a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+      var pos = getComputedStyle(a).position;
+      if (pos !== 'fixed' && pos !== 'sticky') continue;
+      var r = a.getBoundingClientRect();
+      return r.height < (window.innerHeight || 800) * 0.4 ? r : null;   // a bar, not a layer over the whole screen
+    }
+    return null;
+  }
+
+  // the video most in view (one that's playing first), never one Instagram moved off to the side
+  // (a carousel's other slides) or one the app hid
+  function vbPick() {
+    var lim = vbLimits(), vh = window.innerHeight || 800, vw = window.innerWidth || 390, best = null, score = 0;
+    var vids = document.getElementsByTagName('video');
+    for (var i = 0; i < vids.length; i++) {
+      var v = vids[i], r = v.getBoundingClientRect();
+      if (r.width < 200 || r.height < 150 || r.left < -2 || r.right > vw + 2) continue;
+      var seen = Math.min(r.bottom, lim.bottom) - Math.max(r.top, lim.top);
+      if (seen < Math.min(r.height * 0.5, vh * 0.35)) continue;
+      if (v.closest('[' + HIDDEN + '],[data-detox-veil]')) continue;
+      var s = seen * r.width * (v.paused ? 1 : 4);
+      if (s > score) { score = s; best = v; }
+    }
+    return best;
+  }
+
+  // something else over the bar's spot (Instagram's tab bar or header, a sheet, a menu)
+  function vbCovered(v, r) {
+    var hit = topmostAt(r.left + r.width / 2, r.bottom - 4);
+    if (!hit) return true;
+    var box = v.closest('article');
+    if (!box) { box = v; for (var d = 0; d < 4 && box.parentElement; d++) box = box.parentElement; }
+    return !(hit === v || box.contains(hit));
+  }
+
+  function vbSoon() {
+    if (VB.raf || (!R().videoBar && !VB.root)) return;
+    var raf = window.requestAnimationFrame || function (f) { return setTimeout(f, 16); };
+    VB.raf = raf(function () {
+      VB.raf = 0;
+      try { vbPlace(); } catch (e) { noteError('videoBar', e); }
+    });
+  }
+
+  function vbPlace() {
+    var c = VB.touch;
+    var v = c ? c.v : (videoBarRule() && !document.hidden ? vbPick() : null);
+    if (v !== VB.v) vbFollow(v);
+    if (!v || !v.isConnected) { vbHide(); return; }
+    var d = v.duration, r = v.getBoundingClientRect(), lim = vbLimits();
+    var ok = isFinite(d) && d >= 1 && !v.webkitDisplayingFullscreen && r.width >= 200 &&
+      r.bottom <= lim.bottom + 1 && r.bottom - VB_H >= lim.top;
+    if (!c && (!ok || vbCovered(v, r))) { vbHide(); return; }
+    var root = vbBuild();
+    if (!root) return;
+    root.style.display = 'block';
+    root.style.width = r.width + 'px';
+    var side = Math.min(VB_SIDE, r.width * 0.15);
+    VB.grip.style.left = side + 'px';
+    VB.grip.style.right = side + 'px';
+    // where it should be on screen, whatever box it ends up placed against
+    var at = root.getBoundingClientRect();
+    var L = parseFloat(root.style.left) || 0, T = parseFloat(root.style.top) || 0;
+    if (Math.abs(at.left - r.left) > 0.5) root.style.left = (L + r.left - at.left) + 'px';
+    if (Math.abs(at.top - (r.bottom - VB_H)) > 0.5) root.style.top = (T + r.bottom - VB_H - at.top) + 'px';
+    VB.rect = r;
+    if (!c || !c.scrub) vbShow(v.currentTime, d);
+  }
+
+  function vbHide() {
+    if (VB.root && VB.root.style.display !== 'none') VB.root.style.display = 'none';
+    VB.rect = null;
+  }
+
+  function vbFollow(v) {
+    if (VB.v) {
+      VB.v.removeEventListener('timeupdate', vbTime);
+      VB.v.removeEventListener('durationchange', vbSoon);
+    }
+    VB.v = v;
+    if (v) {
+      v.addEventListener('timeupdate', vbTime);
+      v.addEventListener('durationchange', vbSoon);
+    }
+  }
+
+  function vbTime() {
+    if (VB.v && !(VB.touch && VB.touch.scrub)) vbShow(VB.v.currentTime, VB.v.duration);
+  }
+
+  function vbShow(t, d) {
+    if (!VB.fill) return;
+    var f = isFinite(d) && d > 0 ? Math.max(0, Math.min(1, t / d)) : 0;
+    VB.fill.style.width = (f * 100) + '%';
+    VB.knob.style.left = (f * 100) + '%';
+    if (VB.on) VB.label.textContent = clock(t) + ' / ' + clock(d);
+  }
+
+  function vbActive(on) {
+    clearTimeout(VB.idle);
+    VB.on = on;
+    if (!VB.track) return;
+    VB.track.style.height = on ? '5px' : '2px';
+    VB.knob.style.opacity = on ? '1' : '0';
+    VB.label.style.opacity = on ? '1' : '0';
+  }
+
+  function vbIdleSoon(ms) {
+    clearTimeout(VB.idle);
+    VB.idle = setTimeout(function () { vbActive(false); }, ms);
+  }
+
+  function vbTimeAt(v, x) {
+    var r = v.getBoundingClientRect(), d = v.duration;
+    if (!isFinite(d) || d <= 0 || r.width <= 0) return v.currentTime;
+    return Math.min(d - 0.1, Math.max(0, Math.min(1, (x - r.left) / r.width)) * d);
+  }
+
+  // the picture follows the finger: often where it's already loaded, now and then where it isn't
+  function vbPreview(c) {
+    var now = Date.now(), v = c.v, t = c.to, buffered = false;
+    if (c.previewTo !== null && Math.abs(t - c.previewTo) < 0.15) return;
+    try {
+      for (var i = 0; i < v.buffered.length; i++) if (t >= v.buffered.start(i) && t <= v.buffered.end(i)) { buffered = true; break; }
+    } catch (e) { buffered = false; }
+    if (now - c.previewAt < (buffered ? 90 : 450)) return;
+    c.previewAt = now;
+    c.previewTo = t;
+    try { if (buffered && v.fastSeek) v.fastSeek(t); else v.currentTime = t; } catch (e) { /* ignore */ }
+  }
+
+  function vbSeek(v, t) {
+    var d = v.duration;
+    if (!isFinite(d)) return;
+    try { v.currentTime = Math.max(0, Math.min(d - 0.1, t)); } catch (e) { /* ignore */ }
+  }
+
+  function vbStart(e) {
+    var v = VB.v;
+    VB.touch = null;
+    if (e.touches.length !== 1 || !v || !VB.rect) return;
+    var t = e.touches[0];
+    VB.touch = { v: v, x: t.clientX, y: t.clientY, t0: Date.now(), scrub: false, dead: false,
+                 from: v.currentTime, to: v.currentTime, previewAt: 0, previewTo: null };
+    e.stopPropagation();
+    vbActive(true);
+    vbShow(v.currentTime, v.duration);
+  }
+
+  function vbMove(e) {
+    var c = VB.touch;
+    if (!c || c.dead || !e.touches.length) return;
+    var t = e.touches[0], dx = t.clientX - c.x, dy = t.clientY - c.y;
+    if (!c.scrub) {
+      // up or down: it's the feed scrolling, not the bar
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { c.dead = true; vbActive(false); return; }
+      if (Math.abs(dx) < 6) return;
+      c.scrub = true;
+    }
+    if (e.cancelable) e.preventDefault();
+    e.stopPropagation();
+    c.to = vbTimeAt(c.v, t.clientX);
+    vbShow(c.to, c.v.duration);
+    vbPreview(c);
+  }
+
+  function vbEnd(e) {
+    var c = VB.touch;
+    VB.touch = null;
+    if (!c) return;
+    e.stopPropagation();
+    if (c.dead) { vbSoon(); return; }
+    var ct = e.changedTouches && e.changedTouches[0];
+    if (c.scrub) {
+      if (e.cancelable) e.preventDefault();
+      vbSeek(c.v, c.to);
+      vbLog('drag ' + clock(c.from) + ' -> ' + clock(c.to));
+    } else if (ct && Math.abs(ct.clientX - c.x) < 12 && Math.abs(ct.clientY - c.y) < 12 && Date.now() - c.t0 < 600) {
+      if (e.cancelable) e.preventDefault();   // no click on whatever is under the bar
+      var to = vbTimeAt(c.v, ct.clientX);
+      vbSeek(c.v, to);
+      vbShow(to, c.v.duration);
+      vbLog('tap ' + clock(c.from) + ' -> ' + clock(to));
+    }
+    vbIdleSoon(800);
+    vbSoon();
+  }
+
+  function vbCancel() {
+    var c = VB.touch;
+    VB.touch = null;
+    if (c && c.scrub) vbSeek(c.v, c.to);   // the finger got that far: keep it
+    vbIdleSoon(300);
+    vbSoon();
+  }
+
+  function vbDescribe() {
+    var v = VB.v, shown = VB.root && VB.root.style.display !== 'none';
+    var s = !R().videoBar ? 'off' : !videoBarRule() ? 'not on this page' : !v ? 'no video in view' :
+      'on the video at ' + Math.round(v.getBoundingClientRect().top) + ', ' + clock(v.currentTime) + ' of ' +
+      (isFinite(v.duration) ? clock(v.duration) : '?') + (shown ? ', shown' : ', hidden');
+    return s + (VB.log.length ? ' | ' + VB.log.join(', ') : '');
+  }
+
+  function setupVideoBar() {
+    window.addEventListener('scroll', vbSoon, { passive: true });
+    window.addEventListener('resize', function () { VB.limits = null; vbSoon(); });
+    ['play', 'playing', 'pause', 'loadedmetadata'].forEach(function (name) { document.addEventListener(name, vbSoon, true); });
+    setInterval(function () { if (videoBarRule() || (VB.root && VB.root.style.display !== 'none')) vbSoon(); }, 600);
+  }
+
   // ---- Unread private messages (for the app's home screen)
   // The count is the badge on the site's messages tab: its digits, or a "2 new" style label.
   function unreadCount() {
@@ -3183,7 +3653,7 @@
     // page in mid-change doesn't make it flicker.
     if (fit !== S.fit && (fit || fit === S.fitSeen)) {
       S.fit = fit;
-      if (fit && (window.scrollY || 0) > 0) window.scrollTo(0, 0);
+      if (fit && (window.scrollY || 0) > 0) ownScroll('app-like page', function () { window.scrollTo(0, 0); });
       post({ type: 'layout', fit: fit });
     }
     S.fitSeen = fit;
@@ -3326,6 +3796,7 @@
     }
     if (location.pathname === S.path) { schedule(); return; }
     S.path = location.pathname;
+    S.pathAt = Date.now();
     S.markers = {};
     S.markerAt = {};
     S.checks = new WeakMap();
@@ -3549,6 +4020,7 @@
   });
   if (S.site === 'youtube') setupPullDown();
   if (R().doubleTapLike) setupDoubleTap();
+  if (S.site === 'instagram' && !cfg.mini) setupVideoBar();
   if (R().skipStoryAds) {
     setInterval(function () { if (S.lastPage === 'stories' && !document.hidden) runStoryAds('stories'); }, 1000);
   }
@@ -3594,9 +4066,11 @@
     // big jumps between two scroll events close together, for the diagnostics (with the page's
     // height before and after: a feed that emptied and refilled shows as the height dropping)
     if (S.scrollAt && now - S.scrollAt < 120 && Math.abs(y - (S.scrollY || 0)) > 500) {
+      // and whether a script asked for it just before (who), or nothing did (the browser itself)
+      var ask = SG.last && now - SG.last.at < 150 ? ', ' + SG.last.who + ' ' + SG.last.kind + (SG.last.block ? ' (blocked)' : '') + ' just before' : ', no script scroll';
       (S.jumps = S.jumps || []).push(new Date().toTimeString().slice(0, 8) + ' ' + Math.round(S.scrollY) + ' -> ' + Math.round(y) +
         ' (page ' + Math.round(S.docH || 0) + ' -> ' + Math.round(h) + ' tall, ' + document.getElementsByTagName('article').length + ' posts' +
-        (endSettle.touching ? ', finger down' : '') + ')');
+        (endSettle.touching ? ', finger down' : '') + ask + ')');
       if (S.jumps.length > 12) S.jumps.shift();
     }
     S.scrollAt = now;
@@ -3608,6 +4082,46 @@
       S.veilTimer = setTimeout(function () { try { settleVeils(); } catch (e) { /* ignore */ } }, 450);
     }
   }, { passive: true });
+  // A post on the screen that moves in the page (something above it changed size) moves on the
+  // screen too, unless the page moves with it. Checked every 250 ms on Instagram's home feed, for
+  // the diagnostics: a move nothing made up for is a jump you see with no change in the scroll
+  // position (the scroll-jump lines above can't show those).
+  var SW = { el: null, y: 0, sy: 0, h: 0, n: 0, shown: 0, kept: 0, log: [] };
+  function shiftWatch() {
+    if (S.site !== 'instagram' || S.lastPage !== 'home' || document.hidden || miniMode) { SW.el = null; return; }
+    var sy = window.scrollY || 0, vh = window.innerHeight || 800, vw = window.innerWidth || 390;
+    var se = document.scrollingElement || document.documentElement, h = se ? se.scrollHeight : 0;
+    var n = document.getElementsByTagName('article').length;
+    var r = SW.el && SW.el.isConnected ? SW.el.getBoundingClientRect() : null;
+    if (r && r.height > 0) {
+      var moved = r.top + sy - SW.y, seen = moved - (sy - SW.sy);
+      if (Math.abs(moved) > 150) {
+        var shown = (S.shownAgain || 0) - SW.shown;
+        SW.log.push(sgTime() + ' a post on screen moved ' + Math.round(moved) + ' in the page, ' +
+          (Math.abs(seen) < 40 ? 'the page moved with it' : 'seen moving ' + Math.round(seen)) +
+          ' (page ' + Math.round(SW.h) + ' -> ' + Math.round(h) + ' tall, ' + SW.n + ' -> ' + n + ' posts' +
+          (shown ? ', ' + shown + ' shown again by the app' : '') + ((S.keptCount || 0) !== SW.kept ? ', app kept in place' : '') +
+          (endSettle.touching ? ', finger down' : '') + ')');
+        if (SW.log.length > 12) SW.log.shift();
+      }
+    }
+    // keep following the same post while it's near the middle of the screen
+    if (!r || r.height <= 0 || r.bottom < vh * 0.2 || r.top > vh * 0.8) {
+      var hit = null;
+      try { hit = document.elementFromPoint(vw / 2, vh / 2); } catch (e) { hit = null; }
+      var art = hit && hit.closest ? hit.closest('article') : null;
+      SW.el = art && !art.closest('[' + HIDDEN + '],[data-detox-veil]') ? art : null;
+      r = SW.el ? SW.el.getBoundingClientRect() : null;
+    }
+    if (SW.el && r) SW.y = r.top + sy;
+    SW.sy = sy;
+    SW.h = h;
+    SW.n = n;
+    SW.shown = S.shownAgain || 0;
+    SW.kept = S.keptCount || 0;
+  }
+  if (S.site === 'instagram') setInterval(function () { try { shiftWatch(); } catch (e) { /* diagnostics only */ } }, 250);
+
   window.addEventListener('touchstart', function () { endSettle.touching = true; clearTimeout(endSettle.timer); }, { passive: true, capture: true });
   ['touchend', 'touchcancel'].forEach(function (name) {
     window.addEventListener(name, function (e) {
