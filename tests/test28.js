@@ -455,6 +455,40 @@ function setup(opts) {
     ok(t2.win.localStorage.getItem('detox-ig-sound') === '1', 'a tap elsewhere, then Instagram mutes: not taken as your choice');
   }
 
+  console.log('Instagram while you\'re on another site');
+  {
+    const t = setup({ storage: '1' });
+    const r = t.makeRow({ id: 'AW', video: {} });
+    t.feed.appendChild(t.makeRow({ id: 'AW0' }));
+    t.feed.appendChild(r);
+    await t.settle();
+    const V = r._video;
+    V.pause = function () { V._pause(); };
+    t.userScroll(411 + 700 - 150);
+    V._play();
+    await sleep(400);
+    ok(!V.paused && !V.muted, 'on Instagram: the video plays with your sound');
+    t.win.__detox.leave(false);              // you switch to YouTube
+    ok(V.paused, 'switching away pauses it');
+    V._play();                               // Instagram's autoplay starts it again in the hidden page
+    await sleep(50);
+    ok(V.paused, 'Instagram starting it again while you\'re away: paused at once');
+    V.muted = true;
+    await sleep(1600);
+    ok(V.muted, 'and the app doesn\'t give it sound while you\'re away');
+    t.win.__detox.cameBack();                // back on Instagram
+    V._play();
+    await sleep(1600);
+    ok(!V.paused && !V.muted, 'back on Instagram: it plays, with your sound again');
+    t.win.__detox.leave(false);
+    const ev = new t.win.Event('touchstart', { bubbles: true });
+    ev.touches = [{ clientX: 10, clientY: 10 }];
+    t.win.dispatchEvent(ev);                 // a finger on the page: it's the one on screen
+    V._play();
+    await sleep(50);
+    ok(!V.paused, 'a touch on the page lifts it (never stuck)');
+  }
+
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(2); });

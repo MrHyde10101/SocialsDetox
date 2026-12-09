@@ -322,7 +322,10 @@ final class WebViewStore: NSObject, ObservableObject {
         if site == .youtube {
             run("window.__detox && window.__detox.cameBack && window.__detox.cameBack();", in: views[.youtube])
             run("window.__detox && window.__detox.cameBack && window.__detox.cameBack();", in: miniView)
+        } else {
+            run("window.__detox && window.__detox.cameBack && window.__detox.cameBack();", in: views[site])
         }
+        updateMediaHold()
         if site != .youtube, previous == .youtube { note("switched to \(site.title): \(prefs.pip ? "a playing video plays on" : "video paused")") }
         checkAlive(site)
     }
@@ -690,7 +693,30 @@ final class WebViewStore: NSObject, ObservableObject {
 
     // Notification Center / Control Center only make the app "inactive": the video keeps playing.
     // Leaving: the page remembers a video you're watching that's playing.
+    // MARK: - Sound from the other sites
+
+    /// Instagram and Facebook can't play anything while you're somewhere else: another site in the
+    /// app, or outside the app. Their own autoplay started a paused video again in the hidden page,
+    /// with the sound on since build 381 (the app gives every video the sound you chose), so it played
+    /// over YouTube, and YouTube's sound then didn't carry on when leaving the app (Yali, Dec 9: "I
+    /// was in Instagram and listened to audio, and then when I moved to YouTube it didn't really
+    /// mute"). WebKit's own suspension holds every video and sound in that web view, new ones too,
+    /// until it's lifted on coming back. YouTube is never held: its sound plays on by choice.
+    private var appInactive = false
+    private var mediaHeld: [Site: Bool] = [:]
+
+    private func updateMediaHold() {
+        for (site, webView) in views where site != .youtube {
+            let hold = appInactive || site != activeSite
+            if mediaHeld[site] == hold { continue }
+            mediaHeld[site] = hold
+            webView.setAllMediaPlaybackSuspended(hold, completionHandler: nil)
+        }
+    }
+
     @objc private func appWillResignActive() {
+        appInactive = true
+        updateMediaHold()
         for webView in [views[.youtube], miniView] {
             run("window.__detox && window.__detox.backgrounding && window.__detox.backgrounding();", in: webView)
         }
@@ -710,6 +736,8 @@ final class WebViewStore: NSObject, ObservableObject {
     }
 
     @objc private func appDidBecomeActive() {
+        appInactive = false
+        updateMediaHold()
         for webView in [views[.youtube], miniView] {
             run("window.__detox && window.__detox.foregrounded && window.__detox.foregrounded();", in: webView)
         }

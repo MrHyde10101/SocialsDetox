@@ -641,6 +641,10 @@
     });
     S.awayVideo = keep;
     S.awayAt = Date.now();
+    // Instagram and Facebook: nothing plays again until you're back (their own autoplay restarted
+    // a paused video in the hidden page, with sound since 381, over YouTube's; Yali, Dec 9). The app
+    // also holds the whole web view's media natively; this is the page's own backstop.
+    if (S.site !== 'youtube' && !cfg.mini) S.away = true;
     if (keep) {
       vl('another site in the app: the video plays on');
       clearInterval(S.awayTimer);
@@ -658,8 +662,18 @@
   // back on this site
   function cameBack() {
     S.awayVideo = null;
+    S.away = false;
     clearInterval(S.awayTimer);
     return 'ok';
+  }
+  if (S.site !== 'youtube' && !cfg.mini) {
+    document.addEventListener('play', function (e) {
+      var m = e.target;
+      if (!S.away || !m || (m.tagName !== 'VIDEO' && m.tagName !== 'AUDIO')) return;
+      asApp('pause', function () { try { m.pause(); } catch (err) { /* ignore */ } });
+    }, true);
+    // a finger on this page means it's the one on screen (in case "back" never reached it)
+    window.addEventListener('touchstart', function () { S.away = false; }, { passive: true, capture: true });
   }
 
   // ---- Background sound
@@ -4019,7 +4033,7 @@
   }
 
   function sndSync() {
-    if (!sndRule() || SND.on === null || document.hidden) return;
+    if (!sndRule() || SND.on === null || document.hidden || S.away) return;
     var v = sndMain();
     if (!v) return;
     var want = !SND.on;   // muted or not
