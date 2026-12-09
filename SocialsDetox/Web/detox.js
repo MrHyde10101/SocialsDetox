@@ -99,7 +99,10 @@
   var BACK = { spot: null, run: null, timer: null };
   // the post you're looking at, kept in place (see holdCheck); scripted: how far script scrolls
   // that may have made up for a change already moved the page since the last check
-  var HOLD = { el: null, key: '', y: 0, h: 0, n: 0, scripted: 0, raf: 0, count: 0, total: 0, log: [], recent: [], pausedUntil: 0 };
+  var HOLD = { el: null, key: '', y: 0, h: 0, n: 0, scripted: 0, raf: 0, count: 0, total: 0, log: [], recent: [], pausedUntil: 0, wakeAt: 0, frames: 0 };
+  // when something last happened on the page (a touch, a scroll, the page changing, a video or a
+  // picture loading): the app's own checks on Instagram rest while nothing does (see holdWake)
+  var ACT = { at: Date.now() };
   function ownScroll(why, fn) {
     var prev = SG.why;
     SG.own++;
@@ -505,7 +508,10 @@
     }
     fdPlaceEnd(n);
   }
-  if (S.site === 'instagram' && !cfg.mini) setInterval(function () { try { fdShowEnd(); } catch (e) { /* ignore */ } }, 1000);
+  if (S.site === 'instagram' && !cfg.mini) setInterval(function () {
+    if (S.away || document.hidden || !FD.ended) return;
+    try { fdShowEnd(); } catch (e) { /* ignore */ }
+  }, 1000);
 
   // Where Instagram's content ends, in page coordinates: the lowest of <body>'s children, counting
   // what spills out of them (scrollHeight takes in a box's overflow), leaving out the app's own
@@ -716,6 +722,7 @@
     S.awayVideo = null;
     S.away = false;
     clearInterval(S.awayTimer);
+    activity();   // the app's checks on Instagram's feed wake up again
     return 'ok';
   }
   if (S.site !== 'youtube' && !cfg.mini) {
@@ -978,6 +985,7 @@
           }
           line('still visible besides the video: ' + (seen.length ? seen.join(' ; ') : 'nothing'));
         }
+        line('comment translation: ' + trDescribe());
         if (vlog.length) { line('page video log (latest):'); vlog.slice(-25).forEach(function (e) { line('  ' + e); }); }
       });
 
@@ -994,7 +1002,8 @@
         line('scroll anchoring: ' + (R().scrollAnchoring === false ? 'off' : 'browser default') + ' (body ' + anchorCSS + '), guard ' +
           (R().scrollGuard ? 'on' : 'off') + ', blocked ' + SG.blocked + ', shown again by the app ' + (S.shownAgain || 0) + ', kept in place ' + (S.keptCount || 0));
         line('post held in place: ' + (R().holdPost ? 'on' : 'off') + ', ' + HOLD.count + ' times, ' + Math.round(HOLD.total) + ' px in all' +
-          (HOLD.pausedUntil > Date.now() ? ', paused now' : ''));
+          (HOLD.pausedUntil > Date.now() ? ', paused now' : '') + ' | checked in ' + HOLD.frames + ' frames, ' + (HOLD.raf ? 'awake' : 'resting') +
+          ', last activity ' + Math.round((Date.now() - ACT.at) / 1000) + ' s ago' + (S.away ? ', another site is open' : ''));
         if (HOLD.log.length) {
           line('held in place (latest, 100 px or more):');
           HOLD.log.forEach(function (e) { line('  ' + e); });
@@ -4041,7 +4050,15 @@
     window.addEventListener('scroll', vbSoon, { passive: true });
     window.addEventListener('resize', function () { VB.limits = null; vbSoon(); });
     ['play', 'playing', 'pause', 'loadedmetadata'].forEach(function (name) { document.addEventListener(name, vbSoon, true); });
-    setInterval(function () { if (videoBarRule() || (VB.root && VB.root.style.display !== 'none')) vbSoon(); }, 600);
+    // the line moves along while a video plays; with nothing playing and nothing happening there's
+    // nothing to redraw (build 451: up to 441 it looked every 600 ms on the feed regardless)
+    setInterval(function () {
+      if (S.away || document.hidden) return;   // another site, or the app in the background
+      var shown = VB.root && VB.root.style.display !== 'none';
+      if (!videoBarRule()) { if (shown) vbSoon(); return; }   // left the page: it goes
+      var playing = VB.v && VB.v.isConnected && !VB.v.paused;
+      if (playing || Date.now() - ACT.at < 2000) vbSoon();
+    }, 600);
   }
 
   // ---- Instagram: sound on stays on, sound off stays off
@@ -4605,6 +4622,230 @@
     } catch (e) { return false; }
   }
 
+  // ------------------------------------------------------------ YouTube: translate comments
+  // YouTube's app has "Translate to English" under comments in other languages; its mobile site
+  // doesn't (Yali, Dec 9). The app adds it, the way other apps built on YouTube's mobile site do:
+  // the page hands the comments' text to the app, which tells which are in a language other than
+  // English or Hebrew (Apple's language recognizer, on the phone); only those get the button. A
+  // tap asks the app for the translation (Apple's on-device translation when that language is
+  // downloaded on the phone, else Google Translate) and shows it in place of the comment's text;
+  // "See original" puts YouTube's own text back. The text sits inside YouTube's button that opens
+  // the replies, so a tap on the app's button is kept from YouTube: it's handled first, at the
+  // window, and goes no further. Written with textContent only (YouTube enforces Trusted Types).
+  // ("commentTranslate" in the filters: {comments, text, label, original, busy, failed}; absent = off)
+  var TR_COMMENTS = 'ytm-comment-renderer, ytm-comment-view-model';
+  var TR_TEXT = '.YtmCommentRendererText, .comment-text, #content-text';
+  var TR = { n: 0, items: {}, timer: 0, sent: 0, offered: 0, done: 0, failed: 0, touch: null, toggledAt: 0 };
+
+  function trRule() {
+    var r = R().commentTranslate;
+    return S.site === 'youtube' && !cfg.mini && r ? r : null;
+  }
+
+  // a selector list from the filters (one selector per string), or the built-in one
+  function trSel(x, fallback) {
+    return Array.isArray(x) && x.length ? x.join(', ') : (typeof x === 'string' && x ? x : fallback);
+  }
+
+  function trLabels(rule) {
+    return {
+      idle: rule.label || 'Translate to English',
+      shown: rule.original || 'See original',
+      busy: rule.busy || 'Translating…',
+      failed: rule.failed || 'Couldn’t translate · Try again'
+    };
+  }
+
+  function trSoon() {
+    if (TR.timer || !trRule()) return;
+    TR.timer = setTimeout(function () {
+      TR.timer = 0;
+      try { trScan(); } catch (e) { noteError('translate', e); }
+    }, 400);
+  }
+
+  function trRaw(el) { return String(el.innerText || el.textContent || '').trim(); }
+
+  function trForget(it) {
+    clearTimeout(it.busyTimer);
+    if (it.btn) it.btn.remove();
+    if (it.el.getAttribute('data-detox-tr') === it.id) it.el.removeAttribute('data-detox-tr');
+    delete TR.items[it.id];
+  }
+
+  function trScan() {
+    var rule = trRule();
+    if (!rule) return;
+    var comments = trSel(rule.comments, TR_COMMENTS), textSel = trSel(rule.text, TR_TEXT);
+    Object.keys(TR.items).forEach(function (id) {
+      var it = TR.items[id];
+      if (!it.el.isConnected) { trForget(it); return; }
+      // YouTube redrew the comment's insides: the button goes back under the text
+      if (it.btn && !it.btn.isConnected) it.el.insertAdjacentElement('afterend', it.btn);
+    });
+    if (!document.querySelector(comments)) return;
+    var els = qsa(textSel), batch = [], more = false;
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (!el.closest(comments) || el.closest('.detox-tr')) continue;
+      var up = el.parentElement && el.parentElement.closest(textSel);
+      if (up && up.closest(comments) === el.closest(comments)) continue;   // inside another match: the outer one counts
+      var raw = trRaw(el), text = norm(raw), id = el.getAttribute('data-detox-tr'), it = id && TR.items[id];
+      if (it) {
+        if (text === it.text || text === it.shownText) continue;
+        trForget(it);   // YouTube reused this element for another comment
+      }
+      if (text.length < 2) continue;
+      if (batch.length >= 40) { more = true; break; }
+      id = String(++TR.n);
+      el.setAttribute('data-detox-tr', id);
+      TR.items[id] = { id: id, el: el, raw: raw, text: text, shownText: null, state: 'new', btn: null, orig: null, lang: '' };
+      batch.push({ id: id, text: raw.slice(0, 600) });
+    }
+    if (batch.length) {
+      TR.sent += batch.length;
+      post({ type: 'commentLangs', items: batch });
+    }
+    if (more) trSoon();
+  }
+
+  function trLabel(it) {
+    var rule = trRule();
+    if (!it.btn || !rule) return;
+    var labels = trLabels(rule), want = labels[it.state] || labels.idle;
+    if (it.btn.textContent !== want) it.btn.textContent = want;
+    it.btn.setAttribute('data-state', it.state);
+  }
+
+  // the app's answer: for each comment, the language to translate from ('' = no button)
+  function trOffer(map) {
+    var rule = trRule();
+    if (!rule || !map) return 'off';
+    Object.keys(map).forEach(function (id) {
+      var it = TR.items[id];
+      if (!it || !it.el.isConnected || it.btn) return;
+      if (!map[id]) { it.state = 'native'; return; }
+      it.lang = String(map[id]);
+      it.state = 'idle';
+      var b = document.createElement('span');
+      b.className = 'detox-tr';
+      b.setAttribute('role', 'button');
+      b.setAttribute('data-detox-tr-for', id);
+      it.btn = b;
+      trLabel(it);
+      it.el.insertAdjacentElement('afterend', b);
+      TR.offered++;
+    });
+    return 'ok';
+  }
+
+  function trShow(it) {
+    if (!it.orig) it.orig = Array.prototype.map.call(it.el.childNodes, function (n) { return n.cloneNode(true); });
+    it.el.textContent = it.translated;
+    it.shownText = norm(it.translated);
+    it.state = 'shown';
+    trLabel(it);
+  }
+
+  function trRestore(it) {
+    if (it.orig) {
+      var nodes = it.orig;
+      it.orig = null;
+      while (it.el.firstChild) it.el.removeChild(it.el.firstChild);
+      nodes.forEach(function (n) { it.el.appendChild(n); });
+    }
+    it.state = 'idle';
+    trLabel(it);
+  }
+
+  function trToggle(it) {
+    if (!it || !trRule() || it.state === 'busy') return;
+    if (it.state === 'shown') { trRestore(it); return; }
+    if (it.translated) { trShow(it); return; }
+    it.state = 'busy';
+    trLabel(it);
+    post({ type: 'translateComment', id: it.id, text: it.raw.slice(0, 5000), lang: it.lang || '' });
+    clearTimeout(it.busyTimer);
+    // no answer at all: a tap can try again
+    it.busyTimer = setTimeout(function () { if (it.state === 'busy') { it.state = 'failed'; trLabel(it); } }, 20000);
+  }
+
+  function trDone(id, text) {
+    var it = TR.items[id];
+    if (!it) return 'gone';
+    clearTimeout(it.busyTimer);
+    if (!text) {
+      it.state = 'failed';
+      TR.failed++;
+      trLabel(it);
+      return 'failed';
+    }
+    it.translated = String(text);
+    TR.done++;
+    if (it.el.isConnected) trShow(it);
+    return 'ok';
+  }
+
+  function trButtonOf(e) {
+    var t = e.target;
+    if (t && t.nodeType !== 1) t = t.parentElement;
+    return t && t.closest ? t.closest('.detox-tr') : null;
+  }
+
+  function trItemOf(b) { return b ? TR.items[b.getAttribute('data-detox-tr-for')] : null; }
+
+  function setupCommentTranslate() {
+    if (TR.setup || !trRule()) return;
+    TR.setup = true;
+    var st = document.createElement('style');
+    st.id = 'detox-tr-style';
+    st.textContent = '.detox-tr{display:block;width:fit-content;margin:6px 0 2px;padding:2px 0;font-size:12px;line-height:16px;' +
+      'font-weight:500;color:inherit;opacity:.62;-webkit-user-select:none;user-select:none;cursor:pointer}' +
+      '.detox-tr[data-state="busy"]{opacity:.42}';
+    (document.head || document.documentElement).appendChild(st);
+    // Taps on the app's button: YouTube never sees them (its button around the text would open
+    // the replies). The finger can still scroll the comments from there (nothing is prevented
+    // until it lifts).
+    window.addEventListener('touchstart', function (e) {
+      var b = trButtonOf(e), t = e.touches && e.touches[0];
+      TR.touch = b && t && e.touches.length === 1 ? { b: b, x: t.clientX, y: t.clientY, at: Date.now() } : null;
+      if (b) e.stopImmediatePropagation();
+    }, { capture: true, passive: true });
+    window.addEventListener('touchend', function (e) {
+      var start = TR.touch, b = trButtonOf(e);
+      TR.touch = null;
+      if (!b && !start) return;
+      e.stopImmediatePropagation();
+      if (e.cancelable) e.preventDefault();   // no click after it
+      var c = e.changedTouches && e.changedTouches[0];
+      if (start && c && Math.abs(c.clientX - start.x) < 10 && Math.abs(c.clientY - start.y) < 10 && Date.now() - start.at < 800) {
+        TR.toggledAt = Date.now();
+        trToggle(trItemOf(start.b));
+      }
+    }, { capture: true, passive: false });
+    window.addEventListener('touchcancel', function () { TR.touch = null; }, { capture: true, passive: true });
+    ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click'].forEach(function (name) {
+      window.addEventListener(name, function (e) {
+        var b = trButtonOf(e);
+        if (!b) return;
+        e.stopImmediatePropagation();
+        if (name !== 'click') return;
+        e.preventDefault();
+        // a click with no touch before it (VoiceOver, a keyboard)
+        if (Date.now() - TR.toggledAt > 700) { TR.toggledAt = Date.now(); trToggle(trItemOf(b)); }
+      }, true);
+    });
+    trSoon();
+  }
+
+  function trDescribe() {
+    var rule = trRule();
+    if (!rule) return 'off';
+    var comments = qsa(trSel(rule.comments, TR_COMMENTS)).length, texts = qsa(trSel(rule.text, TR_TEXT)).length;
+    return 'on, ' + comments + ' comments and ' + texts + ' comment texts on the page now; sent ' + TR.sent + ' to the app, ' +
+      TR.offered + ' got the button, translated ' + TR.done + ', failed ' + TR.failed;
+  }
+
   // ------------------------------------------------------------ wiring
   if (redirect(location.href, true)) return;
 
@@ -4634,6 +4875,7 @@
   if (R().doubleTapLike) setupDoubleTap();
   if (S.site === 'instagram' && !cfg.mini) setupVideoBar();
   if (S.site === 'instagram' && !cfg.mini) setupKeepSound();
+  if (S.site === 'youtube' && !cfg.mini) setupCommentTranslate();
   if (R().skipStoryAds) {
     setInterval(function () { if (S.lastPage === 'stories' && !document.hidden) runStoryAds('stories'); }, 1000);
   }
@@ -4666,7 +4908,12 @@
   changed();
   new MutationObserver(function (records) {
     try { quickScan(records); } catch (e) { /* never break the page */ }
-    if (HOLD.el || HOLD.raf) holdSafe();   // Instagram changed the feed: the post you're on stays put
+    if (S.site === 'instagram' && !cfg.mini) {
+      ACT.at = Date.now();
+      if (HOLD.el || HOLD.raf) holdSafe();   // Instagram changed the feed: the post you're on stays put
+      holdWake();
+    }
+    if (TR.setup) trSoon();
     schedule();
   }).observe(document.documentElement, { childList: true, subtree: true });
   document.addEventListener('visibilitychange', function () {
@@ -4702,7 +4949,8 @@
   // position (the scroll-jump lines above can't show those).
   var SW = { el: null, y: 0, sy: 0, h: 0, n: 0, shown: 0, kept: 0, log: [] };
   function shiftWatch() {
-    if (S.site !== 'instagram' || S.lastPage !== 'home' || document.hidden || miniMode) { SW.el = null; return; }
+    // (resting while nothing happens, or while Instagram isn't the site you're on: build 451)
+    if (S.site !== 'instagram' || S.lastPage !== 'home' || document.hidden || miniMode || S.away || Date.now() - ACT.at > 3000) { SW.el = null; return; }
     var sy = window.scrollY || 0, vh = window.innerHeight || 800, vw = window.innerWidth || 390;
     var se = document.scrollingElement || document.documentElement, h = se ? se.scrollHeight : 0;
     var n = document.getElementsByTagName('article').length;
@@ -4895,18 +5143,63 @@
     try { holdCheck(); } catch (e) { HOLD.el = null; noteError('hold', e); }
   }
 
-  function holdFrame() {
-    HOLD.raf = 0;
-    if (S.site !== 'instagram' || cfg.mini || !R().holdPost) return;
-    holdSafe();
+  // Every frame, but only while something is happening (build 451). Up to 441 the loop ran every
+  // frame for as long as Instagram was open: reading a post, on a profile, even with Instagram in
+  // the background behind YouTube (the web views all stay alive). WebKit's own advice on power is
+  // to bring idle work to zero: no timers or animation frames when nothing changes. Now a touch,
+  // a scroll, a change to the page, a video or a picture loading wakes it, and it goes back to
+  // sleep 1.5 s after the last of those; a single check a second stays while you're on the feed.
+  // Never on other pages, nor while Instagram isn't the site you're on.
+  function holdLoopOK() {
+    return holdOn() && !S.away;
+  }
+
+  function holdWake() {
+    HOLD.wakeAt = Date.now();
+    if (HOLD.raf || !holdLoopOK()) return;
     var raf = window.requestAnimationFrame || function (f) { return setTimeout(f, 16); };
     HOLD.raf = raf(holdFrame);
   }
+
+  function holdFrame() {
+    HOLD.raf = 0;
+    if (!holdLoopOK()) return;
+    holdSafe();
+    HOLD.frames++;
+    if (Date.now() - HOLD.wakeAt > 1500) return;   // nothing happening: no more frames until something does
+    var raf = window.requestAnimationFrame || function (f) { return setTimeout(f, 16); };
+    HOLD.raf = raf(holdFrame);
+  }
+
+  function activity() {
+    ACT.at = Date.now();
+    if (S.site === 'instagram' && !cfg.mini) holdWake();
+  }
+
   if (S.site === 'instagram' && !cfg.mini) {
-    holdFrame();
-    // frames stop while the app is in the background, and with no "holdPost" the loop ends:
-    // started again when the page shows or the filters arrive
-    setInterval(function () { if (!HOLD.raf && R().holdPost && !document.hidden) holdFrame(); }, 1000);
+    holdWake();
+    setInterval(function () { if (!HOLD.raf && holdLoopOK()) holdSafe(); }, 1000);
+    window.addEventListener('scroll', activity, { passive: true });
+    window.addEventListener('resize', activity, { passive: true });
+    ['touchstart', 'touchmove', 'touchend'].forEach(function (name) {
+      window.addEventListener(name, activity, { passive: true, capture: true });
+    });
+    // pictures and videos don't bubble these, but the document sees them on the way down
+    ['load', 'loadedmetadata', 'play', 'playing', 'pause', 'ended', 'transitionend', 'animationend'].forEach(function (name) {
+      document.addEventListener(name, activity, { passive: true, capture: true });
+    });
+    document.addEventListener('visibilitychange', activity);
+    // Instagram's list grows or shrinks its spacers by their style, with no element added or
+    // taken away (the change the every-frame loop caught): that wakes it too. Not the app's own
+    // things (the video bar's line moves while a video plays).
+    try {
+      new MutationObserver(function (records) {
+        for (var i = 0; i < records.length; i++) {
+          var t = records[i].target, id = (t && t.id) || '';
+          if (id.indexOf('detox-') !== 0 && !(t.closest && t.closest('[id^="detox-"]'))) { activity(); return; }
+        }
+      }).observe(document.documentElement, { attributes: true, attributeFilter: ['style'], subtree: true });
+    } catch (e) { /* older engines */ }
   }
 
   window.addEventListener('touchstart', function () {
@@ -4967,7 +5260,11 @@
       installStyle();
       S.path = null;
       changed();
+      if (S.site === 'youtube' && !cfg.mini) setupCommentTranslate();   // filters that just turned it on
     },
+    // YouTube comments: which get "Translate to English", and the translations (from the app)
+    trOffer: trOffer,
+    trDone: trDone,
     outline: outline,
     diagnose: diagnose,
     // called by the app when the phone is turned sideways / upright

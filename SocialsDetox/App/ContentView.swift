@@ -22,8 +22,10 @@ struct ContentView: View {
                     // top (Instagram's search, YouTube's player) sat behind it (Yali, build 251). The
                     // strip there takes the page's top colour. At the bottom, edge-to-edge pages run
                     // under the home bar; app-like pages (Instagram messages) stay inside the safe area.
+                    // A site resting (Instagram or Facebook, a while after you left it) is out of the
+                    // window: WebKit suspends it until it's opened again (build 451).
                     let owner = store
-                    WebViewContainer(webView: store.webView(for: s), owns: { [weak owner] view in
+                    WebViewContainer(webView: store.webView(for: s), resting: store.isResting(s), owns: { [weak owner] view in
                         owner?.webView(for: s) === view
                     })
                         .ignoresSafeArea(.container, edges: edgeToEdge && !store.fitSafeArea.contains(s) ? [.bottom] : [])
@@ -82,7 +84,8 @@ struct ContentView: View {
         .statusBarHidden(clockClashes)
         .ignoresSafeArea(.keyboard)
         .onAppear {
-            store.preloadAll()
+            // the site you'll most likely open loads first (a quick action's, or the last one used)
+            store.preloadAll(first: quick.requested ?? lastSite)
             takeQuickAction()
         }
         .onChange(of: quick.requested) { takeQuickAction() }
@@ -182,13 +185,16 @@ struct WebViewContainer: UIViewRepresentable {
     let webView: WKWebView
     /// Set for the mini player: the page keeps a phone-wide layout and is drawn scaled down.
     var designWidth: CGFloat? = nil
+    /// Out of the window for now: a site you're not using, put to rest (WebKit suspends a web view
+    /// that isn't in a window). It keeps its page and its place, and comes back as it was.
+    var resting = false
     let owns: (WKWebView) -> Bool
 
     func makeUIView(context: Context) -> WebHostView {
         let host = WebHostView()
         host.backgroundColor = .clear
         host.designWidth = designWidth
-        if owns(webView) { host.attach(webView) }
+        if !resting, owns(webView) { host.attach(webView) }
         return host
     }
 
@@ -197,7 +203,11 @@ struct WebViewContainer: UIViewRepresentable {
             host.designWidth = designWidth
             host.setNeedsLayout()
         }
-        if webView.superview !== host, owns(webView) { host.attach(webView) }
+        if resting {
+            if webView.superview === host { webView.removeFromSuperview() }
+        } else if webView.superview !== host, owns(webView) {
+            host.attach(webView)
+        }
     }
 }
 

@@ -60,6 +60,17 @@ final class WebViewStore: NSObject, ObservableObject {
     }
 
     let filters = FilterEngine()
+    /// "Translate to English" under YouTube comments (see CommentTranslator).
+    private let translator = CommentTranslator()
+    /// Instagram and Facebook while you're on another site: out of the window, where WebKit
+    /// suspends a page (no timers, animation frames or video) until it's shown again (build 451).
+    /// They were all kept in the window, invisible, and WebKit only rests a page that isn't in one
+    /// (its "inactive scheduling" applies to "a web view that's not in a window"), so the sites you
+    /// weren't using ran at full speed. YouTube stays: its sound and the mini player carry on.
+    @Published private(set) var resting: Set<Site> = []
+    /// Bumped to call off a rest that's on its way (like the toast's token).
+    private var restToken: [Site: Int] = [:]
+    static let restAfter: TimeInterval = 20
     private var views: [Site: WKWebView] = [:]
     private var miniView: WKWebView?
     /// The YouTube page you were browsing, kept while a video is open full size again
@@ -76,6 +87,9 @@ final class WebViewStore: NSObject, ObservableObject {
     private var adRules: WKContentRuleList?
     private var adSetupDone = false
     private var preloadRequested = false
+    /// The site loaded first at launch (the one you'll most likely open); the others follow.
+    private var preloadFirst: Site?
+    private var preloadedRest = false
     private var wentToBackground = false
     private var backgroundedAt: Date?
     private var externalOpenAt: Date?
@@ -250,6 +264,7 @@ final class WebViewStore: NSObject, ObservableObject {
 
     private func markReady(_ site: Site) {
         if !ready.contains(site) { ready.insert(site) }
+        if site == preloadFirst { preloadRest() }
     }
 
     private func site(of webView: WKWebView) -> Site? {
@@ -277,17 +292,31 @@ final class WebViewStore: NSObject, ObservableObject {
         supportDir.appendingPathComponent("icon-\(site.rawValue).png")
     }
 
-    /// Starts loading every site at launch, behind the chooser (after the ad blocker is ready, or 1.5 s).
-    func preloadAll() {
+    /// Starts loading at launch, behind the chooser (once the ad blocker is ready, or after 1.5 s):
+    /// first the site you'll most likely open (the last one you used, or the one a quick action
+    /// asked for), then the others once it's showing or 2 s later, so the three heavy pages don't
+    /// share the network and the processor while you wait for the first (build 451). Opening
+    /// another site starts it at once.
+    func preloadAll(first: Site?) {
         preloadRequested = true
+        preloadFirst = first
         if adSetupDone {
-            for site in Site.allCases { loadIfNeeded(site) }
+            preloadNow()
         } else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-                guard let self else { return }
-                for site in Site.allCases { self.loadIfNeeded(site) }
-            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.preloadNow() }
         }
+    }
+
+    private func preloadNow() {
+        guard preloadRequested else { return }
+        loadIfNeeded(preloadFirst ?? .instagram)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.preloadRest() }
+    }
+
+    private func preloadRest() {
+        guard preloadRequested, !preloadedRest else { return }
+        preloadedRest = true
+        for site in Site.allCases { loadIfNeeded(site) }
     }
 
     /// A fresh launch always starts on each site's home page.
@@ -305,14 +334,17 @@ final class WebViewStore: NSObject, ObservableObject {
         let previous = activeSite
         activeSite = site
         loadIfNeeded(site)
+        wake(site)
+        if let previous, previous != site { restLater(previous) }
         // A YouTube video you're watching plays on in another site of the app when "keep the sound
         // playing" is on, as it does when you leave the app (Yali, Dec 8); anything else pauses.
         let keep = prefs.pip ? "true" : "false"
         for (other, webView) in views {
             // Only one scroll view may claim "tap the status bar to scroll to top".
             webView.scrollView.scrollsToTop = (other == site)
-            // another site's video pauses (its sound would play over this one)
-            if other != site {
+            // another site's video pauses (its sound would play over this one); a resting site was
+            // told when it was left (a message would only wake its page for nothing)
+            if other != site, !resting.contains(other) {
                 run("window.__detox && window.__detox.leave(\(other == .youtube ? keep : "false"));", in: webView)
             }
         }
@@ -328,6 +360,30 @@ final class WebViewStore: NSObject, ObservableObject {
         updateMediaHold()
         if site != .youtube, previous == .youtube { note("switched to \(site.title): \(prefs.pip ? "a playing video plays on" : "video paused")") }
         checkAlive(site)
+    }
+
+    // MARK: - Resting (Instagram and Facebook out of the window while you're elsewhere)
+
+    func isResting(_ site: Site) -> Bool { resting.contains(site) }
+
+    /// The site you're opening: back in the window at once (WebKit resumes it where it was).
+    private func wake(_ site: Site) {
+        restToken[site, default: 0] += 1
+        if resting.contains(site) { resting.remove(site) }
+    }
+
+    /// A site you're not on goes to rest a while later (a quick look elsewhere and back finds it
+    /// exactly as it was, nothing to wake). Never while it's still loading, and never YouTube.
+    private func restLater(_ site: Site) {
+        guard site != .youtube, !resting.contains(site) else { return }
+        restToken[site, default: 0] += 1
+        let token = restToken[site, default: 0]
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.restAfter) { [weak self] in
+            guard let self, self.restToken[site, default: 0] == token else { return }
+            guard self.activeSite != site, self.loaded.contains(site), let view = self.views[site] else { return }
+            if view.isLoading { self.restLater(site); return }
+            self.resting.insert(site)
+        }
     }
 
     func goHome(_ site: Site) {
@@ -478,35 +534,77 @@ final class WebViewStore: NSObject, ObservableObject {
 
     // MARK: - Ad blocking (EasyList + EasyPrivacy, compiled by WebKit's content blocker)
 
+    // Launch never waits for the rule list (build 451). Up to 441 every launch read the whole
+    // EasyList file (megabytes) on the main thread and counted its characters before even looking
+    // for the compiled list; and the first launch of each new build compiled about 120k rules
+    // while the pages waited (1.5 s, then loaded unfiltered). Now the compiled list is looked up
+    // without reading the file; a new build uses the list compiled by the build before it at once
+    // and compiles its own a little later, once the pages have loaded (the file read off the main
+    // thread), then swaps it in.
     private func setUpAdBlocking() {
         Task { @MainActor in
             defer {
                 adSetupDone = true
-                if preloadRequested { for site in Site.allCases { loadIfNeeded(site) } }
+                if preloadRequested { preloadNow() }
             }
             guard let url = Bundle.main.url(forResource: "adblock", withExtension: "json"),
-                  let json = try? String(contentsOf: url, encoding: .utf8), json.count > 10,
                   let store = WKContentRuleListStore.default() else { return }
             let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
             let identifier = "adblock-\(build)"
-            var list: WKContentRuleList? = await withCheckedContinuation { cont in
-                store.lookUpContentRuleList(forIdentifier: identifier) { found, _ in cont.resume(returning: found) }
+            if let list = await Self.lookUp(identifier, in: store) {
+                adRules = list
+                applyAdBlocking()
+                return
             }
-            if list == nil {
-                list = await withCheckedContinuation { cont in
-                    store.compileContentRuleList(forIdentifier: identifier, encodedContentRuleList: json) { compiled, _ in
-                        cont.resume(returning: compiled)
-                    }
-                }
-                // drop lists compiled by older builds
-                store.getAvailableContentRuleListIdentifiers { ids in
-                    for old in ids ?? [] where old != identifier {
-                        store.removeContentRuleList(forIdentifier: old) { _ in }
-                    }
-                }
+            let ids: [String] = await withCheckedContinuation { cont in
+                store.getAvailableContentRuleListIdentifiers { cont.resume(returning: $0 ?? []) }
             }
-            adRules = list
-            applyAdBlocking()
+            let older = ids.filter { $0.hasPrefix("adblock-") && $0 != identifier }
+                .max { (Int($0.dropFirst(8)) ?? 0) < (Int($1.dropFirst(8)) ?? 0) }
+            if let older, let list = await Self.lookUp(older, in: store) {
+                adRules = list
+                applyAdBlocking()
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: 10_000_000_000)
+                    await self?.compileAdRules(identifier, from: url, in: store)
+                }
+                return
+            }
+            await compileAdRules(identifier, from: url, in: store)   // the very first launch
+        }
+    }
+
+    private static func lookUp(_ identifier: String, in store: WKContentRuleListStore) async -> WKContentRuleList? {
+        await withCheckedContinuation { cont in
+            store.lookUpContentRuleList(forIdentifier: identifier) { found, _ in cont.resume(returning: found) }
+        }
+    }
+
+    private func compileAdRules(_ identifier: String, from url: URL, in store: WKContentRuleListStore) async {
+        let json: String? = await Task.detached(priority: .utility) { () -> String? in
+            guard let text = try? String(contentsOf: url, encoding: .utf8), text.utf8.count > 10 else { return nil }
+            return text
+        }.value
+        guard let json else { return }
+        let compiled: WKContentRuleList? = await withCheckedContinuation { cont in
+            store.compileContentRuleList(forIdentifier: identifier, encodedContentRuleList: json) { list, _ in
+                cont.resume(returning: list)
+            }
+        }
+        guard let compiled else { return }
+        // every page from its next request on (the list from before stays until then)
+        let previous = adRules
+        adRules = compiled
+        for entry in allViews {
+            let controller = entry.view.configuration.userContentController
+            if let previous { controller.remove(previous) }
+            if prefs.blockAds { controller.add(compiled) }
+        }
+        // drop lists compiled by older builds
+        store.getAvailableContentRuleListIdentifiers { ids in
+            for old in ids ?? [] where old != identifier {
+                store.removeContentRuleList(forIdentifier: old) { _ in }
+            }
         }
     }
 
@@ -762,9 +860,14 @@ final class WebViewStore: NSObject, ObservableObject {
         let keepCurrent = QuickActions.shared.actedRecently
         anyPlaying([views[.youtube], miniView].compactMap { $0 }) { [weak self] playing in
             guard let self else { return }
+            // the site you used last first, the others a moment later (they'd share the network)
+            let last = UserDefaults.standard.string(forKey: "site").flatMap(Site.init(rawValue:))
             for site in Site.allCases where self.loaded.contains(site) {
                 if site == .youtube && playing { continue }
-                self.views[site]?.load(URLRequest(url: site.homeURL))
+                let delay: TimeInterval = (last == nil || site == last) ? 0 : 2
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    self?.views[site]?.load(URLRequest(url: site.homeURL))
+                }
             }
             if !playing {
                 self.closeMini()
@@ -1165,6 +1268,25 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
             applyPageBehaviour(webView, site: site, page: page)
             // left the video page you came back to: the page parked behind it is no longer needed
             if site == .youtube, page != "watch", webView === views[.youtube] { releaseParked() }
+        case "commentLangs":
+            // which YouTube comments get "Translate to English"
+            let langs = translator.languages(of: body["items"] as? [[String: Any]] ?? [])
+            if let data = try? JSONSerialization.data(withJSONObject: langs), let json = String(data: data, encoding: .utf8) {
+                run("window.__detox && __detox.trOffer && __detox.trOffer(\(json));", in: webView)
+            }
+        case "translateComment":
+            let id = body["id"] as? String ?? ""
+            let text = body["text"] as? String ?? ""
+            let lang = body["lang"] as? String ?? ""
+            Task { @MainActor [weak self, weak webView] in
+                guard let self else { return }
+                let result = await self.translator.translate(text, from: lang)
+                var args: [Any] = [id]
+                if let result { args.append(result) } else { args.append(NSNull()) }
+                guard let webView, let data = try? JSONSerialization.data(withJSONObject: args),
+                      let json = String(data: data, encoding: .utf8) else { return }
+                self.run("window.__detox && __detox.trDone && __detox.trDone.apply(null, \(json));", in: webView)
+            }
         case "icon":
             fetchIcon(body["href"] as? String ?? "", for: site)
         case "unread":
@@ -1217,7 +1339,10 @@ extension WebViewStore: WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         webView.scrollView.pinchGestureRecognizer?.isEnabled = false   // no pinch-zoom, like an app
-        if webView !== miniView, webView !== parkedView, let site = site(of: webView) { markReady(site) }
+        if webView !== miniView, webView !== parkedView, let site = site(of: webView) {
+            markReady(site)
+            if site != activeSite { restLater(site) }   // loaded behind the chooser or another site
+        }
         if webView === views[.youtube], mini != nil { syncMiniVideoID() }
         if unmuteAfterLoad, webView === views[.youtube] {
             unmuteAfterLoad = false
