@@ -184,9 +184,84 @@ function limits() {
     setTimeout(() => {
       ok(!!d.getElementById('detox-feed-end'), 'taken away (a settings change clears the page): put back');
       ok(/at most 4/.test(t.diag()) && /2 over the limit/.test(t.diag()) && /end notice on the page/.test(t.diag()), 'diagnostics: the limit, how many went over, the notice');
-      limits2();
+      placed(t);
     }, 1100);
   }, 20);
+}
+
+// Build 441 (Yali's 18:09 diagnostics: "end notice on the page", yet the page ended 45 px under
+// the last post): Instagram's app is a screen tall and its feed spills out of it, so a notice in
+// the flow after it took no room. Now it's out of the flow, placed where Instagram's content ends.
+// jsdom has no layout: the boxes' sizes are given by hand.
+function placed(t) {
+  const win = t.win, d = win.document, app = d.querySelector('main');
+  let content = 13643;
+  const OFF = 100;   // Instagram making <body> the notice's reference box, 100 px down the page
+  app.getBoundingClientRect = () => ({ top: 0, bottom: 759, left: 0, right: 393, width: 393, height: 759 });
+  Object.defineProperty(app, 'scrollHeight', { configurable: true, get: () => content });
+  const end = d.getElementById('detox-feed-end');
+  end.getBoundingClientRect = () => {
+    const top = (parseFloat(end.style.top) || 0) + OFF;
+    return { top, bottom: top + 300, left: 0, right: 393, width: 393, height: 300 };
+  };
+  const st = end.getAttribute('style');
+  ok(/position:\s*absolute/.test(st) && /z-index:\s*-1/.test(st) && /pointer-events:\s*none/.test(st) && /padding-bottom:\s*140px/.test(st),
+    'out of the page\'s flow, under Instagram\'s tab bar, touches pass through, room for the tab bar');
+  ok(!/important/.test(st), 'still no !important (the off-home rule must win)');
+  setTimeout(() => {
+    ok(Math.round(end.getBoundingClientRect().top) === 13643,
+      'its top is where Instagram\'s content ends (13643), whatever box it\'s placed in (top ' + end.getBoundingClientRect().top + ')');
+    ok(d.body.lastElementChild === end, 'still the last thing on <body>');
+    content = 14000;   // a picture loaded, the feed grew
+    setTimeout(() => {
+      ok(Math.round(end.getBoundingClientRect().top) === 14000, 'Instagram\'s content grows: the end follows (top ' + end.getBoundingClientRect().top + ')');
+      ok(/end notice on the page \(top 14000, 300 tall; Instagram ends at 14000/.test(t.diag()), 'diagnostics say where it is (' + (t.diag().match(/end notice [^;]*/) || [''])[0] + ')');
+      d.documentElement.setAttribute('data-detox-page', 'post');
+      content = 20000;
+      setTimeout(() => {
+        ok(Math.round(end.getBoundingClientRect().top) === 14000, 'off the home feed (hidden there): left alone');
+        d.documentElement.setAttribute('data-detox-page', 'home');
+        edges();
+      }, 1100);
+    }, 1100);
+  }, 1100);
+}
+
+// Build 441 (Yali's 18:05 recording): pulled past the last post, the strip over the page turned
+// black: under the top line there was the video below Instagram's header. Edges seen while the
+// page is pulled past its end aren't reported; once it's back they are.
+function edges() {
+  const t = setup();
+  const win = t.win, d = win.document, posts = [];
+  win.webkit = { messageHandlers: { detox: { postMessage: (m) => posts.push(m) } } };
+  const black = d.createElement('div');
+  black.style.backgroundColor = 'rgb(0, 0, 0)';
+  d.body.appendChild(black);
+  d.elementFromPoint = () => black;
+  Object.defineProperty(d.documentElement, 'scrollHeight', { configurable: true, get: () => 13643 });
+  Object.defineProperty(win, 'innerHeight', { configurable: true, get: () => 759 });
+  let y = 12884 + 200;   // 200 px past the end
+  Object.defineProperty(win, 'scrollY', { configurable: true, get: () => y });
+  const edgeMsgs = () => posts.filter((m) => m.type === 'edges');
+  setTimeout(() => {
+    posts.length = 0;
+    win.__detox.edgesAgain();
+    setTimeout(() => {
+      ok(edgeMsgs().length === 0, 'pulled past the end: no edge colours reported');
+      y = 12884;   // settled back at the end
+      setTimeout(() => {
+        const m = edgeMsgs();
+        ok(m.length === 1 && m[0].top === 'rgb(0, 0, 0)', 'back at the end: reported again by itself (' + JSON.stringify(m) + ')');
+        y = -80;   // pulled down at the top
+        posts.length = 0;
+        win.__detox.edgesAgain();
+        setTimeout(() => {
+          ok(edgeMsgs().length === 0, 'pulled down past the top: not reported either');
+          limits2();
+        }, 400);
+      }, 400);
+    }, 400);
+  }, 500);
 }
 
 function limits2() {

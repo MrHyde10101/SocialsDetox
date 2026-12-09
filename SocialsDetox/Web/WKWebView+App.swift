@@ -61,6 +61,15 @@ extension WKWebView {
     }
 }
 
+extension UIScrollView {
+    /// Pulled past the top or the end, while iOS's rubber band is out.
+    var isPastEdges: Bool {
+        let top = -adjustedContentInset.top
+        let end = max(top, contentSize.height - bounds.height + adjustedContentInset.bottom)
+        return contentOffset.y < top - 1 || contentOffset.y > end + 1
+    }
+}
+
 extension UIColor {
     /// Rough perceived brightness, 0 (black) to 1 (white).
     var luminance: CGFloat {

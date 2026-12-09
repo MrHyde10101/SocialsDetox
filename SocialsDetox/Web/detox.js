@@ -384,6 +384,8 @@
         if (!sawEnd) fdEndSoon(over ? max : 0);
       } else {
         stop += ' (no page info to stop it)';
+        // past your limit every new post is taken out anyway: the feed has ended for you
+        if (over && !sawEnd) fdEndSoon(max);
       }
     }
     fdLog(before + ' items: ' + posts + ' kept' + (dropped ? ', ' + dropped + ' taken out' : '') + (sawEnd ? ', caught-up item' : '') +
@@ -473,6 +475,15 @@
   // The app's end of the feed: "You're all caught up" at the very end of the page, after
   // Instagram's whole app (on <body>, never inside its feed list: a node of ours in there threw its
   // list off, build 351). Home only (CSS); put back if something takes it away.
+  // Placed by hand (fdPlaceEnd, build 441): in the page's flow after Instagram's app it took no
+  // room and never showed (Yali's 18:09 diagnostics: "end notice on the page", yet the page ended
+  // 45 px under the last post). Instagram's app doesn't grow with its feed, its feed spills out of
+  // it, so whatever comes after the app lands about a screen down, under the feed. Now the notice
+  // is taken out of the flow and put where Instagram's content ends; the page grows by its height.
+  // It sits under everything of Instagram's (z-index -1: the fixed tab bar stays on top of it) and
+  // lets touches through.
+  var END_STYLE = ';position:absolute;left:0;right:0;top:0;z-index:-1;pointer-events:none;box-sizing:border-box;' +
+    'padding-bottom:140px';   // clear of Instagram's tab bar
   function fdEndSoon(max) {
     FD.ended = max ? 'max' : 'empty';
     FD.endMax = max;
@@ -483,15 +494,60 @@
     if (!FD.ended) return;
     if (!document.body) { setTimeout(fdShowEnd, 200); return; }
     var n = document.getElementById('detox-feed-end');
-    if (n && n.parentNode === document.body) return;
-    var sub = FD.endMax ? 'That\'s the ' + FD.endMax + ' posts you chose.' : '';
-    n = endNotice(sub ? { endText: sub } : {});
-    n.id = 'detox-feed-end';
-    n.style.paddingBottom = '140px';   // clear of Instagram's tab bar
-    document.body.appendChild(n);
-    fdLog('end shown after the last post');
+    if (!n || n.parentNode !== document.body) {
+      if (n) n.remove();
+      var sub = FD.endMax ? 'That\'s the ' + FD.endMax + ' posts you chose.' : '';
+      n = endNotice(sub ? { endText: sub } : {});
+      n.id = 'detox-feed-end';
+      n.setAttribute('style', n.getAttribute('style') + END_STYLE);
+      document.body.appendChild(n);
+      fdLog('end shown after the last post');
+    }
+    fdPlaceEnd(n);
   }
   if (S.site === 'instagram' && !cfg.mini) setInterval(function () { try { fdShowEnd(); } catch (e) { /* ignore */ } }, 1000);
+
+  // Where Instagram's content ends, in page coordinates: the lowest of <body>'s children, counting
+  // what spills out of them (scrollHeight takes in a box's overflow), leaving out the app's own
+  // things and anything fixed to the screen.
+  function fdContentEnd(skip) {
+    var sy = window.scrollY || 0, end = 0, kids = document.body ? document.body.children : [];
+    for (var i = 0; i < kids.length; i++) {
+      var c = kids[i];
+      if (c === skip || /^(SCRIPT|STYLE|LINK|META|NOSCRIPT|TEMPLATE)$/.test(c.tagName) ||
+          (c.id && c.id.indexOf('detox-') === 0) || (c.classList && c.classList.contains('detox-notice'))) continue;
+      var cs = getComputedStyle(c);
+      if (cs.display === 'none' || cs.position === 'fixed') continue;
+      var r = c.getBoundingClientRect(), h = Math.max(r.height, c.scrollHeight || 0);
+      if (h > 0) end = Math.max(end, r.top + sy + h);
+    }
+    return Math.round(end);
+  }
+
+  // Put the notice's top where Instagram's content ends. Measured against where it really is, so
+  // whatever box it's placed in (the page, or <body> if Instagram makes that the reference) works.
+  function fdPlaceEnd(n) {
+    if (!n || document.documentElement.getAttribute('data-detox-page') !== 'home') return;   // hidden there
+    var r = n.getBoundingClientRect();
+    if (!r.height) return;   // not drawn (yet)
+    var end = fdContentEnd(n);
+    if (!(end > 0)) return;
+    FD.endAt = end;
+    var top = parseFloat(n.style.top) || 0, at = r.top + (window.scrollY || 0);
+    var want = Math.round(top + end - at);
+    if (Math.abs(want - top) >= 1) n.style.top = want + 'px';
+    var bg = pageBackground();
+    if (bg && n.style.backgroundColor !== bg) n.style.backgroundColor = bg;
+  }
+
+  function fdEndWhere() {
+    var n = document.getElementById('detox-feed-end');
+    if (!n) return 'missing';
+    var r = n.getBoundingClientRect(), se = document.scrollingElement || document.documentElement;
+    return 'on the page (' + (document.documentElement.getAttribute('data-detox-page') !== 'home' ? 'hidden off home' :
+      'top ' + Math.round(r.top + (window.scrollY || 0)) + ', ' + Math.round(r.height) + ' tall; Instagram ends at ' +
+      (FD.endAt || '?') + ', page ' + Math.round(se.scrollHeight || 0)) + ')';
+  }
 
   function fdDescribe() {
     if (!fdRule()) return 'off';
@@ -502,7 +558,7 @@
       d.ad + ' ads, ' + d.inEnd + ' below caught-up' + (d.over ? ', ' + d.over + ' over the limit' : '') +
       (FD.storyAds ? ', ' + FD.storyAds + ' story ads' : '') +
       (FD.ends ? '; caught-up items ' + FD.ends : '') + (FD.stops ? '; stopped loading ' + FD.stops + 'x (' + FD.stopWhy + ')' : '') +
-      (FD.ended ? '; end notice ' + (document.getElementById('detox-feed-end') ? 'on the page' : 'missing') : '') +
+      (FD.ended ? '; end notice ' + fdEndWhere() : '') +
       (FD.notFollowing ? '; kept posts marked not followed ' + FD.notFollowing : '') +
       (u.length ? '; other items: ' + u.slice(0, 4).map(function (k) { return k + ' x' + FD.unknown[k]; }).join(', ') : '');
   }
@@ -2632,6 +2688,13 @@
     try {
       if (!document.body || document.hidden) return;
       var w = window.innerWidth, h = window.innerHeight;
+      // pulled past the top or the end (iOS's rubber band): what's under the top line then isn't
+      // the page's top (Yali's 18:05 recording: past the last post the strip over the page turned
+      // black, from the video under Instagram's header, and the clock went). Look again once it
+      // has settled back.
+      var se = document.scrollingElement || document.documentElement;
+      var y = window.scrollY || 0, maxY = Math.max(0, (se.scrollHeight || 0) - h);
+      if (y < -1 || y > maxY + 1) { edgesSoon(); return; }
       // with no colour anywhere there, the page's own (Facebook sets none: what shows is the
       // browser's white, and the app's dark-mode black at the bottom of a post page was wrong)
       var top = bgAt(w / 2, 1) || bgAt(6, 1) || pageBackground();
@@ -4309,6 +4372,7 @@
                    runMoveToBottom, runAfterText, runBlankEnd, runDeadEnd, runStoryAds, reportUnread, reportLayout];
       if (page !== 'stories') steps.push(applyEdgeBars, reportEdges);
       else steps.push(clearEdges);
+      if (S.site === 'instagram' && FD.ended) steps.push(fdShowEnd);   // the feed's end follows Instagram's content
       steps.push(runStoriesButton);
       // each step on its own: one failing never skips the rest
       steps.forEach(function (step) { try { step(page); } catch (e) { noteError(step.name || 'step', e); } });
@@ -4935,6 +4999,8 @@
     // the app tells the page you browse which video is in the mini player (null when none)
     setMiniVideo: function (id) { S.miniId = id || null; return 'ok'; },
     videoLog: videoLog,
+    // the app set aside an edge colour seen while the page was pulled past its end: look again
+    edgesAgain: function () { S.edges = ''; edgesSoon(); return 'ok'; },
     // the app's blank-page check: undo all hiding on this page
     unhideAll: function () {
       clearMarks();

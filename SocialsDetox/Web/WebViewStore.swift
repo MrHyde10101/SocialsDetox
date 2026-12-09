@@ -1127,10 +1127,19 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
         guard let site = site(of: webView) else { return }
         switch type {
         case "edges":
-            let colors = EdgeColors(top: UIColor(css: body["top"] as? String ?? ""),
-                                    bottom: UIColor(css: body["bottom"] as? String ?? ""))
-            if edges[site] != colors { edges[site] = colors }
-            applyBottomColour(site, webView: webView)
+            // Seen while the page was pulled past its top or end (the rubber band): not the page's
+            // own colours (build 441: the strip over Instagram turned black past the last post).
+            // Set aside; the page looks again once it has settled back.
+            if webView.scrollView.isPastEdges {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self, weak webView] in
+                    self?.run("window.__detox && __detox.edgesAgain && __detox.edgesAgain();", in: webView)
+                }
+            } else {
+                let colors = EdgeColors(top: UIColor(css: body["top"] as? String ?? ""),
+                                        bottom: UIColor(css: body["bottom"] as? String ?? ""))
+                if edges[site] != colors { edges[site] = colors }
+                applyBottomColour(site, webView: webView)
+            }
         case "fullscreen":
             note("page video fullscreen: \(body["on"] as? Bool ?? false)")
             setVideoFullscreen(body["on"] as? Bool ?? false)
