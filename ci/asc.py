@@ -456,7 +456,12 @@ def finish():
         log(f"Tester setup error: {e}")
     state, deadline = None, time.time() + 35 * 60
     while time.time() < deadline:
-        st, r = api("GET", f"/v1/builds?filter[app]={aid}&filter[version]={build_no}&limit=1")
+        try:
+            st, r = api("GET", f"/v1/builds?filter[app]={aid}&filter[version]={build_no}&limit=1")
+        except OSError as e:  # a timeout or dropped connection (run 37): ask again on the next round
+            log(f"Build {build_no}: no answer from App Store Connect ({e}), asking again")
+            time.sleep(30)
+            continue
         if st == 200 and r.get("data"):
             state = r["data"][0]["attributes"].get("processingState")
             log(f"Build {build_no}: {state}")
