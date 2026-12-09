@@ -286,8 +286,13 @@
   // The hiding further down stays as a backstop for anything this misses ("feedData" in the
   // filters; diagnostics: "feed data").
   var FD_KEY = 'xdt_api__v1__feed__timeline__connection';
-  var FD = { responses: 0, kept: 0, drop: { suggested: 0, users: 0, ad: 0, inEnd: 0 }, ends: 0, notFollowing: 0,
-             unknown: {}, empty: 0, stops: 0, stopWhy: '', storyAds: 0, log: [], seen: null };
+  // Since 401 also your own limits on the home feed (Settings, Yali: "no you're all caught up
+  // message in the end. Just more and more posts albeit from people I follow"): posts older than
+  // the days you chose (media.taken_at; prefs.feedDays) and posts past the most you chose
+  // (prefs.feedMax, counted once per post) come out too, the feed stops loading when it runs out,
+  // and the app's "You're all caught up" shows after the last post, outside Instagram's list.
+  var FD = { responses: 0, kept: 0, drop: { suggested: 0, users: 0, ad: 0, inEnd: 0, old: 0, over: 0 }, ends: 0, notFollowing: 0,
+             unknown: {}, empty: 0, stops: 0, stopWhy: '', storyAds: 0, log: [], seen: null, ids: {}, count: 0, noTime: 0, ended: '' };
 
   function fdRule() {
     var r = R().feedData;
@@ -337,10 +342,19 @@
 
   function fdConnection(conn, rule) {
     if (!conn || typeof conn !== 'object' || !Array.isArray(conn.edges)) return;
-    var ads = !!S.prefs.blockAds, before = conn.edges.length, posts = 0, dropped = 0, sawEnd = false;
+    var ads = !!S.prefs.blockAds, before = conn.edges.length, posts = 0, dropped = 0, sawEnd = false, over = false;
+    var days = +S.prefs.feedDays || 0, max = +S.prefs.feedMax || 0, oldest = Date.now() / 1000 - days * 86400;
     conn.edges = conn.edges.filter(function (e) {
       var node = e && e.node, k = fdKind(node);
       if (k === 'post') {
+        var m = node.media, t = +m.taken_at || 0, id = String(m.pk || m.id || m.code || '');
+        if (!t) FD.noTime++;
+        if (days > 0 && t > 0 && t < oldest) { FD.drop.old++; dropped++; return false; }
+        if (!id || !FD.ids[id]) {   // a post already shown (the feed asked again) stays
+          if (max > 0 && FD.count >= max) { FD.drop.over++; dropped++; over = true; return false; }
+          if (id) FD.ids[id] = 1;
+          FD.count++;
+        }
         posts++;
         var u = node.media.user, fs = u && u.friendship_status;
         if (fs && fs.following === false) FD.notFollowing++;   // for the diagnostics only (your own posts look the same)
@@ -355,9 +369,10 @@
     FD.kept += posts;
     var stop = '';
     if (sawEnd) stop = 'you\'re all caught up';
+    else if (over) stop = 'the most posts you chose (' + max + ')';
     else if (before && !posts && dropped) {
       FD.empty++;
-      if (FD.empty >= (+rule.stopAfterEmpty || 2)) stop = FD.empty + ' pages in a row with nothing you follow';
+      if (FD.empty >= (+rule.stopAfterEmpty || 2)) stop = FD.empty + ' pages in a row with nothing ' + (days ? 'from the last ' + days + ' days' : 'you follow');
     } else if (posts) FD.empty = 0;
     if (stop && rule.stop !== false) {
       var pi = conn.page_info || conn.pageInfo;
@@ -366,6 +381,8 @@
         if ('hasNextPage' in pi) pi.hasNextPage = false;
         FD.stops++;
         FD.stopWhy = stop;
+        // Instagram's own caught-up item shows its own end; otherwise the app's
+        if (!sawEnd) fdEndSoon(days, over ? max : 0);
       } else {
         stop += ' (no page info to stop it)';
       }
@@ -448,13 +465,48 @@
     try { fdInstall(); } catch (e) { noteError('feed data', e); }
   }
 
+  // the data filter is doing the feed's work on this page: the hidden-post end-of-feed machinery
+  // (wall, waiting end, dead end) stands down, there are no hidden posts for it to go by
+  function fdActive() {
+    return S.site === 'instagram' && FD.responses > 0 && !!fdRule();
+  }
+
+  // The app's end of the feed: "You're all caught up" at the very end of the page, after
+  // Instagram's whole app (on <body>, never inside its feed list: a node of ours in there threw its
+  // list off, build 351). Home only (CSS); put back if something takes it away.
+  function fdEndSoon(days, max) {
+    FD.ended = days ? 'days' : max ? 'max' : 'empty';
+    FD.endDays = days;
+    FD.endMax = max;
+    setTimeout(fdShowEnd, 0);
+  }
+
+  function fdShowEnd() {
+    if (!FD.ended) return;
+    if (!document.body) { setTimeout(fdShowEnd, 200); return; }
+    var n = document.getElementById('detox-feed-end');
+    if (n && n.parentNode === document.body) return;
+    var sub = FD.endMax ? 'That\'s the ' + FD.endMax + ' posts you chose.' :
+      FD.endDays ? 'You\'ve seen the posts from the last ' + (FD.endDays === 7 ? 'week' : FD.endDays === 1 ? 'day' : FD.endDays + ' days') + '.' : '';
+    n = endNotice(sub ? { endText: sub } : {});
+    n.id = 'detox-feed-end';
+    n.style.paddingBottom = '140px';   // clear of Instagram's tab bar
+    document.body.appendChild(n);
+    fdLog('end shown after the last post');
+  }
+  if (S.site === 'instagram' && !cfg.mini) setInterval(function () { try { fdShowEnd(); } catch (e) { /* ignore */ } }, 1000);
+
   function fdDescribe() {
     if (!fdRule()) return 'off';
     if (!FD.responses && !FD.storyAds) return 'on, no feed data seen yet';
-    var d = FD.drop, u = Object.keys(FD.unknown);
-    return 'on, ' + FD.responses + ' pages, ' + FD.kept + ' posts kept; taken out: ' + d.suggested + ' suggested, ' + d.users + ' suggested-accounts cards, ' +
-      d.ad + ' ads, ' + d.inEnd + ' below caught-up' + (FD.storyAds ? ', ' + FD.storyAds + ' story ads' : '') +
+    var d = FD.drop, u = Object.keys(FD.unknown), days = +S.prefs.feedDays || 0, max = +S.prefs.feedMax || 0;
+    return 'on, ' + FD.responses + ' pages, ' + FD.kept + ' posts kept (' + FD.count + ' different)' +
+      (days ? ', last ' + days + ' days' : '') + (max ? ', at most ' + max : '') + '; taken out: ' + d.suggested + ' suggested, ' + d.users + ' suggested-accounts cards, ' +
+      d.ad + ' ads, ' + d.inEnd + ' below caught-up' + (d.old ? ', ' + d.old + ' older' : '') + (d.over ? ', ' + d.over + ' over the limit' : '') +
+      (FD.storyAds ? ', ' + FD.storyAds + ' story ads' : '') +
       (FD.ends ? '; caught-up items ' + FD.ends : '') + (FD.stops ? '; stopped loading ' + FD.stops + 'x (' + FD.stopWhy + ')' : '') +
+      (FD.ended ? '; end notice ' + (document.getElementById('detox-feed-end') ? 'on the page' : 'missing') : '') +
+      (FD.noTime ? '; posts with no time ' + FD.noTime : '') +
       (FD.notFollowing ? '; kept posts marked not followed ' + FD.notFollowing : '') +
       (u.length ? '; other items: ' + u.slice(0, 4).map(function (k) { return k + ' x' + FD.unknown[k]; }).join(', ') : '');
   }
@@ -1778,6 +1830,8 @@
         'touch-action:manipulation;transform:none!important}',
       '#detox-tabbar .detox-tab{flex:1 1 0!important;display:flex!important;align-items:center!important;' +
         'justify-content:center!important;overflow:hidden!important;cursor:pointer}'];
+    // the app's end of the feed (on <body>) only shows on the home feed
+    out.push('html:not([data-detox-page="home"]) #detox-feed-end{display:none!important}');
     // no scroll anchoring (iOS 27's WebKit): the engine keeps what you're looking at in place itself
     if (R().scrollAnchoring === false) out.push('html,body,body *{overflow-anchor:none!important}');
     list(R().hide).forEach(function (rule) {
@@ -3177,6 +3231,7 @@
   // the scroll back). On by rule ("deadEnd": true).
   var DE = { since: 0, at: 0 };
   function deadEndRule(page) {
+    if (fdActive()) return null;   // the feed data filter ends the feed (build 401)
     var rules = list(R().hideAfterText);
     for (var i = 0; i < rules.length; i++) {
       var r = rules[i];
@@ -3225,7 +3280,11 @@
 
   function runDeadEnd(page) {
     var rule = deadEndRule(page);
-    if (!rule) { DE.since = 0; return; }
+    if (!rule) {
+      DE.since = 0;
+      if (S.endSoft && S.endNote && fdActive()) { endLog('end removed: the feed data ends the feed now'); removeEnd(); }
+      return;
+    }
     if (endPresent()) { DE.since = 0; if (S.endSoft && !S.endFinal) reviewEnd(rule); return; }
     var now = Date.now();
     if (now - DE.at < 250) return;
