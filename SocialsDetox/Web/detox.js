@@ -1201,7 +1201,7 @@
       if (!v) return;
       var box = (v.closest('#player-container-id, .player-container, ytm-player, #player') || v).getBoundingClientRect();
       var t = e.touches[0];
-      if (t.clientY >= box.top && t.clientY <= box.bottom) start = { x: t.clientX, y: t.clientY };
+      if (t.clientY >= box.top && t.clientY <= box.bottom && playerOnTop(t.clientX, t.clientY, v)) start = { x: t.clientX, y: t.clientY };
     }, { passive: true, capture: true });
     document.addEventListener('touchmove', function (e) {
       if (!start || !e.touches.length) return;
@@ -1312,7 +1312,31 @@
     if (r.height > r.width) r = v.getBoundingClientRect();
     if (r.width < 120 || r.height < 60) return null;
     if (x < r.left || x > r.right || y < r.top || y > r.bottom + 4) return null;
+    if (!playerOnTop(x, y, v)) return null;
     return { v: v, r: r, box: box };
+  }
+
+  // The player really is what's under the finger, not something of YouTube's drawn over it there
+  // (the search list, a menu, a sheet). Yali, Dec 9: with a video playing, the search list opened
+  // over the player, and scrolling it pulled the video down into the mini player: the gestures
+  // only went by where the player sits on the screen. (The app's own scrub overlay takes no touches,
+  // so it never counts as on top.)
+  var PLAYER_PARTS = '#player-container-id, .player-container, ytm-player, #player, .html5-video-player, #movie_player, ' +
+    'ytm-custom-control, .player-controls-content, #player-control-overlay';
+  var PT = { at: 0, what: '' };
+  function playerOnTop(x, y, v) {
+    var hit = null;
+    try { hit = document.elementFromPoint(x, y); } catch (e) { return true; }
+    if (!hit || hit === v) return true;   // nothing to go by: as before
+    var ok = true;
+    try { ok = !!hit.closest(PLAYER_PARTS); } catch (e) { ok = true; }
+    if (!ok) {
+      var what = hit.tagName.toLowerCase() + (hit.id ? '#' + hit.id : '') + (typeof hit.className === 'string' && hit.className ? '.' + hit.className.trim().split(/\s+/)[0] : '');
+      if (what !== PT.what || Date.now() - PT.at > 5000) vl('a touch over the player, but ' + what + ' is on top: left to the page');
+      PT.at = Date.now();
+      PT.what = what;
+    }
+    return ok;
   }
 
   // left or right part of the player, away from the top buttons and the progress bar
