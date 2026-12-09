@@ -86,7 +86,8 @@
   // Since iOS 27, WebKit moves the page by itself when content above the screen changes size
   // (scroll anchoring, new in Safari 27). The engine makes up for the posts it collapses itself
   // (keepInPlace), so on Instagram the browser's own adjusting is off ("scrollAnchoring": false in
-  // the filters gives overflow-anchor:none). Every script scroll of the page is noted with who
+  // the filters gives overflow-anchor:none); since 381 the app keeps the post you're looking at in
+  // place for every change above it, Instagram's too (holdCheck). Every script scroll of the page is noted with who
   // asked for it, for the diagnostics. With "scrollGuard" in the filters, a big one from
   // Instagram's own script on the home feed is dropped: more than 1.5 screens away, not to the
   // top, not in the first 3 s on the page, and not making up for the page growing by about as
@@ -96,6 +97,9 @@
   // the app putting you back where you were on the feed (see backArrive): declared here, the
   // guard and the first page check run before the code further down
   var BACK = { spot: null, run: null, timer: null };
+  // the post you're looking at, kept in place (see holdCheck); scripted: how far script scrolls
+  // that may have made up for a change already moved the page since the last check
+  var HOLD = { el: null, key: '', y: 0, h: 0, n: 0, scripted: 0, raf: 0, count: 0, total: 0, log: [], recent: [], pausedUntil: 0 };
   function ownScroll(why, fn) {
     var prev = SG.why;
     SG.own++;
@@ -149,7 +153,7 @@
       block = far && !toTop && !arriving && !makesUp;
     }
     var who = SG.own ? 'app (' + (SG.why || '?') + ')' : 'page';
-    if (block || Math.abs(d) >= 300) {
+    if (block || (Math.abs(d) >= 300 && SG.why !== 'kept the post in place')) {   // the hold has its own log
       sgNote(who + ' ' + kind + ' ' + Math.round(from) + ' -> ' + Math.round(to) + (block ? ' BLOCKED' : '') +
         (SG.own ? '' : ' [' + sgCaller() + ']'));
     }
@@ -188,13 +192,22 @@
       if (!isFinite(y)) return null;
       return rel ? (W.scrollY || 0) + y : y;
     }
+    // runs the real call and notes how far it really moved the page, for holdCheck: Instagram's
+    // own scrolls and the app's keep-in-place may be making up for a change above the screen
+    // (the app's other scrolls are on purpose: back to where you were, a drag on the video bar)
+    function counted(fn, self, args) {
+      var y0 = W.scrollY || 0;
+      try { return fn.apply(self, args); } finally {
+        if (!SG.own || SG.why === 'keep in place') HOLD.scripted += (W.scrollY || 0) - y0;
+      }
+    }
     ['scrollTo', 'scroll', 'scrollBy'].forEach(function (name) {
       var orig = W[name];
       if (typeof orig !== 'function') return;
       W[name] = function sgWrapped(a, b) {
         var to = targetOf(a, b, name === 'scrollBy');
         if (to !== null && !sgJudge(name, to)) return undefined;
-        return orig.apply(this == null ? W : this, arguments);
+        return counted(orig, this == null ? W : this, arguments);
       };
     });
     ['scrollTo', 'scroll', 'scrollBy'].forEach(function (name) {
@@ -205,7 +218,7 @@
           var to = targetOf(a, b, name === 'scrollBy');
           if (to !== null && !sgJudge('element.' + name, to)) return undefined;
         }
-        return orig.apply(this, arguments);
+        return counted(orig, this, arguments);
       };
     });
     var st = Object.getOwnPropertyDescriptor(EP, 'scrollTop');
@@ -216,7 +229,7 @@
         get: st.get,
         set: function sgWrapped(v) {
           if (isDoc(this) && !sgJudge('scrollTop', +v)) return;
-          st.set.call(this, v);
+          counted(st.set, this, [v]);
         }
       });
     }
@@ -225,7 +238,17 @@
       EP.scrollIntoView = function sgWrapped(arg) {
         var to = intoViewTarget(this, arg);
         if (to !== null && !sgJudge('scrollIntoView', to)) return undefined;
-        return siv.apply(this, arguments);
+        return counted(siv, this, arguments);
+      };
+    }
+    // WebKit's own one (not watched before 381)
+    var sivn = EP.scrollIntoViewIfNeeded;
+    if (typeof sivn === 'function') {
+      EP.scrollIntoViewIfNeeded = function sgWrapped(center) {
+        var to = intoViewTarget(this, { block: 'nearest' });   // null: already in view, no scroll
+        if (to !== null && center !== false) to = intoViewTarget(this, { block: 'center' });
+        if (to !== null && !sgJudge('scrollIntoViewIfNeeded', to)) return undefined;
+        return counted(sivn, this, arguments);
       };
     }
     var focus = HP.focus;
@@ -235,7 +258,7 @@
           var to = intoViewTarget(this, { block: 'nearest' });
           if (to !== null && !sgJudge('focus', to)) return focus.call(this, { preventScroll: true });
         }
-        return focus.apply(this, arguments);
+        return counted(focus, this, arguments);
       };
     }
   }
@@ -660,6 +683,13 @@
         var anchorCSS = safe(function () { return getComputedStyle(document.body).getPropertyValue('overflow-anchor') || 'not supported'; });
         line('scroll anchoring: ' + (R().scrollAnchoring === false ? 'off' : 'browser default') + ' (body ' + anchorCSS + '), guard ' +
           (R().scrollGuard ? 'on' : 'off') + ', blocked ' + SG.blocked + ', shown again by the app ' + (S.shownAgain || 0) + ', kept in place ' + (S.keptCount || 0));
+        line('post held in place: ' + (R().holdPost ? 'on' : 'off') + ', ' + HOLD.count + ' times, ' + Math.round(HOLD.total) + ' px in all' +
+          (HOLD.pausedUntil > Date.now() ? ', paused now' : ''));
+        if (HOLD.log.length) {
+          line('held in place (latest, 100 px or more):');
+          HOLD.log.forEach(function (e) { line('  ' + e); });
+        }
+        line('sound: ' + sndDescribe());
         if (SG.log.length) {
           line('script scrolls (latest):');
           SG.log.forEach(function (e) { line('  ' + e.t + ' ' + e.body + (e.n > 1 ? ' (x' + e.n + ')' : '')); });
@@ -3664,6 +3694,153 @@
     setInterval(function () { if (videoBarRule() || (VB.root && VB.root.style.display !== 'none')) vbSoon(); }, 600);
   }
 
+  // ---- Instagram: sound on stays on, sound off stays off
+  // Yali (Dec 9): "if I play sound on a reel, then I don't want to be needed to unmute every time
+  // I watch another video on Instagram ... if it's on, it's on. If it's off, it's off." Instagram's
+  // mobile site starts every video muted. The app notes your last choice (a video's sound turned on
+  // or off within 0.8 s of a tap, on a video in view; kept in localStorage, so it lasts) and gives
+  // the video playing in view the same, through Instagram's own sound button when it has one (so
+  // its icon agrees and the next tap on it does what you'd expect), otherwise on the video itself.
+  // Never a video the app hid. If Instagram keeps undoing it on a video, the app stops after three
+  // goes on that one ("keepSound" in the filters).
+  var SND = { on: null, at: '', tapAt: 0, own: false, applied: 0, viaButton: 0, gaveUp: 0, timer: 0 };
+  var SND_KEY = 'detox-ig-sound';
+  var SND_LABEL = /audio|sound|mute|volume|אודיו|שמע|קול|השתק|מושתק/i;
+
+  function sndRule() {
+    return S.site === 'instagram' && !cfg.mini ? R().keepSound : null;
+  }
+
+  function sndLoad() {
+    try {
+      var v = window.localStorage.getItem(SND_KEY);
+      SND.on = v === '1' ? true : v === '0' ? false : null;
+    } catch (e) { SND.on = null; }
+  }
+
+  function sndSave(on) {
+    SND.on = on;
+    SND.at = sgTime();
+    try { window.localStorage.setItem(SND_KEY, on ? '1' : '0'); } catch (e) { /* kept for this page only */ }
+  }
+
+  function sndVisible(v, min) {
+    var r = v.getBoundingClientRect(), vh = window.innerHeight || 800;
+    if (r.width < 120 || r.height < 120) return 0;
+    var seen = Math.min(r.bottom, vh) - Math.max(r.top, 0);
+    return seen >= r.height * (min || 0.5) ? seen * r.width : 0;
+  }
+
+  // the video playing that's most in view (never one the app hid)
+  function sndMain() {
+    var vids = document.getElementsByTagName('video'), best = null, area = 0;
+    for (var i = 0; i < vids.length; i++) {
+      var v = vids[i];
+      if (v.paused || v.closest('[' + HIDDEN + '],[data-detox-veil]')) continue;
+      var a = sndVisible(v);
+      if (a > area) { area = a; best = v; }
+    }
+    return best;
+  }
+
+  function sndLabel(el) {
+    var t = (el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('title') || '');
+    var inner = el.querySelectorAll('[aria-label], title');
+    for (var i = 0; i < inner.length && i < 6; i++) t += ' ' + (inner[i].getAttribute('aria-label') || inner[i].textContent || '');
+    return t;
+  }
+
+  // Instagram's sound button for this video: the nearest one going out from the video
+  function sndButton(v) {
+    for (var box = v.parentElement, d = 0; box && d < 6 && box !== document.body; box = box.parentElement, d++) {
+      var btns = box.querySelectorAll('button, [role="button"]');
+      for (var i = 0; i < btns.length; i++) if (SND_LABEL.test(sndLabel(btns[i]))) return btns[i];
+      if (box.tagName === 'ARTICLE') break;
+    }
+    return null;
+  }
+
+  function sndSet(v, muted) {
+    v.__detoxSnd = { muted: muted, at: Date.now() };
+    try { v.muted = muted; } catch (e) { /* ignore */ }
+  }
+
+  function sndSync() {
+    if (!sndRule() || SND.on === null || document.hidden) return;
+    var v = sndMain();
+    if (!v) return;
+    var want = !SND.on;   // muted or not
+    if (v.muted === want) return;
+    var now = Date.now(), m = v.__detoxSndTries || (v.__detoxSndTries = { n: 0, at: 0 });
+    if (now - m.at < 1500) return;   // just tried: give Instagram a moment
+    if (now - m.at > 15000) m.n = 0;
+    if (m.n >= 3) { if (m.n === 3) { m.n++; SND.gaveUp++; } return; }
+    m.n++;
+    m.at = now;
+    SND.applied++;
+    var btn = sndButton(v);
+    if (btn) {
+      SND.viaButton++;
+      v.__detoxSnd = { muted: want, at: now };
+      SND.own = true;
+      try { btn.click(); } catch (e) { /* ignore */ } finally { SND.own = false; }
+      // a button out of step with its video (or not a sound button at all): set the video itself
+      setTimeout(function () { if (v.isConnected && v.muted !== want) sndSet(v, want); }, 300);
+    } else {
+      sndSet(v, want);
+    }
+  }
+
+  function sndSoon(ms) {
+    clearTimeout(SND.timer);
+    SND.timer = setTimeout(function () { try { sndSync(); } catch (e) { noteError('sound', e); } }, ms || 0);
+  }
+
+  function sndDescribe() {
+    if (!R().keepSound) return 'off';
+    return (SND.on === null ? 'nothing chosen yet' : (SND.on ? 'on' : 'off') + (SND.at ? ' (a tap at ' + SND.at + ')' : ' (from before)')) +
+      ', set by the app ' + SND.applied + ' times (' + SND.viaButton + ' with Instagram\'s button)' + (SND.gaveUp ? ', gave up on ' + SND.gaveUp : '');
+  }
+
+  function setupKeepSound() {
+    sndLoad();
+    var start = null;
+    // a tap: the only way your choice is read (Instagram changes the sound itself too)
+    document.addEventListener('touchstart', function (e) {
+      start = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() } : null;
+    }, { passive: true, capture: true });
+    function tapped(x, y) { SND.tapAt = Date.now(); SND.tapX = x; SND.tapY = y; }
+    document.addEventListener('touchend', function (e) {
+      var t = e.changedTouches && e.changedTouches[0];
+      if (start && t && Math.abs(t.clientX - start.x) < 12 && Math.abs(t.clientY - start.y) < 12 && Date.now() - start.t < 600) tapped(t.clientX, t.clientY);
+      start = null;
+    }, { passive: true, capture: true });
+    document.addEventListener('click', function (e) {
+      if (!SND.own && (e.clientX || e.clientY)) tapped(e.clientX, e.clientY);
+    }, true);
+    // the tap was on this video's post (Instagram's sound button sits on the video)
+    function tapOn(v) {
+      var box = v.closest('article') || v, r = box.getBoundingClientRect();
+      return SND.tapX >= r.left - 4 && SND.tapX <= r.right + 4 && SND.tapY >= r.top - 4 && SND.tapY <= r.bottom + 4;
+    }
+    document.addEventListener('volumechange', function (e) {
+      var v = e.target;
+      if (!v || v.tagName !== 'VIDEO' || !sndRule()) return;
+      var mine = v.__detoxSnd;
+      if (mine && Date.now() - mine.at < 1500 && v.muted === mine.muted) return;   // the app's own
+      if (Date.now() - SND.tapAt > 800 || v.closest('[' + HIDDEN + '],[data-detox-veil]') || !sndVisible(v, 0.3) || !tapOn(v)) {
+        sndSoon(200);   // Instagram's doing: put your choice back
+        return;
+      }
+      if (SND.on !== !v.muted) sndSave(!v.muted);
+    }, true);
+    ['play', 'playing', 'loadeddata'].forEach(function (name) {
+      document.addEventListener(name, function (e) { if (e.target && e.target.tagName === 'VIDEO') sndSoon(60); }, true);
+    });
+    window.addEventListener('scroll', function () { sndSoon(250); }, { passive: true });
+    setInterval(function () { try { sndSync(); } catch (e) { /* ignore */ } }, 1000);
+  }
+
   // ---- Unread private messages (for the app's home screen)
   // The count is the badge on the site's messages tab: its digits, or a "2 new" style label.
   function unreadCount() {
@@ -4105,6 +4282,7 @@
   if (S.site === 'youtube') setupPullDown();
   if (R().doubleTapLike) setupDoubleTap();
   if (S.site === 'instagram' && !cfg.mini) setupVideoBar();
+  if (S.site === 'instagram' && !cfg.mini) setupKeepSound();
   if (R().skipStoryAds) {
     setInterval(function () { if (S.lastPage === 'stories' && !document.hidden) runStoryAds('stories'); }, 1000);
   }
@@ -4137,6 +4315,7 @@
   changed();
   new MutationObserver(function (records) {
     try { quickScan(records); } catch (e) { /* never break the page */ }
+    if (HOLD.el || HOLD.raf) holdSafe();   // Instagram changed the feed: the post you're on stays put
     schedule();
   }).observe(document.documentElement, { childList: true, subtree: true });
   document.addEventListener('visibilitychange', function () {
@@ -4279,6 +4458,104 @@
     clearInterval(BACK.timer);
     BACK.timer = null;
     BACK.run = null;
+  }
+
+  // ---- Instagram: the post you're looking at stays where it is
+  // Build 371's diagnostics (Yali, 16:27, a reel in the feed had just ended): twice in four
+  // seconds the post on screen moved down the page (703 px, then 1112 px) while Instagram's list
+  // put posts in and took them out around it (the page 5476 -> 6178 -> 10503 -> 7024 px tall),
+  // with no script scrolling and no finger down. WebKit's own scroll anchoring has been off on
+  // Instagram since 361, and the app only made up for its own changes (keepInPlace), so nothing
+  // made up for Instagram's. Now the app does it for every change, like scroll anchoring: it
+  // follows the post near 40% of the screen height, and when that post's place in the page
+  // changes (something above it got taller or shorter, or was added or taken away), the page moves
+  // by the same amount before the screen is drawn (after each change to the page, and each frame).
+  // Scrolling, yours or a script's, doesn't change a post's place in the page, so it's left alone;
+  // a script scroll that already made up for the change counts against it ("holdPost" in the
+  // filters, Instagram's home feed only; not at the very top, nor while the app is putting you
+  // back where you were).
+  function holdOn() {
+    return S.site === 'instagram' && !cfg.mini && !!R().holdPost && S.lastPage === 'home' && !document.hidden;
+  }
+
+  function holdUsable(el) {
+    return el && el.isConnected && !el.closest('[' + HIDDEN + '],[data-detox-veil]');
+  }
+
+  function holdPick() {
+    var vh = window.innerHeight || 800, vw = window.innerWidth || 390, spots = [0.4, 0.55, 0.25, 0.7, 0.85];
+    for (var i = 0; i < spots.length; i++) {
+      var hit = null;
+      try { hit = document.elementFromPoint(vw / 2, vh * spots[i]); } catch (e) { hit = null; }
+      var art = hit && hit.closest ? hit.closest('article') : null;
+      if (holdUsable(art) && art.getBoundingClientRect().height > 0) return art;
+    }
+    return null;
+  }
+
+  function holdCheck() {
+    if (!holdOn()) { HOLD.el = null; HOLD.scripted = 0; return; }
+    var sy = window.scrollY || 0, vh = window.innerHeight || 800, now = Date.now();
+    var se = document.scrollingElement || document.documentElement;
+    var el = HOLD.el;
+    if (el && !holdUsable(el)) el = HOLD.key ? backFind(HOLD.key) : null;   // the same post, drawn again
+    var r = el ? el.getBoundingClientRect() : null;
+    if (r && r.height > 0 && !BACK.run && sy > 10 && now > HOLD.pausedUntil) {
+      var moved = r.top + sy - HOLD.y, fix = moved, s = HOLD.scripted;
+      if (s * moved > 0) fix = Math.abs(s) >= Math.abs(moved) ? 0 : moved - s;   // already made up for
+      if (Math.abs(fix) >= 1) {
+        var h0 = HOLD.h, n0 = HOLD.n;
+        ownScroll('kept the post in place', function () { window.scrollBy(0, fix); });
+        HOLD.count++;
+        HOLD.total += Math.abs(fix);
+        if (Math.abs(fix) >= 100) {
+          var h1 = se ? se.scrollHeight : 0, n1 = document.getElementsByTagName('article').length;
+          HOLD.log.push(sgTime() + ' ' + (fix > 0 ? '+' : '') + Math.round(fix) + ' (page ' + Math.round(h0) + ' -> ' + Math.round(h1) +
+            ' tall, ' + n0 + ' -> ' + n1 + ' posts' + (endSettle.touching ? ', finger down' : '') + ')');
+          if (HOLD.log.length > 10) HOLD.log.shift();
+          // a feed that never stops changing: stop following it for a while rather than chase it
+          HOLD.recent = HOLD.recent.filter(function (t) { return now - t < 3000; });
+          HOLD.recent.push(now);
+          if (HOLD.recent.length >= 12) {
+            HOLD.pausedUntil = now + 5000;
+            HOLD.recent = [];
+            HOLD.log.push(sgTime() + ' paused for 5 s: the feed kept changing');
+          }
+        }
+        sy = window.scrollY || 0;
+        r = el.getBoundingClientRect();
+      }
+    }
+    // a new post to follow once this one is no longer near the middle of the screen
+    if (!r || r.height <= 0 || r.bottom < vh * 0.15 || r.top > vh * 0.85) {
+      el = holdPick();
+      r = el ? el.getBoundingClientRect() : null;
+    }
+    var key = el ? itemKey(el) : '';
+    HOLD.el = el;
+    HOLD.key = key && key.charAt(0) === '/' ? key : '';
+    HOLD.y = r ? r.top + sy : 0;
+    HOLD.h = se ? se.scrollHeight : 0;
+    HOLD.n = document.getElementsByTagName('article').length;
+    HOLD.scripted = 0;
+  }
+
+  function holdSafe() {
+    try { holdCheck(); } catch (e) { HOLD.el = null; noteError('hold', e); }
+  }
+
+  function holdFrame() {
+    HOLD.raf = 0;
+    if (S.site !== 'instagram' || cfg.mini || !R().holdPost) return;
+    holdSafe();
+    var raf = window.requestAnimationFrame || function (f) { return setTimeout(f, 16); };
+    HOLD.raf = raf(holdFrame);
+  }
+  if (S.site === 'instagram' && !cfg.mini) {
+    holdFrame();
+    // frames stop while the app is in the background, and with no "holdPost" the loop ends:
+    // started again when the page shows or the filters arrive
+    setInterval(function () { if (!HOLD.raf && R().holdPost && !document.hidden) holdFrame(); }, 1000);
   }
 
   window.addEventListener('touchstart', function () {
