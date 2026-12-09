@@ -197,6 +197,17 @@ struct SettingsSheet: View {
                 }
 
                 Section {
+                    Picker("Home: at most", selection: $store.prefs.fbFeedMax) {
+                        Text("No limit").tag(0)
+                        Text("20 posts").tag(20)
+                        Text("50 posts").tag(50)
+                        Text("100 posts").tag(100)
+                    }
+                } header: {
+                    Text("Facebook")
+                }
+
+                Section {
                     Toggle("Block ads", isOn: $store.prefs.blockAds)
                     Toggle("Edge-to-edge pages", isOn: $store.prefs.edgeToEdge)
                 } header: {

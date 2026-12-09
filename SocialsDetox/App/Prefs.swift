@@ -26,6 +26,9 @@ struct Prefs: Codable, Equatable {
     /// (Build 401 also had "posts from the last n days"; removed in 431, Yali: the ranked feed isn't
     /// in date order, so a day limit cut it off with newer posts still to come.)
     var feedMax = 0
+    /// Facebook's home feed: at most this many posts (0 = no limit), then "You're all caught up"
+    /// (build 461, Yali: "put a cap on how many Facebook posts I see, like insta").
+    var fbFeedMax = 0
 
     init() {}
 
@@ -41,6 +44,7 @@ struct Prefs: Codable, Equatable {
         pip = try c.decodeIfPresent(Bool.self, forKey: .pip) ?? d.pip
         edgeToEdge = try c.decodeIfPresent(Bool.self, forKey: .edgeToEdge) ?? d.edgeToEdge
         feedMax = try c.decodeIfPresent(Int.self, forKey: .feedMax) ?? d.feedMax
+        fbFeedMax = try c.decodeIfPresent(Int.self, forKey: .fbFeedMax) ?? d.fbFeedMax
     }
 
     private static let key = "prefs.v1"

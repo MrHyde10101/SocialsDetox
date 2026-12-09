@@ -569,6 +569,293 @@
       (u.length ? '; other items: ' + u.slice(0, 4).map(function (k) { return k + ' x' + FD.unknown[k]; }).join(', ') : '');
   }
 
+  // ------------------------------------------------------------ Facebook: at most n posts on home
+  // Settings → Facebook → "Home: at most" (prefs.fbFeedMax; Yali, Dec 9: "put a cap on how many
+  // Facebook posts I see, like insta"). Facebook's mobile feed can't be filtered as data the way
+  // Instagram's is, so this works on the page. Each item of the home feed is an element with
+  // data-tracking-duration-id in the feed box ([data-pull-to-refresh-action-id]), the selectors
+  // other tools for m.facebook.com go by (the "FB Mobile - Clean my feeds" userscript). Posts the
+  // app hides (suggested, sponsored, reels) don't count, nor small items or carousels (what's on
+  // your mind, stories, people you may know). Once the limit is reached, everything after the
+  // last post is hidden: the posts by a style rule the moment Facebook adds them, and the rest of
+  // the feed (its loader too, so it can't see the end and ask for more) by attribute. "You're all
+  // caught up" goes under the last post, outside Facebook's page (on <body>, placed by hand as on
+  // Instagram since 441). Counted again from the top after a pull to refresh.
+  // ("feedLimit" in the filters: {box, post, id, minHeight, carousel}; absent = off.)
+  var FL_BOX = '[data-pull-to-refresh-action-id]', FL_POST = '[data-tracking-duration-id]';
+  var FBL = { box: null, known: [], gone: 0, goneIds: {}, ended: false, last: null, max: 0, items: 0, count: 0, others: 0,
+             after: 0, afterMost: 0, cut: [], log: [] };
+
+  function flRule() {
+    var r = R().feedLimit;
+    if (S.site !== 'facebook' || cfg.mini || !r) return null;
+    return r === true ? {} : r;
+  }
+
+  function flMax() { return Math.max(0, Math.floor(+S.prefs.fbFeedMax || 0)); }
+
+  function flPostSels(rule) {
+    var p = rule && rule.post;
+    return Array.isArray(p) && p.length ? p : (typeof p === 'string' && p ? [p] : [FL_POST]);
+  }
+
+  function flLog(msg) {
+    FBL.log.push(sgTime() + ' ' + msg);
+    if (FBL.log.length > 8) FBL.log.shift();
+  }
+
+  function flShows(el) { return !!(el && el.isConnected && el.getClientRects().length); }
+
+  // the home feed's box: the one showing (Facebook keeps earlier screens, hidden); else the
+  // parent holding the most posts on the screen
+  function flBox(rule, postSel) {
+    var boxes = qsa(trSel(rule.box, FL_BOX));
+    for (var i = 0; i < boxes.length; i++) if (flShows(boxes[i]) && boxes[i].querySelector(postSel)) return boxes[i];
+    var posts = qsa(postSel), best = null, most = 2, counts = new Map();
+    for (var j = 0; j < posts.length; j++) {
+      var p = posts[j].parentElement;
+      if (!p || (p.closest && p.closest(postSel)) || !flShows(posts[j])) continue;
+      var c = (counts.get(p) || 0) + 1;
+      counts.set(p, c);
+      if (c > most) { most = c; best = p; }
+    }
+    return best;
+  }
+
+  // the feed's items, in page order: not the ones inside another (a shared post, a carousel's cards)
+  function flItems(box, postSel) {
+    var all = qsa(postSel, box), out = [];
+    for (var i = 0; i < all.length; i++) {
+      var p = all[i].parentElement, outer = p && p !== box ? p.closest(postSel) : null;
+      if (!outer || outer === box || !box.contains(outer)) out.push(all[i]);
+    }
+    return out;
+  }
+
+  // hidden by the app's other rules (suggested, sponsored, reels), whole or in part
+  function flHiddenByApp(el, box) {
+    for (var a = el; a && a !== box; a = a.parentElement) if (a.hasAttribute(HIDDEN) || a.hasAttribute(VEIL)) return true;
+    return !!el.querySelector('[' + HIDDEN + '="item"], [' + HIDDEN + '="text"], [' + HIDDEN + '="link"], [' + VEIL + ']');
+  }
+
+  // how much of the item's height a sideways-scrolling strip takes (stories, people you may know)
+  function flCarousel(el, h) {
+    var best = 0, kids = el.getElementsByTagName('*'), w = el.clientWidth || 1;
+    for (var i = 0; i < kids.length && i < 2000; i++) {
+      var k = kids[i];
+      if (k.scrollWidth <= k.clientWidth + 40 || k.clientWidth < w * 0.6) continue;
+      var ox = getComputedStyle(k).overflowX;
+      if (ox !== 'auto' && ox !== 'scroll') continue;
+      best = Math.max(best, k.getBoundingClientRect().height / h);
+    }
+    return best;
+  }
+
+  // post / small / carousel / empty, measured while it shows (again when its height changes a
+  // lot: posts grow as their pictures load); '' = can't tell (hidden past the end, never seen)
+  function flKind(el, rule, ended) {
+    var h = Math.round(el.getBoundingClientRect().height);
+    if (!h) {
+      if (el.__detoxFlKind) return el.__detoxFlKind;
+      return ended && !el.hasAttribute('data-detox-fl') ? '' : 'empty';
+    }
+    if (el.__detoxFlKind && Math.abs(h - (el.__detoxFlH || 0)) < 40) return el.__detoxFlKind;
+    el.__detoxFlH = h;
+    var kind = 'post';
+    if (h < (+rule.minHeight || 100)) kind = 'small';
+    else if (flCarousel(el, h) >= (+rule.carousel || 0.75)) kind = 'carousel';
+    el.__detoxFlKind = kind;
+    return kind;
+  }
+
+  function flSet(el, attr, v) {
+    if (v == null) { if (el.hasAttribute(attr)) el.removeAttribute(attr); }
+    else if (el.getAttribute(attr) !== v) el.setAttribute(attr, v);
+  }
+
+  function flClear() {
+    if (FBL.box) { flSet(FBL.box, 'data-detox-flbox', null); flSet(FBL.box, 'data-detox-flend', null); }
+    var els = qsa('[data-detox-fl], [data-detox-flcut], [data-detox-flend]');
+    for (var i = 0; i < els.length; i++) ['data-detox-fl', 'data-detox-flcut', 'data-detox-flend'].forEach(function (a) { els[i].removeAttribute(a); });
+    var n = document.getElementById('detox-fb-end');
+    if (n) n.remove();
+    FBL.box = null; FBL.known = []; FBL.gone = 0; FBL.goneIds = {}; FBL.ended = false; FBL.last = null; FBL.cut = [];
+    FBL.items = FBL.count = FBL.others = FBL.after = FBL.afterMost = 0;
+  }
+
+  // What follows the last post is hidden: at each level from the post up to the feed box, the
+  // things after it (later posts, Facebook's loader, separators). Only things in the page's flow:
+  // never fixed, sticky or absolute layers (pull to refresh, sheets), nor bars.
+  function flCutAfter(last, box) {
+    var out = [];
+    for (var a = last; a && a !== box && a.parentElement; a = a.parentElement) {
+      for (var s = a.nextElementSibling; s; s = s.nextElementSibling) {
+        if ((s.id && s.id.indexOf('detox-') === 0) || s.matches('[role="tablist"], [data-detox-moved], nav, header, [role="dialog"]') ||
+            s.querySelector('[role="tablist"], [data-detox-moved], [data-detox-pinbar], nav, header, [role="dialog"]')) continue;
+        var pos = getComputedStyle(s).position;
+        if (pos === 'fixed' || pos === 'sticky' || pos === 'absolute') continue;
+        out.push(s);
+      }
+    }
+    return out;
+  }
+
+  function runFeedLimit(page) {
+    var rule = flRule(), max = flMax();
+    if (!rule || !max) { if (FBL.box || FBL.ended || document.getElementById('detox-fb-end')) flClear(); return; }
+    if (page !== 'home') {   // the home screen stays as it is while another one shows; the notice goes
+      var note = document.getElementById('detox-fb-end');
+      if (note && note.style.display !== 'none') note.style.display = 'none';
+      return;
+    }
+    var postSel = flPostSels(rule).join(', ');
+    var box = flBox(rule, postSel);
+    if (!box) return;
+    if (box !== FBL.box) {
+      if (FBL.box) flLog('another feed box: counting again');
+      flClear();
+      FBL.box = box;
+      flSet(box, 'data-detox-flbox', '1');
+    }
+    if (max !== FBL.max) { if (FBL.max) flLog('limit now ' + max); FBL.max = max; }
+    var idAttr = rule.id || 'data-tracking-duration-id';
+    var items = flItems(box, postSel), here = new Set(items), knownEls = new Set();
+    // Posts that left the page: all of them = the feed was refreshed, count again from the top;
+    // one Facebook took away above (if it ever does) still counts, unless it comes back.
+    var left = FBL.known.filter(function (k) { knownEls.add(k.el); return !here.has(k.el); });
+    if (left.length && left.length === FBL.known.length && items.length) {
+      FBL.gone = 0; FBL.goneIds = {}; FBL.afterMost = 0;
+      // the old end's style rule would hide the new feed before it can be measured
+      FBL.ended = false;
+      flSet(box, 'data-detox-flend', null);
+      flLog('feed refreshed: counting again');
+    } else {
+      left.forEach(function (k) {
+        if (!k.counted) return;
+        FBL.gone++;
+        if (k.id) FBL.goneIds[k.id] = (FBL.goneIds[k.id] || 0) + 1;
+      });
+    }
+    items.forEach(function (el) {
+      if (knownEls.has(el)) return;
+      var id = el.getAttribute(idAttr);
+      if (id && FBL.goneIds[id]) { FBL.goneIds[id]--; FBL.gone--; }   // the same post drawn again
+    });
+
+    var n = FBL.gone, lastIdx = -1, others = 0, known = [];
+    for (var i = 0; i < items.length; i++) {
+      var el = items[i], counted = false;
+      if (!flHiddenByApp(el, box)) {
+        var kind = flKind(el, rule, FBL.ended);
+        counted = kind === 'post' || kind === '';
+      }
+      if (counted) { n++; if (n <= max) lastIdx = i; } else others++;
+      known.push({ el: el, id: el.getAttribute(idAttr) || '', counted: counted });
+    }
+    FBL.known = known;
+    FBL.items = items.length;
+    FBL.count = Math.min(n, max);
+    FBL.others = others;
+    var ended = n >= max && lastIdx >= 0;
+    // everything up to the last post stays; after it, the style rule hides the posts
+    var marks = 0;
+    for (var j = 0; j < items.length; j++) {
+      var want = ended && j > lastIdx ? null : (known[j].counted ? 'post' : 'other');
+      if (items[j].getAttribute('data-detox-fl') !== want) { marks++; flSet(items[j], 'data-detox-fl', want); }
+    }
+    flSet(box, 'data-detox-flend', ended ? '1' : null);
+    // an item that just came into view can only be measured now (it may be small, a carousel):
+    // look again soon, a few times at most (attributes don't wake the page watcher)
+    FBL.again = marks ? (FBL.again || 0) + 1 : 0;
+    if (marks && FBL.again <= 4) schedule(400);
+    var cut = ended ? flCutAfter(items[lastIdx], box) : [];
+    FBL.cut.forEach(function (c) { if (cut.indexOf(c) < 0) flSet(c, 'data-detox-flcut', null); });
+    cut.forEach(function (c) { flSet(c, 'data-detox-flcut', '1'); });
+    FBL.cut = cut;
+    if (ended !== FBL.ended) flLog(ended ? 'limit reached: ' + max + ' posts, the rest hidden' : 'under the limit again: nothing hidden');
+    FBL.ended = ended;
+    FBL.last = ended ? items[lastIdx] : null;
+    FBL.after = ended ? items.length - 1 - lastIdx : 0;
+    FBL.afterMost = Math.max(FBL.afterMost, FBL.after);
+    flShowEnd();
+  }
+
+  // "You're all caught up" right under the last post, out of Facebook's page (on <body>): its top
+  // is measured against where it really is, so whatever box it's placed in works. Shows only while
+  // the home feed does (Facebook keeps earlier screens, hidden; CSS hides it off home).
+  function flShowEnd() {
+    var n = document.getElementById('detox-fb-end');
+    if (!FBL.ended) { if (n) n.remove(); return; }
+    if (!document.body) return;
+    var sub = 'That\'s the ' + FBL.max + ' posts you chose.';
+    if (!n || n.parentNode !== document.body) {
+      if (n) n.remove();
+      n = endNotice({ endText: sub });
+      n.id = 'detox-fb-end';
+      n.setAttribute('style', n.getAttribute('style') + END_STYLE);
+      document.body.appendChild(n);
+      flLog('end shown after the last post');
+    }
+    if (n.__parts && n.__parts.sub.textContent !== sub) n.__parts.sub.textContent = sub;
+    var last = FBL.last, show = !!(last && last.isConnected && flShows(FBL.box));
+    n.style.display = show ? 'flex' : 'none';
+    if (!show) return;
+    var want = Math.round(last.getBoundingClientRect().bottom + (window.scrollY || 0));
+    var top = parseFloat(n.style.top) || 0, at = n.getBoundingClientRect().top + (window.scrollY || 0);
+    var put = Math.round(top + want - at);
+    if (Math.abs(put - top) >= 1) n.style.top = put + 'px';
+    FBL.endAt = want;
+    var bg = pageBackground();
+    if (bg && n.style.backgroundColor !== bg) n.style.backgroundColor = bg;
+  }
+  // pictures above load and posts grow: the notice follows (resting while nothing changes)
+  if (S.site === 'facebook' && !cfg.mini) setInterval(function () {
+    if (S.away || document.hidden || !FBL.ended || S.lastPage !== 'home') return;
+    try { flShowEnd(); } catch (e) { /* ignore */ }
+  }, 1000);
+
+  function flEndWhere() {
+    var n = document.getElementById('detox-fb-end');
+    if (!n) return 'missing';
+    if (n.style.display === 'none') return 'there, hidden (feed not showing)';
+    var r = n.getBoundingClientRect(), vh = window.innerHeight || 800, se = document.scrollingElement || document.documentElement;
+    var s = 'top ' + Math.round(r.top + (window.scrollY || 0)) + ', ' + Math.round(r.height) + ' tall; last post ends at ' +
+      (FBL.endAt || '?') + ', page ' + Math.round(se.scrollHeight || 0);
+    if (r.top + r.height / 2 > 0 && r.top + r.height / 2 < vh && document.elementFromPoint) {
+      var hit = document.elementFromPoint((window.innerWidth || 390) / 2, r.top + Math.min(r.height / 2, 60));
+      s += '; on top at its tick: ' + (hit ? (n.contains(hit) ? 'the notice' : sig(hit).slice(0, 70)) : 'nothing');
+    }
+    return s;
+  }
+
+  function flDescribe() {
+    var rule = flRule(), max = flMax();
+    if (!rule) return 'off (not in the filters)';
+    if (!max) return 'no limit';
+    if (!FBL.box) return 'at most ' + max + ', no feed found yet' + (S.lastPage !== 'home' ? ' (not on home)' : '');
+    return 'at most ' + max + ': ' + FBL.items + ' items in the feed, ' + FBL.count + ' posts counted' +
+      (FBL.gone ? ' (' + FBL.gone + ' no longer on the page)' : '') + ', ' + FBL.others + ' not counted' +
+      (FBL.ended ? '; limit reached, ' + FBL.after + ' items after the last post hidden (most ' + FBL.afterMost + '), ' +
+        FBL.cut.length + ' other things after it hidden; end notice ' + flEndWhere() : '; limit not reached yet');
+  }
+
+  // each feed item, for the diagnostics: what it counted as
+  function flItemLines() {
+    var rule = flRule(), box = FBL.box, out = [];
+    if (!rule || !box || !box.isConnected) return out;
+    var items = flItems(box, flPostSels(rule).join(', ')), n = FBL.gone;
+    out.push('feed box: ' + sig(box).slice(0, 80) + ', scrolled ' + Math.round(window.scrollY || 0) + ' of ' +
+      Math.round((document.scrollingElement || document.documentElement).scrollHeight || 0));
+    for (var i = 0; i < items.length && out.length < 41; i++) {
+      var el = items[i], h = Math.round(el.getBoundingClientRect().height), what;
+      if (flHiddenByApp(el, box)) what = 'hidden by the app';
+      else if (el.__detoxFlKind && el.__detoxFlKind !== 'post') what = el.__detoxFlKind;
+      else { n++; what = 'post ' + n + (FBL.ended && n > FBL.max ? ' (past the limit)' : ''); }
+      out.push('  ' + i + ' ' + what + ', ' + h + ' px' + (el === FBL.last ? ' (last shown)' : ''));
+    }
+    return out;
+  }
+
   // ------------------------------------------------------------ YouTube extras
   if (S.site === 'youtube' && S.prefs.blockAds) youtubeAdShield();
   // S.prefs.pip is the "Keep the sound playing when I leave the app" setting (its old name, so the
@@ -1059,6 +1346,9 @@
           fixed.push(nm(fe) + ' ' + rr(fe) + ' ' + css(fe, ['position', 'bottom', 'background-color', 'padding-bottom']));
         }
         line('fixed at the bottom: ' + (fixed.length ? fixed.join(' ; ') : 'nothing'));
+        line('post limit: ' + flDescribe());
+        FBL.log.forEach(function (e) { line('  ' + e); });
+        flItemLines().forEach(function (e) { line('  ' + e); });
       });
     } catch (e) {
       line('diagnostics failed: ' + e);
@@ -1931,6 +2221,17 @@
         'justify-content:center!important;overflow:hidden!important;cursor:pointer}'];
     // the app's end of the feed (on <body>) only shows on the home feed
     out.push('html:not([data-detox-page="home"]) #detox-feed-end{display:none!important}');
+    // Facebook's home feed past your limit (runFeedLimit): posts after the last one you chose are
+    // hidden the moment Facebook adds them (not the ones inside a post you see), and the rest of
+    // what follows it
+    var flr = flRule();
+    if (flr) {
+      flPostSels(flr).forEach(function (sel) {
+        out.push('[data-detox-flend] ' + sel + ':not([data-detox-fl]):not([data-detox-fl] *){display:none!important}');
+      });
+      out.push('[data-detox-flcut]{display:none!important}');
+      out.push('html:not([data-detox-page="home"]) #detox-fb-end{display:none!important}');
+    }
     // no scroll anchoring (iOS 27's WebKit): the engine keeps what you're looking at in place itself
     if (R().scrollAnchoring === false) out.push('html,body,body *{overflow-anchor:none!important}');
     list(R().hide).forEach(function (rule) {
@@ -4390,6 +4691,7 @@
       if (page !== 'stories') steps.push(applyEdgeBars, reportEdges);
       else steps.push(clearEdges);
       if (S.site === 'instagram' && FD.ended) steps.push(fdShowEnd);   // the feed's end follows Instagram's content
+      if (S.site === 'facebook') steps.push(runFeedLimit);   // after the other rules: what they hide doesn't count
       steps.push(runStoriesButton);
       // each step on its own: one failing never skips the rest
       steps.forEach(function (step) { try { step(page); } catch (e) { noteError(step.name || 'step', e); } });
@@ -5257,6 +5559,7 @@
       if (rules) S.rules = rules;
       if (prefs) S.prefs = prefs;
       clearMarks();
+      if (S.site === 'facebook') flClear();   // the post limit counts again with the new settings
       installStyle();
       S.path = null;
       changed();
