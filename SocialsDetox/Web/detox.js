@@ -267,6 +267,198 @@
     try { guardPageScroll(); } catch (e) { /* the page scrolls as usual */ }
   }
 
+  // ------------------------------------------------------------ Instagram: suggested posts never reach the page
+  // Hiding posts in Instagram's feed is what makes it jump. Its list puts posts in and takes them
+  // out around the screen using the heights it measured, and posts the app hid (2 or 3 for every
+  // real one) throw those heights off, so the feed moves even with no finger on the screen
+  // (build 371's diagnostics; the same is known from ad blockers on instagram.com: "scrolling
+  // issues on Instagram ... a side-effect of using most adblockers that filter out sponsored
+  // posts", and Firefox users' Facebook feed jumping stopped with uBlock Origin off). The way
+  // others solved it, and what the app now does: take them out of the feed's data before
+  // Instagram's own code sees it, so its list only ever holds posts you follow. The home feed comes
+  // as JSON (POST /graphql/query, and the first page inside the HTML) with the posts at
+  // data.xdt_api__v1__feed__timeline__connection.edges[].node: node.media for accounts you follow,
+  // node.explore_story for accounts you don't, node.suggested_users for "Suggested for you" cards,
+  // node.ad for ads, node.end_of_feed_demarcator for "You're all caught up". JSON.parse, Response's
+  // json() and XMLHttpRequest's json response are watched; only text holding that key is looked
+  // into. Once you've seen everything you follow (Instagram's caught-up item, or 2 pages in a row
+  // with nothing you follow) the feed stops asking for more: no endless loading of suggestions.
+  // The hiding further down stays as a backstop for anything this misses ("feedData" in the
+  // filters; diagnostics: "feed data").
+  var FD_KEY = 'xdt_api__v1__feed__timeline__connection';
+  var FD = { responses: 0, kept: 0, drop: { suggested: 0, users: 0, ad: 0, inEnd: 0 }, ends: 0, notFollowing: 0,
+             unknown: {}, empty: 0, stops: 0, stopWhy: '', storyAds: 0, log: [], seen: null };
+
+  function fdRule() {
+    var r = R().feedData;
+    if (!r) return null;
+    r = r === true ? {} : r;
+    return active(r) ? r : null;
+  }
+
+  function fdIsAd(x) {
+    var m = x && x.media;
+    return !!(x && (x.ad || x.ad_id || (m && (m.ad_id || m.is_sponsored || m.product_type === 'ad'))));
+  }
+
+  function fdKind(node) {
+    if (!node || typeof node !== 'object') return 'other';
+    if (fdIsAd(node)) return 'ad';
+    if (node.explore_story) return 'suggested';
+    if (node.suggested_users) return 'users';
+    if (node.end_of_feed_demarcator) return 'end';
+    if (node.media && typeof node.media === 'object') return 'post';
+    return 'other';
+  }
+
+  function fdKeys(node) {
+    if (!node || typeof node !== 'object') return String(node);
+    return Object.keys(node).filter(function (k) { return node[k] != null; }).sort().join('+').slice(0, 80) || '(empty)';
+  }
+
+  // "You're all caught up" carries its own groups of posts below it (suggested ones, older ones)
+  function fdEnd(d, ads) {
+    var groups = d && d.group_set && d.group_set.groups;
+    if (!Array.isArray(groups)) return;
+    groups.forEach(function (g) {
+      if (!g || !Array.isArray(g.feed_items)) return;
+      g.feed_items = g.feed_items.filter(function (it) {
+        var drop = !!(it && (it.explore_story || it.suggested_users || (ads && fdIsAd(it))));
+        if (drop) FD.drop.inEnd++;
+        return !drop;
+      });
+    });
+  }
+
+  function fdLog(msg) {
+    FD.log.push(sgTime() + ' ' + msg);
+    if (FD.log.length > 8) FD.log.shift();
+  }
+
+  function fdConnection(conn, rule) {
+    if (!conn || typeof conn !== 'object' || !Array.isArray(conn.edges)) return;
+    var ads = !!S.prefs.blockAds, before = conn.edges.length, posts = 0, dropped = 0, sawEnd = false;
+    conn.edges = conn.edges.filter(function (e) {
+      var node = e && e.node, k = fdKind(node);
+      if (k === 'post') {
+        posts++;
+        var u = node.media.user, fs = u && u.friendship_status;
+        if (fs && fs.following === false) FD.notFollowing++;   // for the diagnostics only (your own posts look the same)
+        return true;
+      }
+      if (k === 'end') { sawEnd = true; FD.ends++; fdEnd(node.end_of_feed_demarcator, ads); return true; }
+      if (k === 'suggested' || k === 'users' || (k === 'ad' && ads)) { FD.drop[k]++; dropped++; return false; }
+      if (k === 'other') { var ks = fdKeys(node); FD.unknown[ks] = (FD.unknown[ks] || 0) + 1; }
+      return true;
+    });
+    FD.responses++;
+    FD.kept += posts;
+    var stop = '';
+    if (sawEnd) stop = 'you\'re all caught up';
+    else if (before && !posts && dropped) {
+      FD.empty++;
+      if (FD.empty >= (+rule.stopAfterEmpty || 2)) stop = FD.empty + ' pages in a row with nothing you follow';
+    } else if (posts) FD.empty = 0;
+    if (stop && rule.stop !== false) {
+      var pi = conn.page_info || conn.pageInfo;
+      if (pi && typeof pi === 'object') {
+        if ('has_next_page' in pi || !('hasNextPage' in pi)) pi.has_next_page = false;
+        if ('hasNextPage' in pi) pi.hasNextPage = false;
+        FD.stops++;
+        FD.stopWhy = stop;
+      } else {
+        stop += ' (no page info to stop it)';
+      }
+    }
+    fdLog(before + ' items: ' + posts + ' kept' + (dropped ? ', ' + dropped + ' taken out' : '') + (sawEnd ? ', caught-up item' : '') +
+      (stop ? '; no more loading: ' + stop : ''));
+  }
+
+  function fdWalk(o, d, rule) {
+    if (!o || typeof o !== 'object' || d > 40) return;
+    if (Array.isArray(o)) {
+      for (var i = 0; i < o.length; i++) if (o[i] && typeof o[i] === 'object') fdWalk(o[i], d + 1, rule);
+      return;
+    }
+    if (Object.prototype.hasOwnProperty.call(o, FD_KEY)) fdConnection(o[FD_KEY], rule);
+    var su = o.xdt_injected_story_units;
+    if (su && typeof su === 'object' && S.prefs.blockAds && Array.isArray(su.ad_media_items) && su.ad_media_items.length) {
+      FD.storyAds += su.ad_media_items.length;
+      su.ad_media_items = [];
+    }
+    for (var k in o) {
+      if (k === FD_KEY) continue;
+      var v = o[k];
+      if (v && typeof v === 'object') fdWalk(v, d + 1, rule);
+    }
+  }
+
+  function fdCheck(out, text) {
+    if (!out || typeof out !== 'object') return;
+    if (typeof text === 'string' && text.indexOf(FD_KEY) < 0 && text.indexOf('xdt_injected_story_units') < 0) return;
+    var rule = fdRule();
+    if (!rule) return;
+    if (FD.seen) {
+      if (FD.seen.has(out)) return;
+      FD.seen.add(out);
+    }
+    fdWalk(out, 0, rule);
+  }
+
+  function fdInstall() {
+    try { FD.seen = new WeakSet(); } catch (e) { FD.seen = null; }
+    var parse = JSON.parse;
+    JSON.parse = function detoxParse(text) {
+      var out = parse.apply(this, arguments);
+      if (typeof text === 'string' && text.length > 200) {
+        try { fdCheck(out, text); } catch (e) { noteError('feed data', e); }
+      }
+      return out;
+    };
+    var RP = window.Response && window.Response.prototype, rj = RP && RP.json;
+    if (typeof rj === 'function') {
+      RP.json = function () {
+        return rj.apply(this, arguments).then(function (out) {
+          try {
+            if (out && typeof out === 'object' && (out[FD_KEY] || (out.data && out.data[FD_KEY]) || out.xdt_injected_story_units ||
+                (out.data && out.data.xdt_injected_story_units))) fdCheck(out, null);
+          } catch (e) { noteError('feed data', e); }
+          return out;
+        });
+      };
+    }
+    var XP = window.XMLHttpRequest && window.XMLHttpRequest.prototype;
+    var rd = XP && Object.getOwnPropertyDescriptor(XP, 'response');
+    if (rd && rd.get && rd.configurable) {
+      Object.defineProperty(XP, 'response', {
+        configurable: true,
+        enumerable: rd.enumerable,
+        get: function () {
+          var out = rd.get.call(this);
+          try {
+            if (this.responseType === 'json' && out && typeof out === 'object' &&
+                (out[FD_KEY] || (out.data && out.data[FD_KEY]))) fdCheck(out, null);
+          } catch (e) { noteError('feed data', e); }
+          return out;
+        }
+      });
+    }
+  }
+  if (S.site === 'instagram' && !cfg.mini) {
+    try { fdInstall(); } catch (e) { noteError('feed data', e); }
+  }
+
+  function fdDescribe() {
+    if (!fdRule()) return 'off';
+    if (!FD.responses && !FD.storyAds) return 'on, no feed data seen yet';
+    var d = FD.drop, u = Object.keys(FD.unknown);
+    return 'on, ' + FD.responses + ' pages, ' + FD.kept + ' posts kept; taken out: ' + d.suggested + ' suggested, ' + d.users + ' suggested-accounts cards, ' +
+      d.ad + ' ads, ' + d.inEnd + ' below caught-up' + (FD.storyAds ? ', ' + FD.storyAds + ' story ads' : '') +
+      (FD.ends ? '; caught-up items ' + FD.ends : '') + (FD.stops ? '; stopped loading ' + FD.stops + 'x (' + FD.stopWhy + ')' : '') +
+      (FD.notFollowing ? '; kept posts marked not followed ' + FD.notFollowing : '') +
+      (u.length ? '; other items: ' + u.slice(0, 4).map(function (k) { return k + ' x' + FD.unknown[k]; }).join(', ') : '');
+  }
+
   // ------------------------------------------------------------ YouTube extras
   if (S.site === 'youtube' && S.prefs.blockAds) youtubeAdShield();
   // S.prefs.pip is the "Keep the sound playing when I leave the app" setting (its old name, so the
@@ -690,6 +882,8 @@
           HOLD.log.forEach(function (e) { line('  ' + e); });
         }
         line('sound: ' + sndDescribe());
+        line('feed data: ' + fdDescribe());
+        FD.log.forEach(function (e) { line('  ' + e); });
         if (SG.log.length) {
           line('script scrolls (latest):');
           SG.log.forEach(function (e) { line('  ' + e.t + ' ' + e.body + (e.n > 1 ? ' (x' + e.n + ')' : '')); });
