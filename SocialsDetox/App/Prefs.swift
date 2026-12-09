@@ -22,10 +22,9 @@ struct Prefs: Codable, Equatable {
     let miniPlayer = true
     /// Let pages run up under the status bar (with the system blur) instead of a coloured strip.
     var edgeToEdge = true
-    /// Instagram's home feed: only posts from the last this many days (0 = any time). Yali, Dec 9:
-    /// the feed never ended once suggestions were gone ("only showcase stuff from the last week").
-    var feedDays = 7
     /// Instagram's home feed: at most this many posts (0 = no limit), then "You're all caught up".
+    /// (Build 401 also had "posts from the last n days"; removed in 431, Yali: the ranked feed isn't
+    /// in date order, so a day limit cut it off with newer posts still to come.)
     var feedMax = 0
 
     init() {}
@@ -41,7 +40,6 @@ struct Prefs: Codable, Equatable {
         blockAds = try c.decodeIfPresent(Bool.self, forKey: .blockAds) ?? d.blockAds
         pip = try c.decodeIfPresent(Bool.self, forKey: .pip) ?? d.pip
         edgeToEdge = try c.decodeIfPresent(Bool.self, forKey: .edgeToEdge) ?? d.edgeToEdge
-        feedDays = try c.decodeIfPresent(Int.self, forKey: .feedDays) ?? d.feedDays
         feedMax = try c.decodeIfPresent(Int.self, forKey: .feedMax) ?? d.feedMax
     }
 

@@ -177,12 +177,6 @@ struct SettingsSheet: View {
             Form {
                 Section {
                     Toggle("Home: only people I follow", isOn: $store.prefs.followingOnly)
-                    Picker("Home: posts from", selection: $store.prefs.feedDays) {
-                        Text("Any time").tag(0)
-                        Text("Last 3 days").tag(3)
-                        Text("Last week").tag(7)
-                        Text("Last 2 weeks").tag(14)
-                    }
                     Picker("Home: at most", selection: $store.prefs.feedMax) {
                         Text("No limit").tag(0)
                         Text("20 posts").tag(20)

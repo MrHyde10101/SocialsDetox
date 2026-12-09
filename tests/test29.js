@@ -157,20 +157,25 @@ function rest() {
 }
 
 function limits() {
-  console.log('your limits on the home feed');
-  const t = setup({ prefs: { feedDays: 7 } });
-  let c = t.parse(page([post(), oldPost(10), oldPost(30), post(), suggested()])).data[KEY];
-  ok(kinds(c) === 'PP' && c.page_info.has_next_page === true, 'last week: posts 10 and 30 days old go, this week\'s stay, more may load');
-  c = t.parse(page([oldPost(9), suggested(), oldPost(12)])).data[KEY];
-  ok(c.edges.length === 0 && c.page_info.has_next_page === true, 'one page with nothing from the last week: still loads on');
-  c = t.parse(page([oldPost(8), oldPost(20)])).data[KEY];
-  ok(c.page_info.has_next_page === false, 'two in a row: no more loading');
-  ok(/stopped loading 1x \(2 pages in a row with nothing from the last 7 days\)/.test(t.diag()), 'diagnostics say why');
+  console.log('your limit on the home feed');
+  // (401's "last n days" is gone: the feed isn't in date order, Yali's 5-days-then-yesterday case)
+  const o = setup({ prefs: { feedDays: 3 } });
+  const co = o.parse(page([oldPost(5), post(), oldPost(9)])).data[KEY];
+  ok(kinds(co) === 'PPP', 'a post from 5 days ago, then yesterday\'s: both stay (no day limit any more)');
+
+  const t = setup({ prefs: { feedMax: 4 } });
+  const p1 = page([post(), suggested(), post(), post()]);
+  let c = t.parse(p1).data[KEY];
+  ok(kinds(c) === 'PPP' && c.page_info.has_next_page === true, 'at most 4: the first 3 stay, more may load');
+  c = t.parse(page([post(), post(), post(), suggested()])).data[KEY];
+  ok(kinds(c) === 'P' && c.page_info.has_next_page === false, 'the next page: 1 more, then no more loading');
+  const again = t.parse(p1).data[KEY];
+  ok(kinds(again) === 'PPP', 'the feed asking again for posts already shown: they stay');
+  ok(/stopped loading 1x \(the most posts you chose \(4\)\)/.test(t.diag()), 'diagnostics say why');
   setTimeout(() => {
     const d = t.win.document, end = d.getElementById('detox-feed-end');
     ok(end && end.parentNode === d.body && d.body.lastElementChild === end, 'the end notice sits at the very end of the page, outside Instagram\'s app');
-    ok(end && /You're all caught up/.test(end.textContent) && /from the last week/.test(end.textContent), 'it says "You\'re all caught up … from the last week"');
-    ok(t.win.getComputedStyle(end).display !== 'none', 'shown on the home feed');
+    ok(end && /You're all caught up/.test(end.textContent) && /That's the 4 posts you chose/.test(end.textContent), 'it says "You\'re all caught up … That\'s the 4 posts you chose"');
     // (jsdom doesn't let an !important rule beat an inline style; WebKit does, as CSS says)
     const css = (d.getElementById('detox-style') || {}).textContent || '';
     ok(css.indexOf('html:not([data-detox-page="home"]) #detox-feed-end{display:none!important}') >= 0 && !/important/.test(end.getAttribute('style')),
@@ -178,40 +183,23 @@ function limits() {
     end.remove();
     setTimeout(() => {
       ok(!!d.getElementById('detox-feed-end'), 'taken away (a settings change clears the page): put back');
-      ok(/older/.test(t.diag()) && /end notice on the page/.test(t.diag()), 'diagnostics: older posts counted, end notice on the page');
+      ok(/at most 4/.test(t.diag()) && /2 over the limit/.test(t.diag()) && /end notice on the page/.test(t.diag()), 'diagnostics: the limit, how many went over, the notice');
       limits2();
     }, 1100);
   }, 20);
 }
 
 function limits2() {
-  const t = setup({ prefs: { feedMax: 4 } });
-  const p1 = page([post(), suggested(), post(), post()]);
-  let c = t.parse(p1).data[KEY];
-  ok(kinds(c) === 'PPP', 'at most 4: the first 3 stay');
-  c = t.parse(page([post(), post(), post(), suggested()])).data[KEY];
-  ok(kinds(c) === 'P' && c.page_info.has_next_page === false, 'the next page: 1 more, then no more loading');
-  const again = t.parse(p1).data[KEY];
-  ok(kinds(again) === 'PPP', 'the feed asking again for posts already shown: they stay');
+  const u = setup();
+  u.parse(page([post(), caughtUp()]));
+  const v = setup();
+  v.parse(page([suggested()]));
+  v.parse(page([users(), suggested()]));
   setTimeout(() => {
-    const end = t.win.document.getElementById('detox-feed-end');
-    ok(end && /That's the 4 posts you chose/.test(end.textContent), 'the end notice: "That\'s the 4 posts you chose"');
-    ok(/at most 4/.test(t.diag()) && /2 over the limit/.test(t.diag()), 'diagnostics: the limit and how many went over');
-
-    const u = setup();
-    u.parse(page([post(), caughtUp()]));
-    const v = setup();
-    v.parse(page([suggested()]));
-    v.parse(page([users(), suggested()]));
-    setTimeout(() => {
-      ok(!u.win.document.getElementById('detox-feed-end'), 'Instagram\'s own caught-up item: no second notice from the app');
-      const e2 = v.win.document.getElementById('detox-feed-end');
-      ok(e2 && /seen the posts from accounts you follow/.test(e2.textContent), 'no limits, nothing you follow left: the plain notice');
-      const w = setup({ prefs: { feedDays: 7 } });
-      const cw = w.parse(page([{ cursor: 'x', node: node({ media: media({ taken_at: null }) }) }])).data[KEY];
-      ok(cw.edges.length === 1 && /posts with no time 1/.test(w.diag()), 'a post with no time is kept (and counted)');
-      console.log('\n' + passed + ' passed, ' + failed + ' failed');
-      process.exit(failed ? 1 : 0);
-    }, 20);
+    ok(!u.win.document.getElementById('detox-feed-end'), 'Instagram\'s own caught-up item: no second notice from the app');
+    const e2 = v.win.document.getElementById('detox-feed-end');
+    ok(e2 && /seen the posts from accounts you follow/.test(e2.textContent), 'no limit, nothing you follow left: the plain notice');
+    console.log('\n' + passed + ' passed, ' + failed + ' failed');
+    process.exit(failed ? 1 : 0);
   }, 20);
 }

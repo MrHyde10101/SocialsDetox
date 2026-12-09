@@ -286,13 +286,14 @@
   // The hiding further down stays as a backstop for anything this misses ("feedData" in the
   // filters; diagnostics: "feed data").
   var FD_KEY = 'xdt_api__v1__feed__timeline__connection';
-  // Since 401 also your own limits on the home feed (Settings, Yali: "no you're all caught up
-  // message in the end. Just more and more posts albeit from people I follow"): posts older than
-  // the days you chose (media.taken_at; prefs.feedDays) and posts past the most you chose
-  // (prefs.feedMax, counted once per post) come out too, the feed stops loading when it runs out,
+  // Since 401 also your own limit on the home feed (Settings, Yali: "no you're all caught up
+  // message in the end. Just more and more posts albeit from people I follow"): posts past the
+  // most you chose (prefs.feedMax, counted once per post) come out too, the feed stops loading,
   // and the app's "You're all caught up" shows after the last post, outside Instagram's list.
-  var FD = { responses: 0, kept: 0, drop: { suggested: 0, users: 0, ad: 0, inEnd: 0, old: 0, over: 0 }, ends: 0, notFollowing: 0,
-             unknown: {}, empty: 0, stops: 0, stopWhy: '', storyAds: 0, log: [], seen: null, ids: {}, count: 0, noTime: 0, ended: '' };
+  // (401's "last n days" went in 431: the ranked feed isn't in date order, so a post from 5 days
+  // ago could come before yesterday's, and the cut-off stopped the feed with newer posts to come.)
+  var FD = { responses: 0, kept: 0, drop: { suggested: 0, users: 0, ad: 0, inEnd: 0, over: 0 }, ends: 0, notFollowing: 0,
+             unknown: {}, empty: 0, stops: 0, stopWhy: '', storyAds: 0, log: [], seen: null, ids: {}, count: 0, ended: '' };
 
   function fdRule() {
     var r = R().feedData;
@@ -343,13 +344,11 @@
   function fdConnection(conn, rule) {
     if (!conn || typeof conn !== 'object' || !Array.isArray(conn.edges)) return;
     var ads = !!S.prefs.blockAds, before = conn.edges.length, posts = 0, dropped = 0, sawEnd = false, over = false;
-    var days = +S.prefs.feedDays || 0, max = +S.prefs.feedMax || 0, oldest = Date.now() / 1000 - days * 86400;
+    var max = +S.prefs.feedMax || 0;
     conn.edges = conn.edges.filter(function (e) {
       var node = e && e.node, k = fdKind(node);
       if (k === 'post') {
-        var m = node.media, t = +m.taken_at || 0, id = String(m.pk || m.id || m.code || '');
-        if (!t) FD.noTime++;
-        if (days > 0 && t > 0 && t < oldest) { FD.drop.old++; dropped++; return false; }
+        var m = node.media, id = String(m.pk || m.id || m.code || '');
         if (!id || !FD.ids[id]) {   // a post already shown (the feed asked again) stays
           if (max > 0 && FD.count >= max) { FD.drop.over++; dropped++; over = true; return false; }
           if (id) FD.ids[id] = 1;
@@ -372,7 +371,7 @@
     else if (over) stop = 'the most posts you chose (' + max + ')';
     else if (before && !posts && dropped) {
       FD.empty++;
-      if (FD.empty >= (+rule.stopAfterEmpty || 2)) stop = FD.empty + ' pages in a row with nothing ' + (days ? 'from the last ' + days + ' days' : 'you follow');
+      if (FD.empty >= (+rule.stopAfterEmpty || 2)) stop = FD.empty + ' pages in a row with nothing you follow';
     } else if (posts) FD.empty = 0;
     if (stop && rule.stop !== false) {
       var pi = conn.page_info || conn.pageInfo;
@@ -382,7 +381,7 @@
         FD.stops++;
         FD.stopWhy = stop;
         // Instagram's own caught-up item shows its own end; otherwise the app's
-        if (!sawEnd) fdEndSoon(days, over ? max : 0);
+        if (!sawEnd) fdEndSoon(over ? max : 0);
       } else {
         stop += ' (no page info to stop it)';
       }
@@ -474,9 +473,8 @@
   // The app's end of the feed: "You're all caught up" at the very end of the page, after
   // Instagram's whole app (on <body>, never inside its feed list: a node of ours in there threw its
   // list off, build 351). Home only (CSS); put back if something takes it away.
-  function fdEndSoon(days, max) {
-    FD.ended = days ? 'days' : max ? 'max' : 'empty';
-    FD.endDays = days;
+  function fdEndSoon(max) {
+    FD.ended = max ? 'max' : 'empty';
     FD.endMax = max;
     setTimeout(fdShowEnd, 0);
   }
@@ -486,8 +484,7 @@
     if (!document.body) { setTimeout(fdShowEnd, 200); return; }
     var n = document.getElementById('detox-feed-end');
     if (n && n.parentNode === document.body) return;
-    var sub = FD.endMax ? 'That\'s the ' + FD.endMax + ' posts you chose.' :
-      FD.endDays ? 'You\'ve seen the posts from the last ' + (FD.endDays === 7 ? 'week' : FD.endDays === 1 ? 'day' : FD.endDays + ' days') + '.' : '';
+    var sub = FD.endMax ? 'That\'s the ' + FD.endMax + ' posts you chose.' : '';
     n = endNotice(sub ? { endText: sub } : {});
     n.id = 'detox-feed-end';
     n.style.paddingBottom = '140px';   // clear of Instagram's tab bar
@@ -499,14 +496,13 @@
   function fdDescribe() {
     if (!fdRule()) return 'off';
     if (!FD.responses && !FD.storyAds) return 'on, no feed data seen yet';
-    var d = FD.drop, u = Object.keys(FD.unknown), days = +S.prefs.feedDays || 0, max = +S.prefs.feedMax || 0;
+    var d = FD.drop, u = Object.keys(FD.unknown), max = +S.prefs.feedMax || 0;
     return 'on, ' + FD.responses + ' pages, ' + FD.kept + ' posts kept (' + FD.count + ' different)' +
-      (days ? ', last ' + days + ' days' : '') + (max ? ', at most ' + max : '') + '; taken out: ' + d.suggested + ' suggested, ' + d.users + ' suggested-accounts cards, ' +
-      d.ad + ' ads, ' + d.inEnd + ' below caught-up' + (d.old ? ', ' + d.old + ' older' : '') + (d.over ? ', ' + d.over + ' over the limit' : '') +
+      (max ? ', at most ' + max : '') + '; taken out: ' + d.suggested + ' suggested, ' + d.users + ' suggested-accounts cards, ' +
+      d.ad + ' ads, ' + d.inEnd + ' below caught-up' + (d.over ? ', ' + d.over + ' over the limit' : '') +
       (FD.storyAds ? ', ' + FD.storyAds + ' story ads' : '') +
       (FD.ends ? '; caught-up items ' + FD.ends : '') + (FD.stops ? '; stopped loading ' + FD.stops + 'x (' + FD.stopWhy + ')' : '') +
       (FD.ended ? '; end notice ' + (document.getElementById('detox-feed-end') ? 'on the page' : 'missing') : '') +
-      (FD.noTime ? '; posts with no time ' + FD.noTime : '') +
       (FD.notFollowing ? '; kept posts marked not followed ' + FD.notFollowing : '') +
       (u.length ? '; other items: ' + u.slice(0, 4).map(function (k) { return k + ' x' + FD.unknown[k]; }).join(', ') : '');
   }
