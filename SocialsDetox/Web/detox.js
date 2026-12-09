@@ -265,7 +265,9 @@
       };
     }
   }
-  if (S.site === 'instagram' && !cfg.mini) {
+  // Facebook too since 471, only to log who scrolls the page (no "scrollGuard" in its filters, so
+  // nothing is blocked): Yali, Dec 9, "the Facebook feed is a bit jumpy"
+  if ((S.site === 'instagram' || S.site === 'facebook') && !cfg.mini) {
     S.pathAt = Date.now();
     try { guardPageScroll(); } catch (e) { /* the page scrolls as usual */ }
   }
@@ -584,7 +586,7 @@
   // ("feedLimit" in the filters: {box, post, id, minHeight, carousel}; absent = off.)
   var FL_BOX = '[data-pull-to-refresh-action-id]', FL_POST = '[data-tracking-duration-id]';
   var FBL = { box: null, known: [], gone: 0, goneIds: {}, ended: false, last: null, max: 0, items: 0, count: 0, others: 0,
-             after: 0, afterMost: 0, cut: [], log: [] };
+             after: 0, afterMost: 0, cut: [], pads: [], log: [] };
 
   function flRule() {
     var r = R().feedLimit;
@@ -675,29 +677,120 @@
 
   function flClear() {
     if (FBL.box) { flSet(FBL.box, 'data-detox-flbox', null); flSet(FBL.box, 'data-detox-flend', null); }
-    var els = qsa('[data-detox-fl], [data-detox-flcut], [data-detox-flend]');
-    for (var i = 0; i < els.length; i++) ['data-detox-fl', 'data-detox-flcut', 'data-detox-flend'].forEach(function (a) { els[i].removeAttribute(a); });
+    var els = qsa('[data-detox-fl], [data-detox-flcut], [data-detox-flend], [data-detox-flpad]');
+    for (var i = 0; i < els.length; i++) ['data-detox-fl', 'data-detox-flcut', 'data-detox-flend', 'data-detox-flpad'].forEach(function (a) { els[i].removeAttribute(a); });
     var n = document.getElementById('detox-fb-end');
     if (n) n.remove();
-    FBL.box = null; FBL.known = []; FBL.gone = 0; FBL.goneIds = {}; FBL.ended = false; FBL.last = null; FBL.cut = [];
+    FBL.box = null; FBL.known = []; FBL.gone = 0; FBL.goneIds = {}; FBL.ended = false; FBL.last = null; FBL.cut = []; FBL.pads = [];
     FBL.items = FBL.count = FBL.others = FBL.after = FBL.afterMost = 0;
   }
 
   // What follows the last post is hidden: at each level from the post up to the feed box, the
   // things after it (later posts, Facebook's loader, separators). Only things in the page's flow:
   // never fixed, sticky or absolute layers (pull to refresh, sheets), nor bars.
+  // Since 471 also what follows the feed box itself, up to its screen ([data-screen-id], never
+  // that screen's neighbours or anything right on <body>): Yali's 22:14 report had Facebook's page
+  // going on 67 px past the last post, a grey strip over the top of the notice, outside the box.
+  // Those must be below the last post and hold nothing fixed or sticky (checked once each).
+  var FL_BARS = '[role="tablist"], [data-detox-moved], [data-detox-pinbar], [data-detox-proxied], nav, header, [role="dialog"]';
+  function flOwnOK(s) {
+    if ((s.id && s.id.indexOf('detox-') === 0) || s.matches(FL_BARS) || s.querySelector(FL_BARS)) return false;
+    var pos = getComputedStyle(s).position;
+    return pos !== 'fixed' && pos !== 'sticky' && pos !== 'absolute';
+  }
+
+  function flOutsideOK(s) {
+    var all = s.getElementsByTagName('*');
+    if (s.__detoxFlOK !== undefined && s.__detoxFlN === all.length) return s.__detoxFlOK;
+    s.__detoxFlN = all.length;
+    var ok = flOwnOK(s);
+    if (ok) {
+      if (all.length > 3000) ok = false;
+      for (var i = 0; ok && i < all.length; i++) {
+        var p = getComputedStyle(all[i]).position;
+        if (p === 'fixed' || p === 'sticky') ok = false;
+      }
+    }
+    s.__detoxFlOK = ok;
+    return ok;
+  }
+
+  // the levels above the feed box that belong to the home screen: the box's ancestors up to its
+  // screen (that included), or up to <body>'s child (that left out)
+  function flLevels(box) {
+    var out = [], screen = box.closest('[data-screen-id]');
+    for (var a = box.parentElement; a && a !== document.body && a.parentElement; a = a.parentElement) {
+      if (a.parentElement === document.body) break;   // never <body>'s own children (every screen shares them)
+      out.push(a);
+      if (a === screen) break;
+    }
+    return out;
+  }
+
+  // a thing outside the box that's drawn below the last post (nothing with no size: Facebook's
+  // hidden earlier screens must never be marked, it would keep them hidden when they come back)
+  function flBelow(t, lastBottom) {
+    if (t.hasAttribute('data-detox-flcut')) return true;
+    var r = t.getBoundingClientRect();
+    return r.height > 0 && r.top >= lastBottom - 2;
+  }
+
   function flCutAfter(last, box) {
     var out = [];
     for (var a = last; a && a !== box && a.parentElement; a = a.parentElement) {
-      for (var s = a.nextElementSibling; s; s = s.nextElementSibling) {
-        if ((s.id && s.id.indexOf('detox-') === 0) || s.matches('[role="tablist"], [data-detox-moved], nav, header, [role="dialog"]') ||
-            s.querySelector('[role="tablist"], [data-detox-moved], [data-detox-pinbar], nav, header, [role="dialog"]')) continue;
-        var pos = getComputedStyle(s).position;
-        if (pos === 'fixed' || pos === 'sticky' || pos === 'absolute') continue;
-        out.push(s);
+      for (var s = a.nextElementSibling; s; s = s.nextElementSibling) if (flOwnOK(s)) out.push(s);
+    }
+    var lastBottom = last.getBoundingClientRect().bottom, levels = [box].concat(flLevels(box));
+    var screen = box.closest('[data-screen-id]');
+    for (var l = 0; l < levels.length; l++) {
+      if (levels[l] === screen) break;   // the screen's neighbours are other screens and layers
+      for (var t = levels[l].nextElementSibling; t; t = t.nextElementSibling) {
+        if (flOutsideOK(t) && flBelow(t, lastBottom)) out.push(t);
       }
     }
     return out;
+  }
+
+  // Room Facebook keeps under its feed (padding at the bottom of the box and the boxes around it,
+  // up to its screen) goes too while the feed has ended: the app's own tab bar has its room.
+  function flPads(box) {
+    var out = [], levels = [box].concat(flLevels(box));
+    for (var i = 0; i < levels.length; i++) {
+      var el = levels[i];
+      if (el.hasAttribute('data-detox-flpad') || parseFloat(getComputedStyle(el).paddingBottom) > 0) out.push(el);
+    }
+    return out;
+  }
+
+  // Added after the end: hidden before it's drawn (a later scan would show Facebook's loader for
+  // a moment). Posts are hidden by the style rule; this is for the rest.
+  function flQuick(records) {
+    if (!FBL.ended || !FBL.last || !FBL.box || S.lastPage !== 'home') return;
+    var last = FBL.last, box = FBL.box;
+    for (var i = 0; i < records.length; i++) {
+      var added = records[i].addedNodes;
+      for (var j = 0; j < added.length; j++) {
+        var n = added[j];
+        if (n.nodeType !== 1 || !n.isConnected || n.hasAttribute('data-detox-flcut') || last.contains(n)) continue;
+        if (!(last.compareDocumentPosition(n) & 4)) continue;   // only after the last post
+        var p = n.parentElement;
+        if (box.contains(n)) {
+          // a direct neighbour after the last post or one of its wrappers
+          var ok = false;
+          for (var a = last; a && a !== box; a = a.parentElement) if (a.parentElement === p) { ok = true; break; }
+          if (ok && flOwnOK(n)) { flSet(n, 'data-detox-flcut', '1'); FBL.cut.push(n); FBL.quick = (FBL.quick || 0) + 1; }
+        } else {
+          var levels = [box].concat(flLevels(box)), screen = box.closest('[data-screen-id]'), next = false;
+          for (var l = 0; l < levels.length && !next; l++) {
+            if (levels[l] === screen) break;
+            if (levels[l].parentElement === p && (levels[l].compareDocumentPosition(n) & 4)) next = true;
+          }
+          if (next && flOutsideOK(n) && flBelow(n, last.getBoundingClientRect().bottom)) {
+            flSet(n, 'data-detox-flcut', '1'); FBL.cut.push(n); FBL.quick = (FBL.quick || 0) + 1;
+          }
+        }
+      }
+    }
   }
 
   function runFeedLimit(page) {
@@ -772,12 +865,32 @@
     FBL.cut.forEach(function (c) { if (cut.indexOf(c) < 0) flSet(c, 'data-detox-flcut', null); });
     cut.forEach(function (c) { flSet(c, 'data-detox-flcut', '1'); });
     FBL.cut = cut;
+    var pads = ended ? flPads(box) : [];
+    FBL.pads.forEach(function (c) { if (pads.indexOf(c) < 0) flSet(c, 'data-detox-flpad', null); });
+    pads.forEach(function (c) { flSet(c, 'data-detox-flpad', '1'); });
+    FBL.pads = pads;
     if (ended !== FBL.ended) flLog(ended ? 'limit reached: ' + max + ' posts, the rest hidden' : 'under the limit again: nothing hidden');
     FBL.ended = ended;
     FBL.last = ended ? items[lastIdx] : null;
     FBL.after = ended ? items.length - 1 - lastIdx : 0;
     FBL.afterMost = Math.max(FBL.afterMost, FBL.after);
     flShowEnd();
+  }
+
+  // where Facebook's page ends in the flow: the lowest of <body>'s children that take room (the
+  // document grows with Facebook's content, unlike Instagram's app box)
+  function flFlowEnd(skip) {
+    var sy = window.scrollY || 0, end = 0, kids = document.body ? document.body.children : [];
+    for (var i = 0; i < kids.length; i++) {
+      var c = kids[i];
+      if (c === skip || /^(SCRIPT|STYLE|LINK|META|NOSCRIPT|TEMPLATE)$/.test(c.tagName) ||
+          (c.id && c.id.indexOf('detox-') === 0) || (c.classList && c.classList.contains('detox-notice'))) continue;
+      var cs = getComputedStyle(c);
+      if (cs.display === 'none' || cs.position === 'fixed' || cs.position === 'absolute') continue;
+      var r = c.getBoundingClientRect();
+      if (r.height) end = Math.max(end, r.bottom + sy);
+    }
+    return Math.round(end);
   }
 
   // "You're all caught up" right under the last post, out of Facebook's page (on <body>): its top
@@ -800,11 +913,15 @@
     var last = FBL.last, show = !!(last && last.isConnected && flShows(FBL.box));
     n.style.display = show ? 'flex' : 'none';
     if (!show) return;
-    var want = Math.round(last.getBoundingClientRect().bottom + (window.scrollY || 0));
+    // under the last post, or under whatever of Facebook's page still goes on below it (nothing of
+    // Facebook's may sit over it: Yali's 22:14 screenshot had a grey strip over its top)
+    var lastAt = Math.round(last.getBoundingClientRect().bottom + (window.scrollY || 0)), flow = flFlowEnd(n);
+    FBL.gap = flow - lastAt;
+    var want = FBL.gap > 0 && FBL.gap <= 600 ? flow : lastAt;
     var top = parseFloat(n.style.top) || 0, at = n.getBoundingClientRect().top + (window.scrollY || 0);
     var put = Math.round(top + want - at);
     if (Math.abs(put - top) >= 1) n.style.top = put + 'px';
-    FBL.endAt = want;
+    FBL.endAt = lastAt;
     var bg = pageBackground();
     if (bg && n.style.backgroundColor !== bg) n.style.backgroundColor = bg;
   }
@@ -819,13 +936,36 @@
     if (!n) return 'missing';
     if (n.style.display === 'none') return 'there, hidden (feed not showing)';
     var r = n.getBoundingClientRect(), vh = window.innerHeight || 800, se = document.scrollingElement || document.documentElement;
-    var s = 'top ' + Math.round(r.top + (window.scrollY || 0)) + ', ' + Math.round(r.height) + ' tall; last post ends at ' +
-      (FBL.endAt || '?') + ', page ' + Math.round(se.scrollHeight || 0);
-    if (r.top + r.height / 2 > 0 && r.top + r.height / 2 < vh && document.elementFromPoint) {
-      var hit = document.elementFromPoint((window.innerWidth || 390) / 2, r.top + Math.min(r.height / 2, 60));
-      s += '; on top at its tick: ' + (hit ? (n.contains(hit) ? 'the notice' : sig(hit).slice(0, 70)) : 'nothing');
+    return 'top ' + Math.round(r.top + (window.scrollY || 0)) + ', ' + Math.round(r.height) + ' tall; last post ends at ' +
+      (FBL.endAt || '?') + ', Facebook\'s page ' + (FBL.gap > 0 ? FBL.gap + ' px further' : 'ends there') + ', page ' +
+      Math.round(se.scrollHeight || 0) + (FBL.quick ? '; hidden as they came: ' + FBL.quick : '') +
+      (FBL.pads.length ? '; room under the feed taken out of ' + FBL.pads.length : '');
+  }
+
+  // What of Facebook's is drawn just under the last post (found by position: elementFromPoint
+  // can't see things that let touches through, as the notice does)
+  function flUnderLines() {
+    var last = FBL.last, out = [];
+    if (!last || !last.isConnected || !document.body) return out;
+    var y = last.getBoundingClientRect().bottom + 20, x = (window.innerWidth || 390) / 2, hits = [];
+    var all = document.body.getElementsByTagName('*');
+    for (var i = 0; i < all.length && hits.length < 200; i++) {
+      var el = all[i];
+      if (el.closest('#detox-fb-end, #detox-tabbar, [data-detox-moved]')) continue;
+      var r = el.getBoundingClientRect();
+      if (!r.height || r.top > y || r.bottom < y || r.left > x || r.right < x) continue;
+      hits.push({ el: el, r: r });
     }
-    return s;
+    hits.sort(function (a, b) { return a.r.width * a.r.height - b.r.width * b.r.height; });
+    var lb = last.getBoundingClientRect().bottom;
+    hits.slice(0, 5).forEach(function (h) {
+      var cs = getComputedStyle(h.el);
+      out.push('under the last post: ' + sig(h.el).slice(0, 70) + ' ' + Math.round(h.r.top - lb) + '..' + Math.round(h.r.bottom - lb) +
+        ' px, ' + cs.position + ', bg ' + cs.backgroundColor + (cs.pointerEvents === 'none' ? ', lets touches through' : '') +
+        (parseFloat(cs.paddingBottom) ? ', padding-bottom ' + cs.paddingBottom : ''));
+    });
+    if (!hits.length) out.push('under the last post: nothing of Facebook\'s');
+    return out;
   }
 
   function flDescribe() {
@@ -1346,8 +1486,16 @@
           fixed.push(nm(fe) + ' ' + rr(fe) + ' ' + css(fe, ['position', 'bottom', 'background-color', 'padding-bottom']));
         }
         line('fixed at the bottom: ' + (fixed.length ? fixed.join(' ; ') : 'nothing'));
+        var fAnchor = safe(function () { return getComputedStyle(document.body).getPropertyValue('overflow-anchor') || 'not supported'; });
+        line('scroll anchoring: ' + (R().scrollAnchoring === false ? 'off' : 'browser default') + ' (body ' + fAnchor + ')' +
+          (S.jumps && S.jumps.length ? ' | scroll jumps: ' + S.jumps.join(', ') : ', no scroll jumps'));
+        if (SG.log.length) {
+          line('script scrolls (latest):');
+          SG.log.forEach(function (e) { line('  ' + e.t + ' ' + e.body + (e.n > 1 ? ' (x' + e.n + ')' : '')); });
+        }
         line('post limit: ' + flDescribe());
         FBL.log.forEach(function (e) { line('  ' + e); });
+        flUnderLines().forEach(function (e) { line('  ' + e); });
         flItemLines().forEach(function (e) { line('  ' + e); });
       });
     } catch (e) {
@@ -2230,6 +2378,7 @@
         out.push('[data-detox-flend] ' + sel + ':not([data-detox-fl]):not([data-detox-fl] *){display:none!important}');
       });
       out.push('[data-detox-flcut]{display:none!important}');
+      out.push('[data-detox-flpad]{padding-bottom:0!important}');
       out.push('html:not([data-detox-page="home"]) #detox-fb-end{display:none!important}');
     }
     // no scroll anchoring (iOS 27's WebKit): the engine keeps what you're looking at in place itself
@@ -5210,6 +5359,7 @@
   changed();
   new MutationObserver(function (records) {
     try { quickScan(records); } catch (e) { /* never break the page */ }
+    if (S.site === 'facebook' && FBL.ended) try { flQuick(records); } catch (e) { noteError('post limit', e); }
     if (S.site === 'instagram' && !cfg.mini) {
       ACT.at = Date.now();
       if (HOLD.el || HOLD.raf) holdSafe();   // Instagram changed the feed: the post you're on stays put
