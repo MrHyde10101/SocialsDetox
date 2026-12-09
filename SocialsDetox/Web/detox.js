@@ -93,6 +93,9 @@
   // much. (Build 351's diagnostics: the feed thrown from 313 to 2712 while the page grew by one
   // post, with no finger on the screen.)
   var SG = { own: 0, why: '', log: [], last: null, blocked: 0 };
+  // the app putting you back where you were on the feed (see backArrive): declared here, the
+  // guard and the first page check run before the code further down
+  var BACK = { spot: null, run: null, timer: null };
   function ownScroll(why, fn) {
     var prev = SG.why;
     SG.own++;
@@ -109,7 +112,7 @@
     var out = [], lines = st.split('\n');
     for (var i = 0; i < lines.length && out.length < 2; i++) {
       var l = lines[i].trim();
-      if (!l || l === 'Error' || /^(at )?(sgCaller|sgJudge|sgWrapped|ownScroll)\b/.test(l)) continue;
+      if (!l || l === 'Error' || /^(at )?(sgCaller|sgJudge|sgJudgeNow|sgNote|sgWrapped|ownScroll)\b/.test(l)) continue;
       out.push(l.replace(/https?:\/\/[^\s@()]*\/([^\/\s@()]+)/g, '$1').slice(0, 70));
     }
     return out.join(' < ') || 'unknown';
@@ -122,8 +125,12 @@
     if (SG.log.length > 14) SG.log.shift();
   }
 
-  // true: let the scroll happen
+  // true: let the scroll happen (never throws: an engine fault lets the page scroll as usual)
   function sgJudge(kind, to) {
+    try { return sgJudgeNow(kind, to); } catch (e) { return true; }
+  }
+
+  function sgJudgeNow(kind, to) {
     if (typeof to !== 'number' || !isFinite(to)) return true;
     var from = window.scrollY || 0;
     to = Math.max(0, to);
@@ -136,7 +143,8 @@
       var grew = h - (S.docH || h);
       var far = Math.abs(d) > vh * (+g.screens || 1.5);
       var toTop = to < (+g.topZone || 60);
-      var arriving = now - (S.pathAt || 0) < (+g.afterArrival || 3000);
+      var placed = BACK.run && BACK.run.okAt;
+      var arriving = !placed && (now - (S.pathAt || 0) < (+g.afterArrival || 3000) || !!BACK.run);
       var makesUp = grew * d > 0 && Math.abs(grew) >= Math.abs(d) * 0.7;
       block = far && !toTop && !arriving && !makesUp;
     }
@@ -3306,6 +3314,10 @@
   // leaves the corners free for Instagram's mute and tag buttons. The bar is the app's own element
   // on <body>, outside Instagram's feed list (a node of ours inside the list threw off Instagram's
   // layout, build 351): it scrolls with the page and is re-placed when the video moves.
+  // The strip takes the whole touch from the start (touch-action none, touchstart prevented): in
+  // 361 iOS took a quick sideways drag as a page pan and the bar only followed after a press and
+  // hold (Yali). An up or down drag that starts there scrolls the feed by the app's hand, with a
+  // fling at the end like iOS's own (deceleration 0.998 per ms).
   var VB = { root: null, track: null, fill: null, knob: null, label: null, grip: null, v: null, rect: null,
              touch: null, raf: 0, limits: null, limitsAt: 0, log: [], idle: null, on: false };
   var VB_H = 30, VB_SIDE = 52;
@@ -3337,7 +3349,7 @@
         'background:rgba(0,0,0,0.6);color:#fff;font:600 13px -apple-system,system-ui,sans-serif;font-variant-numeric:tabular-nums;' +
         'white-space:nowrap;opacity:0;transition:opacity 0.15s', '');
       var grip = part(root, 'position:absolute;left:' + VB_SIDE + 'px;right:' + VB_SIDE + 'px;bottom:0;height:' + VB_H + 'px;' +
-        'pointer-events:auto;touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none');
+        'pointer-events:auto;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none');
       grip.addEventListener('touchstart', vbStart, { passive: false });
       grip.addEventListener('touchmove', vbMove, { passive: false });
       grip.addEventListener('touchend', vbEnd, { passive: false });
@@ -3416,7 +3428,7 @@
   }
 
   function vbPlace() {
-    var c = VB.touch;
+    var c = VB.touch && !VB.touch.scrolling ? VB.touch : null;   // a finger on the bar keeps it on its video
     var v = c ? c.v : (videoBarRule() && !document.hidden ? vbPick() : null);
     if (v !== VB.v) vbFollow(v);
     if (!v || !v.isConnected) { vbHide(); return; }
@@ -3511,27 +3523,43 @@
   function vbStart(e) {
     var v = VB.v;
     VB.touch = null;
+    if (e.cancelable) e.preventDefault();   // the bar's touch, from the start: iOS never starts a pan here
+    e.stopPropagation();
     if (e.touches.length !== 1 || !v || !VB.rect) return;
     var t = e.touches[0];
-    VB.touch = { v: v, x: t.clientX, y: t.clientY, t0: Date.now(), scrub: false, dead: false,
-                 from: v.currentTime, to: v.currentTime, previewAt: 0, previewTo: null };
-    e.stopPropagation();
+    VB.touch = { v: v, x: t.clientX, y: t.clientY, t0: Date.now(), scrub: false, scrolling: false,
+                 from: v.currentTime, to: v.currentTime, previewAt: 0, previewTo: null, moves: 0, trail: [] };
     vbActive(true);
     vbShow(v.currentTime, v.duration);
   }
 
   function vbMove(e) {
     var c = VB.touch;
-    if (!c || c.dead || !e.touches.length) return;
-    var t = e.touches[0], dx = t.clientX - c.x, dy = t.clientY - c.y;
-    if (!c.scrub) {
-      // up or down: it's the feed scrolling, not the bar
-      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { c.dead = true; vbActive(false); return; }
-      if (Math.abs(dx) < 6) return;
-      c.scrub = true;
-    }
     if (e.cancelable) e.preventDefault();
     e.stopPropagation();
+    if (!c || !e.touches.length) return;
+    c.moves++;
+    var t = e.touches[0], dx = t.clientX - c.x, dy = t.clientY - c.y;
+    if (!c.scrub && !c.scrolling) {
+      if (Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) {
+        // up or down: the feed scrolls (by the app's hand: the strip keeps iOS from doing it)
+        c.scrolling = true;
+        c.lastY = c.y;
+        vbActive(false);
+      } else if (Math.abs(dx) >= 4) {
+        c.scrub = true;
+      } else {
+        return;
+      }
+    }
+    if (c.scrolling) {
+      vbStopFling();
+      vbScrollBy(c.lastY - t.clientY);
+      c.lastY = t.clientY;
+      c.trail.push({ t: Date.now(), y: t.clientY });
+      if (c.trail.length > 8) c.trail.shift();
+      return;
+    }
     c.to = vbTimeAt(c.v, t.clientX);
     vbShow(c.to, c.v.duration);
     vbPreview(c);
@@ -3539,17 +3567,20 @@
 
   function vbEnd(e) {
     var c = VB.touch;
+    if (e.cancelable) e.preventDefault();   // no click on whatever is under the bar
+    e.stopPropagation();
     VB.touch = null;
     if (!c) return;
-    e.stopPropagation();
-    if (c.dead) { vbSoon(); return; }
     var ct = e.changedTouches && e.changedTouches[0];
+    if (c.scrolling) {
+      vbFling(vbVelocity(c));
+      vbSoon();
+      return;
+    }
     if (c.scrub) {
-      if (e.cancelable) e.preventDefault();
       vbSeek(c.v, c.to);
       vbLog('drag ' + clock(c.from) + ' -> ' + clock(c.to));
     } else if (ct && Math.abs(ct.clientX - c.x) < 12 && Math.abs(ct.clientY - c.y) < 12 && Date.now() - c.t0 < 600) {
-      if (e.cancelable) e.preventDefault();   // no click on whatever is under the bar
       var to = vbTimeAt(c.v, ct.clientX);
       vbSeek(c.v, to);
       vbShow(to, c.v.duration);
@@ -3562,9 +3593,59 @@
   function vbCancel() {
     var c = VB.touch;
     VB.touch = null;
+    if (c) vbLog('touch cancelled by the browser after ' + c.moves + ' moves' + (c.scrub ? ' (dragging)' : ''));
     if (c && c.scrub) vbSeek(c.v, c.to);   // the finger got that far: keep it
     vbIdleSoon(300);
     vbSoon();
+  }
+
+  // The feed scrolled by the app for a drag that starts on the strip, and the fling after it
+  var FL = { raf: 0, acc: 0 };
+  function vbScrollBy(dy) {
+    FL.acc += dy;
+    var step = Math.round(FL.acc);
+    if (!step) return;
+    FL.acc -= step;
+    ownScroll('drag on the video bar', function () { window.scrollBy(0, step); });
+  }
+
+  // px per ms the page should keep moving (down the feed = positive), from the last 100 ms of the finger
+  function vbVelocity(c) {
+    var tr = c.trail, now = Date.now();
+    if (tr.length < 2 || now - tr[tr.length - 1].t > 80) return 0;   // the finger stopped before lifting
+    var first = tr[tr.length - 1];
+    for (var i = tr.length - 2; i >= 0 && now - tr[i].t <= 100; i--) first = tr[i];
+    var last = tr[tr.length - 1], dt = last.t - first.t;
+    return dt > 0 ? (first.y - last.y) / dt : 0;
+  }
+
+  function vbFling(v) {
+    vbStopFling();
+    if (Math.abs(v) < 0.1) return;
+    var raf = window.requestAnimationFrame || function (f) { return setTimeout(function () { f(Date.now()); }, 16); };
+    var last = null;
+    function step(ts) {
+      FL.raf = 0;
+      if (last !== null) {
+        var dt = Math.min(48, Math.max(1, ts - last));
+        v *= Math.pow(0.998, dt);
+        if (Math.abs(v) < 0.02) return;
+        var y0 = window.scrollY || 0;
+        vbScrollBy(v * dt);
+        if (Math.abs(v * dt) >= 1 && (window.scrollY || 0) === y0) return;   // the top or the end
+      }
+      last = ts;
+      FL.raf = raf(step);
+    }
+    FL.raf = raf(step);
+  }
+
+  function vbStopFling() {
+    if (!FL.raf) return;
+    try { (window.cancelAnimationFrame || clearTimeout)(FL.raf); } catch (e) { /* ignore */ }
+    try { clearTimeout(FL.raf); } catch (e) { /* ignore */ }
+    FL.raf = 0;
+    FL.acc = 0;
   }
 
   function vbDescribe() {
@@ -3576,6 +3657,7 @@
   }
 
   function setupVideoBar() {
+    window.addEventListener('touchstart', vbStopFling, { passive: true, capture: true });   // a finger anywhere stops a fling
     window.addEventListener('scroll', vbSoon, { passive: true });
     window.addEventListener('resize', function () { VB.limits = null; vbSoon(); });
     ['play', 'playing', 'pause', 'loadedmetadata'].forEach(function (name) { document.addEventListener(name, vbSoon, true); });
@@ -3803,7 +3885,9 @@
     S.freshUntil = Date.now() + 1500;
     S.layoutAt = 0;   // check the new page's layout on the next scan
     resetBlankEnd();
+    var before = S.lastPage;
     setPage();
+    if (S.site === 'instagram') backArrive(before, S.lastPage);
     if (S.site === 'youtube') syncPlayerGestures();
     schedule();
     edgesSoon();
@@ -4114,6 +4198,7 @@
       r = SW.el ? SW.el.getBoundingClientRect() : null;
     }
     if (SW.el && r) SW.y = r.top + sy;
+    if (!BACK.run) noteSpot();
     SW.sy = sy;
     SW.h = h;
     SW.n = n;
@@ -4122,7 +4207,88 @@
   }
   if (S.site === 'instagram') setInterval(function () { try { shiftWatch(); } catch (e) { /* diagnostics only */ } }, 250);
 
-  window.addEventListener('touchstart', function () { endSettle.touching = true; clearTimeout(endSettle.timer); }, { passive: true, capture: true });
+  // ---- Instagram: back to where you were on the feed
+  // Coming back from a profile (or a post, or stories) showed the top of the feed (Yali on 361).
+  // Instagram puts you back itself only once enough of the feed has loaded again, which with the
+  // hidden posts can take seconds; by then you're scrolling, and the guard took it for a jump
+  // (most likely build 351's 313 -> 2712 too). The app now does it itself: it keeps note of the
+  // post you're looking at (every 250 ms and on each touch), and coming back to the feed it puts
+  // that post where it was on the screen as soon as it's on the page (checked every 100 ms, for up
+  // to 8 s, then kept there for 1.5 s while the feed settles). Touching the screen stops it: you've
+  // started from where you are. Near the top (under 150 px) there's nothing to put back.
+  function noteSpot() {
+    if (S.lastPage !== 'home' || document.hidden) return;
+    var sy = window.scrollY || 0, vh = window.innerHeight || 800, vw = window.innerWidth || 390;
+    if (sy < 150) { BACK.spot = null; return; }
+    var hit = null;
+    try { hit = document.elementFromPoint(vw / 2, vh * 0.4); } catch (e) { hit = null; }
+    var art = hit && hit.closest ? hit.closest('article') : null;
+    if (!art || art.closest('[' + HIDDEN + '],[data-detox-veil]')) return;
+    var key = itemKey(art);
+    if (!key || key.charAt(0) !== '/') return;
+    BACK.spot = { key: key, top: art.getBoundingClientRect().top, y: sy, at: Date.now() };
+  }
+
+  function backFind(key) {
+    var links = qsa('article a[href]');
+    for (var i = 0; i < links.length; i++) {
+      if (links[i].getAttribute('href') !== key) continue;
+      var art = links[i].closest('article');
+      if (art && !art.closest('[' + HIDDEN + '],[data-detox-veil]')) return art;
+    }
+    return null;
+  }
+
+  function backArrive(before, page) {
+    backStop(null);
+    var spot = BACK.spot;
+    if (page !== 'home' || before === 'home' || !before || !spot || Date.now() - spot.at > 20 * 60000) return;
+    BACK.run = { spot: spot, t0: Date.now(), okAt: 0 };
+    BACK.timer = setInterval(backTry, 100);
+    backTry();
+  }
+
+  function backTry() {
+    var run = BACK.run;
+    if (!run) return;
+    var now = Date.now();
+    if (S.lastPage !== 'home') { backStop('left the feed'); return; }
+    if (run.okAt && now - run.okAt > 1500) { backStop(null); return; }   // placed, and it stayed there
+    if (now - run.t0 > 8000) { backStop(run.okAt ? null : 'the post never came back'); return; }
+    var el = backFind(run.spot.key);
+    var r = el && el.getBoundingClientRect();
+    if (!r || r.height <= 0) return;
+    var off = r.top - run.spot.top;
+    if (Math.abs(off) > 2) {
+      var y0 = window.scrollY || 0;
+      ownScroll('back to where you were', function () { window.scrollTo(0, Math.max(0, y0 + off)); });
+      off = el.getBoundingClientRect().top - run.spot.top;
+    }
+    if (Math.abs(off) <= 2) {
+      if (!run.okAt) {
+        run.okAt = now;
+        sgNote('app back to where you were: the post is in place after ' + (now - run.t0) + ' ms');
+      }
+    } else {
+      run.okAt = 0;   // the page isn't long enough yet (or the feed above it is still changing)
+    }
+  }
+
+  function backStop(why) {
+    if (BACK.run && why) sgNote('app back to where you were: stopped, ' + why);
+    clearInterval(BACK.timer);
+    BACK.timer = null;
+    BACK.run = null;
+  }
+
+  window.addEventListener('touchstart', function () {
+    endSettle.touching = true;
+    clearTimeout(endSettle.timer);
+    if (S.site === 'instagram') {
+      if (BACK.run) backStop('you touched the screen');
+      else try { noteSpot(); } catch (e) { /* ignore */ }
+    }
+  }, { passive: true, capture: true });
   ['touchend', 'touchcancel'].forEach(function (name) {
     window.addEventListener(name, function (e) {
       if (e.touches && e.touches.length) return;
