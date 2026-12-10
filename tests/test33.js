@@ -3,6 +3,7 @@
 // Build 491: two fingers zoom into the big picture; it springs back when you let go.
 // Build 501: a username before a Hebrew caption on the same line is set apart; the Hebrew decides.
 // Build 511: that username stays on the left (floated), only the Hebrew lines up on the right.
+// Build 521: no float: a Hebrew text after a name starts on its own line under it.
 // Run: NODE_PATH=/tmp/jstest/node_modules node tests/test33.js <detox.js> <filters.json>
 'use strict';
 const fs = require('fs');
@@ -46,6 +47,9 @@ function setupRtl(filters) {
     '<div id="c9"><span id="t9" dir="auto" data-lines="23-24"><a id="u9" href="/stav/">stav</a> הופעה ראשונה</span></div>' +
     // a badge as the name's sibling
     '<div id="c11"><a id="u11" href="/n/" data-lines="29-29">name</a><span id="g11" class="badge" data-lines="29-29"></span> <span id="t11" dir="auto" data-lines="29-29">שלום</span></div>' +
+    // Instagram's shape: the name, then an outer text holding the caption and "… more"
+    '<div id="c12"><span id="w12"><a id="u12" href="/byorcohen/" data-lines="31-31">byorcohen</a></span>&nbsp;' +
+    '<span id="o12" dir="auto" data-lines="31-32"><span id="i12" dir="auto" data-lines="31-31">עוגת שוקולד ללא קמח 🍫✨</span>… <span id="m12" role="button" data-lines="32-32">more</span></span></div>' +
     // an English sentence then Hebrew, in one text: its own choice
     '<div id="c10"><a id="u10" href="/x/" data-lines="26-26">x</a> <span id="t10" dir="auto" data-lines="26-27">Hello there\nשלום</span></div>' +
     // English
@@ -208,18 +212,21 @@ function setupYouTube(opts) {
     ok(!$('u1').hasAttribute('data-detox-rtl') && !$('c1').hasAttribute('data-detox-rtlbox'), '… the username above it is left as it is');
     ok($('t2').getAttribute('data-detox-rtl') === 'inline' && $('c2').getAttribute('data-detox-rtlbox') === '1',
       'a cut caption sharing its line with "… more": the text joins its block, the block lines up per line');
-    ok($('t3').getAttribute('data-detox-rtl') === 'inline' && $('c3').getAttribute('data-detox-rtlbox') === '1',
-      'a username first on the same line as a Hebrew caption: the caption joins its block, the block lines up per line');
-    ok($('w3').hasAttribute('data-detox-rtlname') && !$('u3').hasAttribute('data-detox-rtlname') && !$('w3').hasAttribute('data-detox-rtliso'),
-      '… the username (with its badge) kept on the left as one, out of the line, so the Hebrew decides it');
-    ok(t.win.getComputedStyle($('w3')).cssFloat === 'left' || t.win.getComputedStyle($('w3')).float === 'left', '… floated left');
-    ok($('u11').hasAttribute('data-detox-rtlname') && $('g11').hasAttribute('data-detox-rtlname') && !$('t11').hasAttribute('data-detox-rtlname'),
-      'a badge beside the name (its sibling) stays on the left with it');
+    ok($('t3').getAttribute('data-detox-rtl') === 'block' && !$('c3').hasAttribute('data-detox-rtlbox'),
+      'a Hebrew caption after the username on its line: a block of its own, starting under the name');
+    ok(!$('w3').hasAttribute('data-detox-rtlname') && !$('w3').hasAttribute('data-detox-rtliso') && !$('u3').hasAttribute('data-detox-rtliso'),
+      '… the username left exactly as Instagram has it');
+    ok(t.win.getComputedStyle($('w3')).cssFloat !== 'left', '… not floated');
+    ok($('t11').getAttribute('data-detox-rtl') === 'block' && !$('u11').hasAttribute('data-detox-rtlname') && !$('g11').hasAttribute('data-detox-rtlname'),
+      'a name with a badge beside it: both left as they are, the text under them');
+    ok($('o12').getAttribute('data-detox-rtl') === 'block' && $('i12').getAttribute('data-detox-rtl') === 'block',
+      "Instagram's caption (an outer text holding the caption, \"… more\" on the next line): the outer one goes under the name, the caption in it lined up");
+    ok(!$('w12').hasAttribute('data-detox-rtl') && !$('c12').hasAttribute('data-detox-rtlbox'), '… the name and its block untouched');
     ok(!$('t8').hasAttribute('data-detox-rtl') && !$('c8').hasAttribute('data-detox-rtlbox'), 'loose English text before it on its line: left as it was');
     ok($('t9').getAttribute('data-detox-rtl') === 'block' && $('u9').hasAttribute('data-detox-rtliso') && !$('u9').hasAttribute('data-detox-rtlname'),
       'a name or @mention starting the text itself: set apart at the start of the line (not floated)');
-    ok($('t10').getAttribute('data-detox-rtl') === 'inline' && $('u10').hasAttribute('data-detox-rtlname') && $('c10').hasAttribute('data-detox-rtlbox'),
-      'a text starting in English with Hebrew after: lined up per line (its English first line stays left)');
+    ok($('t10').getAttribute('data-detox-rtl') === 'block' && !$('u10').hasAttribute('data-detox-rtlname'),
+      'a text starting in English with Hebrew after: under the name, lined up per line (its English first line stays left)');
     ok(!$('t4').hasAttribute('data-detox-rtl'), 'English text untouched');
     ok($('t5').getAttribute('data-detox-rtl') === 'block-keep', 'a centred Hebrew name keeps its centring (got ' + $('t5').getAttribute('data-detox-rtl') + ')');
     ok($('t6').getAttribute('data-detox-rtl') === 'box' && $('t6').getAttribute('data-detox-rtlfill') === 'col', 'a block text shrunk by a column flex: lined up and stretched to the width');
@@ -228,8 +235,7 @@ function setupYouTube(opts) {
     const css = t.doc.getElementById('detox-style').textContent;
     ok(/\[data-detox-rtl\^="block"\],\[data-detox-rtl\^="box"\],\[data-detox-rtlbox\]\{unicode-bidi:plaintext!important\}/.test(css) &&
       /\[data-detox-rtlbox="1"\]\{text-align:start!important\}/.test(css) && /\[data-detox-rtl="inline"\]\{unicode-bidi:normal!important\}/.test(css) &&
-      /\[data-detox-rtliso\]\{unicode-bidi:isolate!important\}/.test(css) &&
-      /\[data-detox-rtlname\]\{float:left!important;unicode-bidi:isolate!important/.test(css),
+      /\[data-detox-rtliso\]\{unicode-bidi:isolate!important\}/.test(css) && !/rtlname|float:left/.test(css),
       'style: each line takes its own direction and lines up at its start');
     ok(!/\[data-detox-rtl="block-keep"\][^{]*\{text-align/.test(css), 'style: "-keep" texts get no alignment');
     // drawn later: picked up on a later scan
@@ -243,13 +249,14 @@ function setupYouTube(opts) {
     await sleep(800);
     ok(!t.$('t1').hasAttribute('data-detox-rtl'), 'a text reused for English loses its mark');
     const d = t.win.__detox.diagnose();
+    ok(/\n  text: span\[rtl=block\]\[dir=auto\] block /.test(d) && /\n    \* span\[rtl=block\]/.test(d), 'diagnostics: the markup around lined-up texts');
     ok(/Hebrew\/Arabic text on the right: on: \d+ texts matched, \d+ with Hebrew\/Arabic/.test(d), 'diagnostics: ' + (d.match(/Hebrew\/Arabic text on the right:[^\n]*/) || [''])[0].slice(0, 160));
     // filters without it: nothing
     const f2 = JSON.parse(JSON.stringify(FILTERS));
     delete f2.instagram.rtlText;
     t.win.__detox.update(f2, {});
     await sleep(700);
-    ok(!t.doc.querySelector('[data-detox-rtl], [data-detox-rtlbox], [data-detox-rtliso], [data-detox-rtlname]'), 'no "rtlText" in the filters: every mark gone');
+    ok(!t.doc.querySelector('[data-detox-rtl], [data-detox-rtlbox], [data-detox-rtliso]'), 'no "rtlText" in the filters: every mark gone');
   }
   {
     const f2 = JSON.parse(JSON.stringify(FILTERS));
