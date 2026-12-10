@@ -1,5 +1,6 @@
 // Build 481: Hebrew and Arabic text lined up on the right (Instagram, Facebook), press and hold an
 // Instagram profile picture to see it big, and no playback in YouTube's feeds.
+// Build 491: two fingers zoom into the big picture; it springs back when you let go.
 // Run: NODE_PATH=/tmp/jstest/node_modules node tests/test33.js <detox.js> <filters.json>
 'use strict';
 const fs = require('fs');
@@ -313,6 +314,72 @@ function setupYouTube(opts) {
     await sleep(520);
     t.touch('touchend', t.$('hp'), 90, 170);
     ok(!t.pp(), 'on a story nothing opens (a hold pauses the story)');
+  }
+  console.log('Instagram: pinch the big picture');
+  {
+    const t = setupPics();
+    await sleep(400);
+    // several fingers at once: touches lists given by hand
+    function multi(type, target, pts) {
+      const ev = new t.win.Event(type, { bubbles: true, cancelable: true });
+      ev.touches = pts.map((p) => ({ clientX: p[0], clientY: p[1], target }));
+      ev.changedTouches = ev.touches.length ? [ev.touches[ev.touches.length - 1]] : [{ clientX: 0, clientY: 0, target }];
+      target.dispatchEvent(ev);
+      return ev;
+    }
+    t.touch('touchstart', t.$('hp'), 90, 170);
+    await sleep(520);
+    t.touch('touchend', t.$('hp'), 90, 170);
+    const ov = t.pp(), pic = ov && ov.querySelector('img'), name = pic && pic.nextElementSibling;
+    ok(!!ov, 'open');
+    // big picture at 35,200, 322 px: fingers 100 px apart around 200,350, then 200 px apart
+    multi('touchstart', ov, [[150, 350]]);
+    const s2 = multi('touchstart', ov, [[150, 350], [250, 350]]);
+    ok(s2.defaultPrevented, 'touches on it are kept from the page');
+    multi('touchmove', ov, [[100, 350], [300, 350]]);
+    ok(pic.style.transform === 'translate(-165.0px,-150.0px) scale(2.0000)', 'fingers twice as far apart: twice the size, the point between them stays put (' + pic.style.transform + ')');
+    ok(pic.style.transformOrigin === '0 0' || pic.style.transformOrigin === '0px 0px', '… scaled from its corner (the maths assumes it)');
+    ok(name.style.opacity === '0', '… the username fades while zoomed');
+    multi('touchmove', ov, [[150, 350], [350, 350]]);
+    ok(/^translate\(-115\.0px,-150\.0px\) scale\(2\.0000\)$/.test(pic.style.transform), 'both fingers moving right: the picture moves with them (' + pic.style.transform + ')');
+    multi('touchmove', ov, [[0, 350], [1000, 350]]);
+    ok(/scale\(6\.0000\)$/.test(pic.style.transform), 'at most 6x');
+    multi('touchmove', ov, [[175, 350], [225, 350]]);
+    ok(/scale\(0\.8250\)$/.test(pic.style.transform), 'smaller than the circle only a little (half the distance → 0.825)');
+    multi('touchmove', ov, [[100, 350], [300, 350]]);
+    multi('touchend', ov, [[300, 350]]);
+    ok(pic.style.transform === '' && !!t.pp(), 'a finger lifts: it springs back to the big circle, still open');
+    ok(name.style.opacity === '', '… the username back');
+    multi('touchmove', ov, [[320, 360]]);
+    const e0 = multi('touchend', ov, []);
+    ok(!!t.pp() && e0.defaultPrevented, 'the last finger of a pinch lifting is no tap: still open');
+    // pinch again, then a tap closes it
+    multi('touchstart', ov, [[150, 350]]);
+    multi('touchstart', ov, [[150, 350], [250, 350]]);
+    multi('touchmove', ov, [[120, 350], [280, 350]]);
+    ok(/scale\(1\.6000\)$/.test(pic.style.transform), 'a second pinch starts from the circle again');
+    multi('touchend', ov, [[280, 350]]);
+    multi('touchend', ov, []);
+    ok(!!t.pp(), 'still open after it');
+    multi('touchstart', ov, [[200, 400]]);
+    multi('touchend', ov, []);
+    ok(!t.pp(), 'a tap closes it');
+    const after = new t.win.Event('touchmove', { bubbles: true, cancelable: true });
+    after.touches = [{ clientX: 10, clientY: 10 }];
+    t.doc.body.dispatchEvent(after);
+    ok(!after.defaultPrevented, 'closed: touches on the page are its own again (no listener left holding scrolls)');
+    // a pinch with the finger still holding the picture
+    t.touch('touchstart', t.$('hp'), 90, 170);
+    await sleep(520);
+    const ov2 = t.pp(), pic2 = ov2 && ov2.querySelector('img');
+    multi('touchstart', ov2, [[90, 170], [300, 500]]);   // the holding finger and a new one
+    multi('touchmove', ov2, [[40, 120], [350, 550]]);
+    ok(pic2 && /scale\(1\.\d+\)$/.test(pic2.style.transform) && !/scale\(1\.0000\)/.test(pic2.style.transform), 'the finger that opened it plus a second one: that pinch zooms too (' + (pic2 && pic2.style.transform) + ')');
+    multi('touchend', ov2, [[350, 550]]);
+    multi('touchend', ov2, []);
+    ok(!!t.pp() && pic2.style.transform === '', '… springs back when they lift, still open');
+    const d = t.win.__detox.diagnose();
+    ok(/pinched 3x \(most 6\.0x\)/.test(d), 'diagnostics: ' + (d.match(/pinched[^,\n]*/) || [''])[0]);
   }
   {
     const f2 = JSON.parse(JSON.stringify(FILTERS));

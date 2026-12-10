@@ -5544,10 +5544,12 @@
   // the page, then at full size once Instagram's own API answers (web_profile_info:
   // profile_pic_url_hd; then users/<id>/info: hd_profile_pic_url_info, up to 1080 px, when it
   // answers on the web). The finger lifting doesn't tap what's under it (no story opens, no profile
-  // link). A tap anywhere closes it, so does leaving the page.
+  // link). Two fingers zoom into it (it springs back to the big circle when you let go: Yali, Dec 10);
+  // a tap anywhere closes it, so does leaving the page.
   // Filters: "profilePhoto": {"alt": [...], "selectors": [...], "round": true, "hold": 450,
   // "appId": "...", "fullSize": true}; absent = off.
-  var PP = { timer: 0, start: null, fired: 0, swallowUntil: 0, token: 0, cache: {}, log: [], opened: 0, hd: 0, failed: 0 };
+  var PP = { timer: 0, start: null, fired: 0, swallowUntil: 0, token: 0, cache: {}, log: [], opened: 0, hd: 0, failed: 0,
+             zoom: { tap: null, multi: false, pinch: null, s: 1 }, listening: false, pinches: 0, maxZoom: 1 };
   var PP_RESERVED = /^(explore|reels?|p|tv|direct|stories|accounts|about|legal|developer|web|api|challenge|emails|session|privacy|terms|lite|nametag|your_activity|notifications|settings|archive|saved|igtv)$/;
 
   function ppNote(msg) {
@@ -5706,16 +5708,11 @@
         'text-shadow:0 1px 8px rgba(0,0,0,0.45);pointer-events:none');
       ov.appendChild(name);
     }
-    // a new touch on it closes it (and its tap reaches nothing under it)
-    ov.addEventListener('touchstart', function (e) { if (e.cancelable) e.preventDefault(); }, { passive: false });
-    ov.addEventListener('touchmove', function (e) { if (e.cancelable) e.preventDefault(); }, { passive: false });
-    ov.addEventListener('touchend', function (e) {
-      if (e.cancelable) e.preventDefault();
-      PP.swallowUntil = Date.now() + 500;
-      ppClose(false);
-    }, { passive: false });
+    // touches while it's open: two fingers zoom, a tap closes it (ppTouch, on the document so a
+    // pinch that uses the finger still holding the picture works too)
     ov.addEventListener('click', function () { ppClose(false); });
     (document.body || document.documentElement).appendChild(ov);
+    ppListen(true);
     PP.opened++;
     ppNote('opened' + (user ? ' @' + user : ' (nobody named: the picture on the page)'));
     // growing out of the small picture
@@ -5735,6 +5732,8 @@
   function ppClose(now) {
     var ov = document.getElementById('detox-pp');
     PP.token++;
+    ppListen(false);
+    PP.zoom = { tap: null, multi: false, pinch: null, s: 1 };
     if (!ov) return;
     ov.id = 'detox-pp-closing';
     if (now) { ov.remove(); return; }
@@ -5742,6 +5741,103 @@
     function rm() { if (!gone) { gone = true; ov.remove(); } }
     try { ov.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140 }).onfinish = rm; } catch (e) { rm(); }
     setTimeout(rm, 300);
+  }
+
+  // ---- zooming into the big picture, as in Instagram: two fingers pinch it bigger (and move it
+  // with them); letting go springs it back to the big circle; a tap (one finger, not moved, not
+  // part of a pinch) closes it. The listeners are on the document only while the picture is open:
+  // a touchmove listener that can cancel scrolling would otherwise slow every scroll of the page.
+  // (The app's own pinch-zoom is off in its web views, so two-finger touches reach the page.)
+  function ppListen(on) {
+    if (on === PP.listening) return;
+    PP.listening = on;
+    var opts = { capture: true, passive: false };
+    ['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach(function (type) {
+      if (on) document.addEventListener(type, ppTouch, opts);
+      else document.removeEventListener(type, ppTouch, opts);
+    });
+  }
+
+  function ppTouch(e) {
+    var ov = document.getElementById('detox-pp');
+    if (!ov) { ppListen(false); return; }
+    if (e.cancelable) e.preventDefault();   // nothing under it scrolls or gets a tap
+    var pic = ov.querySelector('img'), Z = PP.zoom, ts = e.touches || [], n = ts.length;
+    if (e.type === 'touchstart') {
+      if (n >= 2) {
+        Z.multi = true;
+        Z.tap = null;
+        if (!Z.pinch) ppPinchStart(pic, ts);
+      } else if (n === 1 && !Z.multi) {
+        Z.tap = { x: ts[0].clientX, y: ts[0].clientY, t: Date.now() };
+      }
+      return;
+    }
+    if (e.type === 'touchmove') {
+      if (Z.pinch && n >= 2) ppPinchMove(pic, ov, ts);
+      else if (Z.tap && n === 1 && (Math.abs(ts[0].clientX - Z.tap.x) > 10 || Math.abs(ts[0].clientY - Z.tap.y) > 10)) Z.tap = null;
+      return;
+    }
+    // touchend / touchcancel
+    if (Z.pinch && n < 2) ppPinchEnd(pic, ov);
+    if (n === 0) {
+      var tap = Z.tap, multi = Z.multi;
+      Z.tap = null;
+      Z.multi = false;
+      if (e.type === 'touchend' && tap && !multi && Date.now() - tap.t < 700) {
+        PP.swallowUntil = Date.now() + 500;
+        ppClose(false);
+      }
+    }
+  }
+
+  function ppMid(ts) { return { x: (ts[0].clientX + ts[1].clientX) / 2, y: (ts[0].clientY + ts[1].clientY) / 2 }; }
+  function ppDist(ts) { return Math.max(1, Math.hypot(ts[0].clientX - ts[1].clientX, ts[0].clientY - ts[1].clientY)); }
+
+  function ppPinchStart(pic, ts) {
+    if (!pic) return;
+    // a spring back still running: from the big circle again
+    try { (pic.getAnimations ? pic.getAnimations() : []).forEach(function (a) { a.cancel(); }); } catch (e) { /* ignore */ }
+    pic.style.transform = '';
+    pic.style.transformOrigin = '0 0';
+    pic.style.willChange = 'transform';
+    var r = pic.getBoundingClientRect(), m = ppMid(ts);
+    // the point of the picture between the fingers stays between them
+    PP.zoom.pinch = { left: r.left, top: r.top, d0: ppDist(ts), px: m.x - r.left, py: m.y - r.top };
+    PP.zoom.s = 1;
+    PP.pinches++;
+  }
+
+  function ppPinchMove(pic, ov, ts) {
+    var P = PP.zoom.pinch;
+    if (!pic || !P) return;
+    var raw = ppDist(ts) / P.d0;
+    // bigger up to 6x; smaller than the circle only a little, with resistance
+    var sc = raw < 1 ? 1 - (1 - raw) * 0.35 : Math.min(raw, 6);
+    var m = ppMid(ts);
+    var tx = m.x - P.left - sc * P.px, ty = m.y - P.top - sc * P.py;
+    pic.style.transform = 'translate(' + tx.toFixed(1) + 'px,' + ty.toFixed(1) + 'px) scale(' + sc.toFixed(4) + ')';
+    PP.zoom.s = sc;
+    if (sc > PP.maxZoom) PP.maxZoom = sc;
+    var name = pic.nextElementSibling;
+    if (name) name.style.opacity = sc > 1.05 ? '0' : '';
+    ov.style.background = sc > 1.05 ? 'rgba(0,0,0,0.72)' : 'rgba(0,0,0,0.5)';
+  }
+
+  function ppPinchEnd(pic, ov) {
+    PP.zoom.pinch = null;
+    PP.zoom.s = 1;
+    if (!pic) return;
+    var from = pic.style.transform;
+    pic.style.transform = '';
+    var name = pic.nextElementSibling;
+    if (name) name.style.opacity = '';
+    ov.style.background = 'rgba(0,0,0,0.5)';
+    if (!from || from === 'none') return;
+    try {
+      pic.animate([{ transform: from }, { transform: 'translate(0px,0px) scale(1)' }],
+        { duration: 320, easing: 'cubic-bezier(0.2,1.1,0.4,1)' });   // a little spring at the end
+    } catch (e) { /* no animations: it just goes back */ }
   }
 
   function ppGet(url, headers) {
@@ -5807,6 +5903,7 @@
     var rule = R().profilePhoto;
     if (!rule) return ['off (no "profilePhoto" in the filters)'];
     var out = ['hold to see it big: opened ' + PP.opened + ', bigger picture ' + PP.hd + ', failed ' + PP.failed +
+      ', pinched ' + PP.pinches + 'x (most ' + PP.maxZoom.toFixed(1) + 'x)' +
       (document.getElementById('detox-pp') ? ', showing now' : '')];
     PP.log.forEach(function (l) { out.push('  ' + l); });
     var imgs = qsa('img'), n = 0;
