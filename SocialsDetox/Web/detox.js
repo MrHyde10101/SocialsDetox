@@ -1004,6 +1004,71 @@
   if (S.site === 'youtube' && (S.prefs.pip || S.prefs.miniPlayer || cfg.mini)) keepPlayingInBackground();
   if (S.site === 'youtube' && S.prefs.pip) guardBackgroundSound();
 
+  // ---- YouTube: no playback in feeds
+  // YouTube's home feed plays its first video by itself (muted), also while YouTube sits loaded
+  // behind Instagram, and those previews land in the watch history without being watched (Yali,
+  // Dec 10). Off the video page nothing plays: the page's own play() is turned down the way a
+  // browser turns down autoplay (NotAllowedError, which YouTube's player expects), and a video
+  // that starts anyway (the autoplay attribute) is paused at once by the app. Home, search,
+  // subscriptions, channel trailers: all still. A video you open plays as usual (the watch page,
+  // the mini player, its sound outside the app). A play() turned down just before the page became
+  // a video page (a tap on a video, YouTube starting it a moment early) is let through then.
+  // Filters: "youtube": {"noFeedPlayback": true}; absent = off.
+  var NFP = { held: 0, paused: 0, last: null, log: [] };
+  function nfpNote(msg) {
+    NFP.log.push(new Date().toTimeString().slice(0, 8) + ' ' + msg);
+    if (NFP.log.length > 6) NFP.log.shift();
+    vl('playback in feeds: ' + msg);
+  }
+  function nfpOn() {
+    var rule = R().noFeedPlayback;
+    if (!rule || !active(rule === true ? {} : rule) || cfg.mini || miniMode) return false;
+    return !/^\/watch/.test(location.pathname);
+  }
+  function setupNoFeedPlayback() {
+    try {
+      var MP = HTMLMediaElement.prototype, play = MP.play;
+      NFP.play = play;
+      MP.play = function () {
+        if (this && this.tagName === 'VIDEO' && nfpOn()) {
+          NFP.held++;
+          NFP.last = { el: this, at: Date.now() };
+          if (NFP.held <= 3 || NFP.held % 20 === 0) nfpNote('play held back on ' + pageOf(location.pathname) + ' (' + NFP.held + ')');
+          var err;
+          try { err = new DOMException('Playback in feeds is off', 'NotAllowedError'); } catch (e) { err = new Error('NotAllowedError'); }
+          return Promise.reject(err);
+        }
+        return play.apply(this, arguments);
+      };
+    } catch (e) { noteError('noFeedPlayback', e); }
+    ['play', 'playing'].forEach(function (name) {
+      document.addEventListener(name, function (e) {
+        var v = e.target;
+        if (!v || v.tagName !== 'VIDEO' || !nfpOn()) return;
+        NFP.paused++;
+        nfpNote('started by itself on ' + pageOf(location.pathname) + ': paused');
+        asApp('pause', function () { try { v.pause(); } catch (err) { /* ignore */ } });
+      }, true);
+    });
+  }
+  // the page became a video page right after a play() was turned down: that one plays now
+  function nfpArrived() {
+    var last = NFP.last;
+    NFP.last = null;
+    if (!last || Date.now() - last.at > 1500 || !/^\/watch/.test(location.pathname)) return;
+    var v = last.el;
+    if (!v || !v.isConnected || !v.paused || !NFP.play) return;
+    nfpNote('opened a video: playing the one held back a moment ago');
+    try { var p = NFP.play.call(v); if (p && p.catch) p.catch(function () { /* ignore */ }); } catch (e) { /* ignore */ }
+  }
+  function nfpDescribe() {
+    if (!R().noFeedPlayback) return 'on (no "noFeedPlayback" in the filters)';
+    return 'off: ' + NFP.held + ' play() held back, ' + NFP.paused + ' paused after starting by themselves' +
+      (nfpOn() ? ' (nothing plays on this page)' : ' (videos play on this page)') +
+      (NFP.log.length ? '; latest: ' + NFP.log.join(' | ') : '');
+  }
+  if (S.site === 'youtube' && !cfg.mini) setupNoFeedPlayback();
+
   // Leaving the app with a video playing: iOS and YouTube's page both try to pause it. Pauses from
   // the page are ignored while you're outside the app (and for a moment while leaving), so the
   // sound carries on. The app's own pauses still work, and so do the lock screen's buttons: when
@@ -1126,6 +1191,7 @@
     });
     S.awayVideo = keep;
     S.awayAt = Date.now();
+    if (S.site === 'instagram') ppClose(true);
     // Instagram and Facebook: nothing plays again until you're back (their own autoplay restarted
     // a paused video in the hidden page, with sound since 381, over YouTube's; Yali, Dec 9). The app
     // also holds the whole web view's media natively; this is the page's own backstop.
@@ -1377,6 +1443,7 @@
       line('at the top: ' + chain(efp(vw / 2, 2), 5));
       line('at the bottom: ' + chain(efp(vw / 2, vh - 2), 5) + ' | ' + rr(efp(vw / 2, vh - 2) || document.body));
       if (errLog.length) { line('engine errors:'); errLog.forEach(function (e) { line('  ' + e); }); }
+      if (S.site !== 'youtube' && !cfg.mini) line('Hebrew/Arabic text on the right: ' + safe(rtlDescribe));
 
       if (S.site === 'youtube') part(function () {
         line('');
@@ -1413,10 +1480,14 @@
           line('still visible besides the video: ' + (seen.length ? seen.join(' ; ') : 'nothing'));
         }
         line('comment translation: ' + trDescribe());
+        line('playback in feeds: ' + nfpDescribe());
         if (vlog.length) { line('page video log (latest):'); vlog.slice(-25).forEach(function (e) { line('  ' + e); }); }
       });
 
       if (S.site === 'instagram') part(function () {
+        line('');
+        line('== Instagram profile pictures');
+        ppDescribe().forEach(line);
         line('');
         line('== Instagram feed end');
         var n = S.endNote;
@@ -2367,6 +2438,8 @@
         'touch-action:manipulation;transform:none!important}',
       '#detox-tabbar .detox-tab{flex:1 1 0!important;display:flex!important;align-items:center!important;' +
         'justify-content:center!important;overflow:hidden!important;cursor:pointer}'];
+    // Hebrew and Arabic texts lined up on the right (runRtlText)
+    if (R().rtlText) out.push(rtlCss());
     // the app's end of the feed (on <body>) only shows on the home feed
     out.push('html:not([data-detox-page="home"]) #detox-feed-end{display:none!important}');
     // Facebook's home feed past your limit (runFeedLimit): posts after the last one you chose are
@@ -4841,6 +4914,7 @@
       else steps.push(clearEdges);
       if (S.site === 'instagram' && FD.ended) steps.push(fdShowEnd);   // the feed's end follows Instagram's content
       if (S.site === 'facebook') steps.push(runFeedLimit);   // after the other rules: what they hide doesn't count
+      if (R().rtlText) steps.push(runRtlText);
       steps.push(runStoriesButton);
       // each step on its own: one failing never skips the rest
       steps.forEach(function (step) { try { step(page); } catch (e) { noteError(step.name || 'step', e); } });
@@ -4875,6 +4949,7 @@
     if (location.pathname === S.path) { schedule(); return; }
     S.path = location.pathname;
     S.pathAt = Date.now();
+    if (S.site === 'instagram') ppClose(true);
     S.markers = {};
     S.markerAt = {};
     S.checks = new WeakMap();
@@ -4885,6 +4960,7 @@
     setPage();
     if (S.site === 'instagram') backArrive(before, S.lastPage);
     if (S.site === 'youtube') syncPlayerGestures();
+    if (S.site === 'youtube') nfpArrived();
     schedule();
     edgesSoon();
   }
@@ -5297,6 +5373,451 @@
       TR.offered + ' got the button, translated ' + TR.done + ', failed ' + TR.failed;
   }
 
+  // ------------------------------------------------------------ Hebrew and Arabic text on the right
+  // The sites' mobile pages lay a caption, comment or bio out left to right whatever its language:
+  // Instagram's texts are inline <span dir="auto"> in a left-to-right block, so Hebrew read right
+  // to left but sat on the left (Yali, Dec 10, a Hanukkah caption). A text holding Hebrew or Arabic
+  // gets `unicode-bidi: plaintext` with `text-align: start` on the block it lines up in: each line
+  // (paragraph) takes its direction from its first letter and lines up on that side, as in the
+  // apps; a line that starts in English stays on the left.
+  // - An inline text alone on its lines becomes a block of its own (`block`), so the username or
+  //   anything else beside it in the same block is left as it is.
+  // - An inline text that shares a line (Instagram's "… more" after a cut caption) has its
+  //   isolation dropped (`inline`) and its block gets the rule (`data-detox-rtlbox`), but only when
+  //   nothing in English comes before it in that block (a username first keeps the line as it was).
+  // - A text that's already a block gets the rule itself (`box`); stretched to the width when its
+  //   flex parent would shrink it to its words.
+  // A block centred or right-aligned by the site keeps its alignment (`-keep`): only the direction
+  // of its lines changes. Filters: "rtlText": {"selectors": [...]} per site; absent = off.
+  var RTL_CHAR = /[֐-ࣿיִ-﷿ﹰ-ﻼ]/;
+  var LTR_CHAR = /[A-Za-zÀ-ʯͰ-ϿЀ-ԯ]/;
+  var RTL = { seen: new WeakMap(), cost: 0, last: [] };
+
+  function runRtlText() {
+    var rule = R().rtlText;
+    if (!rule || !active(rule)) return;
+    var sel = list(rule.selectors).join(',');
+    if (!sel) return;
+    var t0 = Date.now(), els = qsa(sel);
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i], text = el.textContent || '';
+      if (RTL.seen.get(el) === text.length) continue;
+      var done = true;
+      try { done = rtlMark(el, text); } catch (e) { noteError('rtlText', e); }
+      if (done) RTL.seen.set(el, text.length);   // not drawn yet: looked at again on the next scan
+    }
+    RTL.cost = Date.now() - t0;
+  }
+
+  function rtlNote(el, how) {
+    RTL.last.push(how + ' ' + el.tagName.toLowerCase() + ' "' + norm(el.textContent).slice(0, 24) + '"');
+    if (RTL.last.length > 4) RTL.last.shift();
+  }
+
+  // true: decided (or nothing to do); false: try again later
+  function rtlMark(el, text) {
+    if (el.closest('input, textarea, [contenteditable], [id^="detox-"], .detox-notice')) return true;
+    var cur = el.getAttribute('data-detox-rtl');
+    if (!RTL_CHAR.test(text)) {
+      if (cur !== null) el.removeAttribute('data-detox-rtl');   // reused for other text
+      return true;
+    }
+    if (cur !== null) return true;   // decided once: a block stays a block
+    var cs = getComputedStyle(el);
+    if (cs.display === 'none') return false;
+    if (cs.display === 'inline') {
+      var c = el.parentElement;
+      while (c && c !== document.body && /^(inline|contents)$/.test(getComputedStyle(c).display)) c = c.parentElement;
+      if (!c || c === document.body) return true;
+      var around = rtlAround(el, c), cAligns = rtlAligns(getComputedStyle(c));
+      if (!around) return false;
+      if (!around.before && !around.after) {
+        // lines up as its block did (inline text has its block's alignment)
+        el.setAttribute('data-detox-rtl', cAligns ? 'block' : 'block-keep');
+        rtlFill(el);
+        rtlNote(el, 'own line');
+        return true;
+      }
+      // shares a line: the block's lines decide, unless English comes first on its first line
+      if (around.before) {
+        var rg = document.createRange();
+        rg.setStart(c, 0);
+        rg.setEndBefore(el);
+        if (LTR_CHAR.test(rg.toString())) return true;
+      }
+      el.setAttribute('data-detox-rtl', 'inline');
+      if (!c.hasAttribute('data-detox-rtlbox')) c.setAttribute('data-detox-rtlbox', cAligns ? '1' : 'keep');
+      rtlNote(el, 'shared line');
+      return true;
+    }
+    if (/flex|grid|table(?!-cell)/.test(cs.display)) return true;   // its text sits in boxes of its own
+    el.setAttribute('data-detox-rtl', rtlAligns(cs) ? 'box' : 'box-keep');
+    rtlFill(el);
+    rtlNote(el, 'block');
+    return true;
+  }
+
+  // aligned to the left by the site (or by default): the start of each line is fine; centred or
+  // right-aligned: left as the site has it
+  function rtlAligns(cs) {
+    return /^(start|left|-webkit-left|auto|justify)$/.test(cs.textAlign || 'start');
+  }
+
+  // null: not drawn; else whether something else sits on its first line (before it) or its last
+  // line (after it)
+  function rtlAround(el, c) {
+    var rects = el.getClientRects();
+    if (!rects.length) return null;
+    var first = rects[0], last = rects[rects.length - 1];
+    var rg = document.createRange();
+    rg.setStart(c, 0);
+    rg.setEndBefore(el);
+    var before = rtlOnLine(rg.getClientRects(), first);
+    rg.setStartAfter(el);
+    rg.setEnd(c, c.childNodes.length);
+    return { before: before, after: rtlOnLine(rg.getClientRects(), last) };
+  }
+
+  function rtlOnLine(rs, line) {
+    for (var i = 0; rs && i < rs.length; i++) {
+      var r = rs[i];
+      if (r.width < 1 || r.height < 1) continue;
+      if (r.bottom > line.top + 2 && r.top < line.bottom - 2) return true;
+    }
+    return false;
+  }
+
+  // a flex parent that would shrink the text to its words: stretch it to the width
+  function rtlFill(el) {
+    var p = el.parentElement;
+    if (!p) return;
+    var ps = getComputedStyle(p);
+    if (!/flex/.test(ps.display)) return;
+    var es = getComputedStyle(el);
+    if (/column/.test(ps.flexDirection)) {
+      var align = es.alignSelf === 'auto' || !es.alignSelf ? ps.alignItems : es.alignSelf;
+      if (/^(flex-start|start|self-start|center|baseline|flex-end|end)$/.test(align || '')) el.setAttribute('data-detox-rtlfill', 'col');
+    } else if (p.children.length === 1) {
+      el.setAttribute('data-detox-rtlfill', 'row');
+    }
+  }
+
+  function rtlClear() {
+    var els = qsa('[data-detox-rtl], [data-detox-rtlbox], [data-detox-rtlfill]');
+    for (var i = 0; i < els.length; i++) {
+      ['data-detox-rtl', 'data-detox-rtlbox', 'data-detox-rtlfill'].forEach(function (a) { els[i].removeAttribute(a); });
+    }
+    RTL.seen = new WeakMap();
+  }
+
+  function rtlCss() {
+    return [
+      '[data-detox-rtl^="block"]{display:block!important}',
+      '[data-detox-rtl^="block"],[data-detox-rtl^="box"],[data-detox-rtlbox]{unicode-bidi:plaintext!important}',
+      '[data-detox-rtl="block"],[data-detox-rtl="box"],[data-detox-rtlbox="1"]{text-align:start!important}',
+      '[data-detox-rtl="inline"]{unicode-bidi:normal!important}',
+      '[data-detox-rtlfill="col"]{align-self:stretch!important}',
+      '[data-detox-rtlfill="row"]{flex-grow:1!important;min-width:0!important}'
+    ].join('\n');
+  }
+
+  function rtlDescribe() {
+    var rule = R().rtlText;
+    if (!rule) return 'off (no "rtlText" in the filters)';
+    var marked = qsa('[data-detox-rtl]'), boxes = qsa('[data-detox-rtlbox]'), kinds = {};
+    for (var i = 0; i < marked.length; i++) {
+      var k = marked[i].getAttribute('data-detox-rtl');
+      kinds[k] = (kinds[k] || 0) + 1;
+    }
+    var parts = Object.keys(kinds).map(function (k) { return kinds[k] + ' ' + k; });
+    return 'on: ' + qsa(list(rule.selectors).join(',') || 'x-none').length + ' texts matched, ' +
+      (marked.length ? marked.length + ' with Hebrew/Arabic (' + parts.join(', ') + '), ' + boxes.length + ' blocks lined up' : 'none with Hebrew/Arabic') +
+      '; last scan ' + RTL.cost + ' ms' + (RTL.last.length ? '; latest: ' + RTL.last.join(' | ') : '');
+  }
+
+  // ------------------------------------------------------------ Instagram: hold a profile picture to see it big
+  // Instagram's app shows a profile picture big when you press and hold it; its mobile site has
+  // nothing (Yali, Dec 10: "I can't long press on somebody that I don't follow's profile picture to
+  // enlarge it"). Hold a profile picture anywhere (a profile's header, a post's or comment's
+  // author, search, followers lists) for 0.45 s without moving: it opens big in the middle of the
+  // screen over the blurred page, growing out of the small one, first from the picture already on
+  // the page, then at full size once Instagram's own API answers (web_profile_info:
+  // profile_pic_url_hd; then users/<id>/info: hd_profile_pic_url_info, up to 1080 px, when it
+  // answers on the web). The finger lifting doesn't tap what's under it (no story opens, no profile
+  // link). A tap anywhere closes it, so does leaving the page.
+  // Filters: "profilePhoto": {"alt": [...], "selectors": [...], "round": true, "hold": 450,
+  // "appId": "...", "fullSize": true}; absent = off.
+  var PP = { timer: 0, start: null, fired: 0, swallowUntil: 0, token: 0, cache: {}, log: [], opened: 0, hd: 0, failed: 0 };
+  var PP_RESERVED = /^(explore|reels?|p|tv|direct|stories|accounts|about|legal|developer|web|api|challenge|emails|session|privacy|terms|lite|nametag|your_activity|notifications|settings|archive|saved|igtv)$/;
+
+  function ppNote(msg) {
+    PP.log.push(new Date().toTimeString().slice(0, 8) + ' ' + msg);
+    if (PP.log.length > 8) PP.log.shift();
+  }
+
+  function setupProfilePhoto() {
+    var passive = { capture: true, passive: true };
+    document.addEventListener('touchstart', function (e) {
+      ppCancel();
+      var rule = R().profilePhoto;
+      if (!rule || !active(rule) || e.touches.length !== 1 || S.lastPage === 'stories' || document.getElementById('detox-pp')) return;
+      var t = e.touches[0];
+      PP.start = { x: t.clientX, y: t.clientY, target: e.target, y0: window.scrollY || 0 };
+      PP.timer = setTimeout(ppFire, Math.max(250, +rule.hold || 450));
+    }, passive);
+    document.addEventListener('touchmove', function (e) {
+      if (!PP.start) return;
+      var t = e.touches && e.touches[0];
+      if (!t || e.touches.length > 1 || Math.abs(t.clientX - PP.start.x) > 10 || Math.abs(t.clientY - PP.start.y) > 10) ppCancel();
+    }, passive);
+    document.addEventListener('touchcancel', function () { ppCancel(); PP.fired = 0; }, passive);
+    document.addEventListener('touchend', function (e) {
+      ppCancel();
+      if (PP.fired && !(e.touches && e.touches.length)) {
+        // the finger that opened the picture: what's under it gets no tap
+        if (e.cancelable) e.preventDefault();
+        PP.fired = 0;
+        PP.swallowUntil = Date.now() + 600;
+      }
+    }, { capture: true, passive: false });
+    window.addEventListener('scroll', function () {
+      if (PP.start && Math.abs((window.scrollY || 0) - PP.start.y0) > 6) ppCancel();
+    }, { passive: true });
+    // a click from that finger anyway (or from the tap that closes the picture) never reaches the page
+    ['click', 'contextmenu'].forEach(function (type) {
+      window.addEventListener(type, function (e) {
+        if (Date.now() > PP.swallowUntil) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+      }, true);
+    });
+    document.addEventListener('visibilitychange', function () { if (document.hidden) ppClose(true); });
+  }
+
+  function ppCancel() {
+    if (PP.timer) clearTimeout(PP.timer);
+    PP.timer = 0;
+    PP.start = null;
+  }
+
+  function ppFire() {
+    var st = PP.start;
+    PP.timer = 0;
+    if (!st || !st.target || !st.target.isConnected) return;
+    var img = ppFind(st.target, st.x, st.y);
+    if (!img) return;
+    if (ppOpen(img)) {
+      PP.fired = Date.now();
+      post({ type: 'haptic' });
+    }
+  }
+
+  // the profile picture under the finger: the touched picture, or one in the few boxes around the
+  // touched element (a ring, a button or a link drawn over it) that holds the point
+  function ppFind(target, x, y) {
+    var rule = R().profilePhoto;
+    if (!rule || !target || target.nodeType !== 1 || target.closest('[id^="detox-"]')) return null;
+    var cands = target.tagName === 'IMG' ? [target] : [];
+    for (var a = target, d = 0; a && a !== document.body && d < 4 && !cands.length; a = a.parentElement, d++) {
+      var imgs = a.querySelectorAll('img');
+      for (var i = 0; i < imgs.length && i < 20; i++) cands.push(imgs[i]);
+    }
+    for (var j = 0; j < cands.length; j++) {
+      var r = cands[j].getBoundingClientRect();
+      if (x < r.left - 4 || x > r.right + 4 || y < r.top - 4 || y > r.bottom + 4) continue;
+      if (ppIsAvatar(cands[j], r, rule)) return cands[j];
+    }
+    return null;
+  }
+
+  function ppIsAvatar(img, r, rule) {
+    if (r.width < 20 || r.width > 420 || Math.abs(r.width - r.height) > r.width * 0.15) return false;
+    var alt = (img.getAttribute('alt') || '').toLowerCase();
+    var alts = list(rule.alt);
+    for (var i = 0; i < alts.length; i++) if (alts[i] && alt.indexOf(String(alts[i]).toLowerCase()) >= 0) return true;
+    var sels = list(rule.selectors);
+    for (var s = 0; s < sels.length; s++) { try { if (img.closest(sels[s])) return true; } catch (e) { /* bad selector */ } }
+    if (rule.round === false) return false;
+    // a round picture (the picture itself or a wrapper about its size clips it to a circle)
+    for (var a = img, d = 0; a && d < 4; a = a.parentElement, d++) {
+      var ar = d ? a.getBoundingClientRect() : r;
+      if (Math.abs(ar.width - r.width) > 8 || Math.abs(ar.height - r.height) > 8) continue;
+      var rad = parseFloat(getComputedStyle(a).borderTopLeftRadius) || 0;
+      if (/%/.test(getComputedStyle(a).borderTopLeftRadius || '')) rad = rad / 100 * ar.width;
+      if (rad >= ar.width * 0.4) return true;
+    }
+    return false;
+  }
+
+  // whose picture it is: the profile link around it, the story link, the picture's alt text, or the
+  // profile page you're on (its header). A link to something else (a highlight) names nobody.
+  function ppUser(img) {
+    for (var a = img; a && a !== document.body; a = a.parentElement) {
+      if (a.tagName !== 'A' || !a.getAttribute('href')) continue;
+      var path = '';
+      try { path = new URL(a.getAttribute('href'), location.href).pathname; } catch (e) { path = ''; }
+      var m = /^\/([A-Za-z0-9._]{1,30})\/?$/.exec(path);
+      if (m && !PP_RESERVED.test(m[1])) return m[1];
+      var st = /^\/stories\/([A-Za-z0-9._]{1,30})(\/|$)/.exec(path);
+      if (st && st[1] !== 'highlights') return st[1];
+      return '';
+    }
+    var alt = img.getAttribute('alt') || '';
+    var m2 = /^([A-Za-z0-9._]{1,30})['’]s /.exec(alt) || /של ([A-Za-z0-9._]{1,30})\s*$/.exec(alt);
+    if (m2) return m2[1];
+    var pm = /^\/([A-Za-z0-9._]{1,30})\/?$/.exec(location.pathname);
+    if (pm && !PP_RESERVED.test(pm[1]) && img.closest('header')) return pm[1];
+    return '';
+  }
+
+  // the largest picture the page already has
+  function ppBestSrc(img) {
+    var best = img.currentSrc || img.getAttribute('src') || '', bw = 0;
+    (img.getAttribute('srcset') || '').split(',').forEach(function (part) {
+      var m = /^\s*(\S+)\s+(\d+)w\s*$/.exec(part);
+      if (m && +m[2] > bw) { bw = +m[2]; best = m[1]; }
+    });
+    return best;
+  }
+
+  function ppOpen(img) {
+    var src = ppBestSrc(img);
+    if (!src) return false;
+    ppClose(true);
+    var user = ppUser(img), token = ++PP.token, r = img.getBoundingClientRect();
+    var vw = window.innerWidth || 390, vh = window.innerHeight || 800;
+    var size = Math.round(Math.min(vw * 0.82, vh * 0.55, 440));
+    var ov = document.createElement('div');
+    ov.id = 'detox-pp';
+    ov.setAttribute('style', 'position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483600;display:flex;flex-direction:column;' +
+      'align-items:center;justify-content:center;background:rgba(0,0,0,0.5);-webkit-backdrop-filter:blur(24px) saturate(1.3);' +
+      'backdrop-filter:blur(24px) saturate(1.3);touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none');
+    var pic = document.createElement('img');
+    pic.alt = '';
+    pic.src = src;
+    pic.setAttribute('style', 'width:' + size + 'px;height:' + size + 'px;border-radius:50%;object-fit:cover;display:block;' +
+      'background:rgba(128,128,128,0.3);box-shadow:0 12px 44px rgba(0,0,0,0.35);pointer-events:none;-webkit-touch-callout:none');
+    ov.appendChild(pic);
+    if (user) {
+      var name = document.createElement('div');
+      name.textContent = user;
+      name.setAttribute('style', 'margin-top:18px;color:#fff;font:600 16px -apple-system,system-ui,sans-serif;' +
+        'text-shadow:0 1px 8px rgba(0,0,0,0.45);pointer-events:none');
+      ov.appendChild(name);
+    }
+    // a new touch on it closes it (and its tap reaches nothing under it)
+    ov.addEventListener('touchstart', function (e) { if (e.cancelable) e.preventDefault(); }, { passive: false });
+    ov.addEventListener('touchmove', function (e) { if (e.cancelable) e.preventDefault(); }, { passive: false });
+    ov.addEventListener('touchend', function (e) {
+      if (e.cancelable) e.preventDefault();
+      PP.swallowUntil = Date.now() + 500;
+      ppClose(false);
+    }, { passive: false });
+    ov.addEventListener('click', function () { ppClose(false); });
+    (document.body || document.documentElement).appendChild(ov);
+    PP.opened++;
+    ppNote('opened' + (user ? ' @' + user : ' (nobody named: the picture on the page)'));
+    // growing out of the small picture
+    try {
+      var pr = pic.getBoundingClientRect();
+      var dx = r.left + r.width / 2 - (pr.left + size / 2), dy = r.top + r.height / 2 - (pr.top + size / 2);
+      if (pr.width) {
+        pic.animate([{ transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + (r.width / size) + ')' }, { transform: 'none' }],
+          { duration: 240, easing: 'cubic-bezier(0.2,0.85,0.25,1)' });
+      }
+      ov.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160 });
+    } catch (e) { /* no animations: it just shows */ }
+    if (user) ppLoadFull(user, pic, token);
+    return true;
+  }
+
+  function ppClose(now) {
+    var ov = document.getElementById('detox-pp');
+    PP.token++;
+    if (!ov) return;
+    ov.id = 'detox-pp-closing';
+    if (now) { ov.remove(); return; }
+    var gone = false;
+    function rm() { if (!gone) { gone = true; ov.remove(); } }
+    try { ov.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140 }).onfinish = rm; } catch (e) { rm(); }
+    setTimeout(rm, 300);
+  }
+
+  function ppGet(url, headers) {
+    var ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 7000);
+    return fetch(url, { credentials: 'include', headers: headers, signal: ctl ? ctl.signal : undefined }).then(function (res) {
+      clearTimeout(timer);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.text();
+    }, function (e) { clearTimeout(timer); throw e; }).then(function (t) {
+      try { return JSON.parse(t); } catch (e) { throw new Error('not JSON'); }
+    });
+  }
+
+  // full size from Instagram's API (asked as the site itself asks, with your session)
+  function ppLoadFull(user, pic, token) {
+    var key = user.toLowerCase(), rule = R().profilePhoto || {};
+    if (PP.cache[key]) { ppSwap(pic, PP.cache[key], token); ppNote('@' + user + ': ' + PP.cache[key].how + ' (seen before)'); return; }
+    var headers = { 'X-IG-App-ID': String(rule.appId || '936619743392459'), 'X-Requested-With': 'XMLHttpRequest', 'Accept': '*/*' };
+    var best = null;
+    ppGet('/api/v1/users/web_profile_info/?username=' + encodeURIComponent(user), headers).then(function (j) {
+      var u = j && j.data && j.data.user;
+      if (!u || String(u.username || '').toLowerCase() !== key) throw new Error('no such user in the answer');
+      if (u.profile_pic_url_hd || u.profile_pic_url) {
+        best = { url: u.profile_pic_url_hd || u.profile_pic_url, size: u.profile_pic_url_hd ? 320 : 150, how: 'web profile' };
+        PP.cache[key] = best;
+        ppSwap(pic, best, token);
+      }
+      if (!u.id || rule.fullSize === false) return;
+      return ppGet('/api/v1/users/' + encodeURIComponent(u.id) + '/info/', headers).then(function (j2) {
+        var info = j2 && j2.user, top = null;
+        if (!info) throw new Error('no user');
+        if (info.hd_profile_pic_url_info && info.hd_profile_pic_url_info.url) top = info.hd_profile_pic_url_info;
+        list(info.hd_profile_pic_versions).forEach(function (v) {
+          if (v && v.url && (!top || (+v.width || 0) > (+top.width || 0))) top = v;
+        });
+        if (top && (!best || (+top.width || 1080) > best.size)) {
+          best = { url: top.url, size: +top.width || 1080, how: 'full size' };
+          PP.cache[key] = best;
+          ppSwap(pic, best, token);
+        }
+      }, function (e) { ppNote('@' + user + ' full size: ' + (e && e.message || e)); });
+    }).then(function () {
+      if (best) { PP.hd++; ppNote('@' + user + ': ' + best.how + ', ' + best.size + ' px'); }
+      else { PP.failed++; ppNote('@' + user + ': no bigger picture (the one on the page shown)'); }
+    }, function (e) {
+      PP.failed++;
+      ppNote('@' + user + ': ' + (e && e.message || e) + ' (the picture on the page shown)');
+    });
+  }
+
+  // the bigger picture replaces the small one once it has loaded (never a blank moment)
+  function ppSwap(pic, best, token) {
+    var im = new Image();
+    im.onload = function () {
+      if (token !== PP.token || !pic.isConnected) return;
+      pic.src = best.url;
+    };
+    im.src = best.url;
+  }
+
+  function ppDescribe() {
+    var rule = R().profilePhoto;
+    if (!rule) return ['off (no "profilePhoto" in the filters)'];
+    var out = ['hold to see it big: opened ' + PP.opened + ', bigger picture ' + PP.hd + ', failed ' + PP.failed +
+      (document.getElementById('detox-pp') ? ', showing now' : '')];
+    PP.log.forEach(function (l) { out.push('  ' + l); });
+    var imgs = qsa('img'), n = 0;
+    for (var i = 0; i < imgs.length; i++) {
+      var r = imgs[i].getBoundingClientRect();
+      if (r.width && r.bottom > 0 && r.top < (window.innerHeight || 800) && ppIsAvatar(imgs[i], r, rule)) n++;
+    }
+    out.push('  profile pictures on the screen now: ' + n);
+    return out;
+  }
+
   // ------------------------------------------------------------ wiring
   if (redirect(location.href, true)) return;
 
@@ -5326,6 +5847,7 @@
   if (R().doubleTapLike) setupDoubleTap();
   if (S.site === 'instagram' && !cfg.mini) setupVideoBar();
   if (S.site === 'instagram' && !cfg.mini) setupKeepSound();
+  if (S.site === 'instagram' && !cfg.mini) setupProfilePhoto();
   if (S.site === 'youtube' && !cfg.mini) setupCommentTranslate();
   if (R().skipStoryAds) {
     setInterval(function () { if (S.lastPage === 'stories' && !document.hidden) runStoryAds('stories'); }, 1000);
@@ -5709,6 +6231,7 @@
       if (rules) S.rules = rules;
       if (prefs) S.prefs = prefs;
       clearMarks();
+      rtlClear();   // looked at again with the new filters
       if (S.site === 'facebook') flClear();   // the post limit counts again with the new settings
       installStyle();
       S.path = null;

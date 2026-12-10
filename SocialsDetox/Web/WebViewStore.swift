@@ -1287,6 +1287,9 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
                       let json = String(data: data, encoding: .utf8) else { return }
                 self.run("window.__detox && __detox.trDone && __detox.trDone.apply(null, \(json));", in: webView)
             }
+        case "haptic":
+            // a profile picture opened big (press and hold, like Instagram's app)
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         case "icon":
             fetchIcon(body["href"] as? String ?? "", for: site)
         case "unread":
