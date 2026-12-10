@@ -5383,11 +5383,13 @@
   // gets `unicode-bidi: plaintext` with `text-align: start` on the block it lines up in: each line
   // (paragraph) takes its direction from its first letter and lines up on that side, as in the
   // apps; a line that starts in English stays on the left.
-  // - An inline text alone on its lines, or after something on its first line (the username
-  //   starting a caption), becomes a block of its own (`block`): after a name it starts on the line
-  //   under it, so the name stays on the left where it was and only the text lines up.
-  // - An inline text with something after it on its last line ("… more" after a cut caption) has
-  //   its isolation dropped (`inline`) and its block gets the rule (`data-detox-rtlbox`).
+  // - An inline text alone on its lines becomes a block of its own (`block`).
+  // - A Hebrew text after a name on its first line (Instagram's caption: the username's
+  //   inline-block, then the text, in a box that shrinks to fit): the name floats left
+  //   (`rtlname`), the box goes right to left (`rtlcap`); see rtlMark.
+  // - An inline text sharing a line otherwise ("… more" after a cut caption) has its isolation
+  //   dropped (`inline`) and its block gets the rule (`data-detox-rtlbox`).
+  // - A box that shrinks to fit the text (inline-block) is made as wide as its block (`rtlwide`).
   // - Loose English text before it in its block (not in an element of its own): left as it is.
   // - A text that's already a block gets the rule itself (`box`); stretched to the width when its
   //   flex parent would shrink it to its words.
@@ -5437,23 +5439,37 @@
       if (!around) return false;
       // English text loose in its block before it (not in an element of its own): left as it is
       if (!rtlLead(c, el)) return true;
-      if (!around.after || around.before) {
-        // alone on its lines, or after something on its first line (the username starting a
-        // caption): a block of its own, lined up as its block was (inline text has its block's
-        // alignment). After a name it starts on the line under it, so the name stays on the left
-        // where Instagram has it and every Hebrew line goes right. (511 floated the name beside a
-        // right-aligned first line: in Instagram's caption box the text then ran over the name
-        // when the caption was cut, and the first line stopped a name's width short of the right
-        // when it was open: Yali's 20:35 screenshots.)
+      if (!around.before && !around.after) {
+        // alone on its lines: a block of its own, lined up as its block was (inline text has its
+        // block's alignment)
         el.setAttribute('data-detox-rtl', cAligns ? 'block' : 'block-keep');
         rtlLead(el, null);
         rtlFill(el);
-        rtlNote(el, around.before ? 'under a name' : 'own line');
+        rtlWiden(c);
+        rtlNote(el, 'own line');
         return true;
       }
-      // something after it on its last line ("… more" after a cut caption): its block's lines decide
+      var names = around.before && cAligns && rtlStartsRtl(el) ? rtlNames(el, c) : [];
+      if (names.length) {
+        // Instagram's caption: [username (inline-block)] [text] in a box that shrinks to fit
+        // (Yali's 21:03 diagnostics). The name keeps the left (floated, left to right inside); the
+        // box becomes as wide as its block and right to left (direction: rtl, not only the line's
+        // direction: WebKit kept a left float's room on the wrong side of a right-to-left line in
+        // a left-to-right box: 511's first line stopped a name's width short of the right, and the
+        // cut caption's text ran over the name); each paragraph still takes its own direction.
+        names.forEach(function (n) { n.setAttribute('data-detox-rtlname', ''); });
+        rtlLead(el, null);   // an @mention starting it: set apart
+        el.setAttribute('data-detox-rtl', 'inline');
+        if (!c.hasAttribute('data-detox-rtlcap')) c.setAttribute('data-detox-rtlcap', '1');
+        rtlWiden(c);
+        rtlNote(el, 'beside a name');
+        return true;
+      }
+      // shares a line otherwise ("… more" after a cut caption, or English starting the text after
+      // a name): its block's lines decide, each by its own first letter
       el.setAttribute('data-detox-rtl', 'inline');
       if (!c.hasAttribute('data-detox-rtlbox')) c.setAttribute('data-detox-rtlbox', cAligns ? '1' : 'keep');
+      rtlWiden(c);
       rtlNote(el, 'shared line');
       return true;
     }
@@ -5499,6 +5515,58 @@
     }
     if (!el) found.forEach(function (x) { x.setAttribute('data-detox-rtliso', ''); });
     return true;
+  }
+
+  // the text's first letter is Hebrew/Arabic, not counting English in elements of their own at its
+  // start (an @mention: set apart by rtlLead, so the Hebrew after it decides)
+  function rtlStartsRtl(el) {
+    var w = document.createTreeWalker(el, 4 /* NodeFilter.SHOW_TEXT */, null), t, n = 0;
+    while ((t = w.nextNode()) && n++ < 60) {
+      var m = STRONG_CHAR.exec(t.nodeValue || '');
+      if (!m) continue;
+      if (RTL_CHAR.test(m[0])) return true;
+      var own = false;
+      for (var a = t.parentNode; a && a !== el; a = a.parentNode) {
+        if (getComputedStyle(a).display.indexOf('inline') === 0 && !RTL_CHAR.test(a.textContent || '')) { own = true; break; }
+      }
+      if (!own) return false;   // loose English first
+    }
+    return false;
+  }
+
+  // what comes before the text in its block (the username's wrapper, a badge): the elements before
+  // it at each level up to the block, shown, with no Hebrew/Arabic; none when loose text with
+  // letters comes before it
+  function rtlNames(el, c) {
+    var out = [];
+    for (var node = el; node && node !== c; node = node.parentNode) {
+      for (var sib = node.previousSibling; sib; sib = sib.previousSibling) {
+        if (sib.nodeType === 3) {
+          if (STRONG_CHAR.test(sib.nodeValue || '')) return [];
+          continue;
+        }
+        if (sib.nodeType !== 1) continue;
+        if (RTL_CHAR.test(sib.textContent || '')) return [];
+        var d = getComputedStyle(sib).display;
+        if (d === 'none') continue;
+        if (d.indexOf('inline') !== 0) return [];   // a block before it: not a name on its line
+        out.unshift(sib);
+      }
+    }
+    return out;
+  }
+
+  // a box that shrinks to fit its words (an inline-block: Instagram's caption) can't line anything
+  // up: as wide as its block, if it's alone on its lines there
+  function rtlWiden(c) {
+    if (!c || c.hasAttribute('data-detox-rtlwide')) return;
+    if (!/^inline-(block|flow-root)$/.test(getComputedStyle(c).display)) return;
+    var pb = c.parentElement;
+    while (pb && pb !== document.body && /^(inline|contents)$/.test(getComputedStyle(pb).display)) pb = pb.parentElement;
+    if (!pb || pb === document.body) return;
+    var ar = rtlAround(c, pb);
+    if (!ar || ar.before || ar.after) return;   // shares its line in its block (or not drawn): left as it is
+    c.setAttribute('data-detox-rtlwide', '');
   }
 
   // aligned to the left by the site (or by default): the start of each line is fine; centred or
@@ -5547,22 +5615,30 @@
   }
 
   function rtlClear() {
-    var els = qsa('[data-detox-rtl], [data-detox-rtlbox], [data-detox-rtlfill], [data-detox-rtliso]');
+    var attrs = ['data-detox-rtl', 'data-detox-rtlbox', 'data-detox-rtlfill', 'data-detox-rtliso', 'data-detox-rtlname', 'data-detox-rtlcap', 'data-detox-rtlwide'];
+    var els = qsa(attrs.map(function (a) { return '[' + a + ']'; }).join(', '));
     for (var i = 0; i < els.length; i++) {
-      ['data-detox-rtl', 'data-detox-rtlbox', 'data-detox-rtlfill', 'data-detox-rtliso'].forEach(function (a) { els[i].removeAttribute(a); });
+      attrs.forEach(function (a) { els[i].removeAttribute(a); });
     }
     RTL.seen = new WeakMap();
   }
 
+  // `:not(#detox-x)` gives each rule an id's weight: Instagram's own rules for its text spans won
+  // over plain attribute rules (521's display:block on the caption never took: the diagnostics
+  // showed it still inline)
   function rtlCss() {
+    var X = ':not(#detox-x)';
     return [
-      '[data-detox-rtl^="block"]{display:block!important}',
-      '[data-detox-rtl^="block"],[data-detox-rtl^="box"],[data-detox-rtlbox]{unicode-bidi:plaintext!important}',
-      '[data-detox-rtl="block"],[data-detox-rtl="box"],[data-detox-rtlbox="1"]{text-align:start!important}',
-      '[data-detox-rtl="inline"]{unicode-bidi:normal!important}',
-      '[data-detox-rtliso]{unicode-bidi:isolate!important}',
-      '[data-detox-rtlfill="col"]{align-self:stretch!important}',
-      '[data-detox-rtlfill="row"]{flex-grow:1!important;min-width:0!important}'
+      '[data-detox-rtl^="block"]' + X + ',[data-detox-rtlwide]' + X + '{display:block!important}',
+      '[data-detox-rtl^="block"]' + X + ',[data-detox-rtl^="box"]' + X + ',[data-detox-rtlbox]' + X + ',[data-detox-rtlcap]' + X + '{unicode-bidi:plaintext!important}',
+      '[data-detox-rtl="block"]' + X + ',[data-detox-rtl="box"]' + X + ',[data-detox-rtlbox="1"]' + X + ',[data-detox-rtlcap]' + X + '{text-align:start!important}',
+      '[data-detox-rtlcap]' + X + '{direction:rtl!important}',
+      '[data-detox-rtl="inline"]' + X + '{unicode-bidi:normal!important}',
+      '[data-detox-rtliso]' + X + '{unicode-bidi:isolate!important}',
+      // the username beside a Hebrew caption: on the left, reading left to right (its badge after it)
+      '[data-detox-rtlname]' + X + '{float:left!important;direction:ltr!important;unicode-bidi:isolate!important;margin-right:0.3em!important}',
+      '[data-detox-rtlfill="col"]' + X + '{align-self:stretch!important}',
+      '[data-detox-rtlfill="row"]' + X + '{flex-grow:1!important;min-width:0!important}'
     ].join('\n');
   }
 
@@ -5573,9 +5649,14 @@
       if (!e || e.nodeType !== 1) return '#text "' + norm(e && e.nodeValue).slice(0, 12) + '"';
       var cs = getComputedStyle(e), r = e.getBoundingClientRect();
       var cls = String(e.getAttribute('class') || '').trim().split(/\s+/).filter(Boolean).slice(0, 2).join('.');
-      var marks = ['data-detox-rtl', 'data-detox-rtlbox', 'data-detox-rtliso', 'dir', 'role'].map(function (a) {
-        return e.hasAttribute(a) ? '[' + a.replace('data-detox-', '') + '=' + e.getAttribute(a) + ']' : '';
+      var marked = false;
+      var marks = ['data-detox-rtl', 'data-detox-rtlbox', 'data-detox-rtlcap', 'data-detox-rtlname', 'data-detox-rtlwide', 'data-detox-rtliso', 'dir', 'role'].map(function (a) {
+        if (!e.hasAttribute(a)) return '';
+        if (a.indexOf('data-detox-') === 0) marked = true;
+        return '[' + a.replace('data-detox-', '') + (e.getAttribute(a) ? '=' + e.getAttribute(a) : '') + ']';
       }).join('');
+      // what the app's rules should have changed: shows whether they took
+      if (marked) marks += ' {' + cs.direction + ' ' + cs.unicodeBidi + ' ' + cs.textAlign + '}';
       return e.tagName.toLowerCase() + (cls ? '.' + cls : '') + marks + ' ' + cs.display +
         (cs.cssFloat && cs.cssFloat !== 'none' ? ' float ' + cs.cssFloat : '') + (cs.position !== 'static' ? ' ' + cs.position : '') +
         (cs.webkitLineClamp && cs.webkitLineClamp !== 'none' ? ' clamp ' + cs.webkitLineClamp : '') +
@@ -5612,7 +5693,8 @@
     var parts = Object.keys(kinds).map(function (k) { return kinds[k] + ' ' + k; });
     return 'on: ' + qsa(list(rule.selectors).join(',') || 'x-none').length + ' texts matched, ' +
       (marked.length ? marked.length + ' with Hebrew/Arabic (' + parts.join(', ') + '), ' + boxes.length + ' blocks lined up, ' +
-        qsa('[data-detox-rtliso]').length + ' set apart' : 'none with Hebrew/Arabic') +
+        qsa('[data-detox-rtlcap]').length + ' captions beside a name (' + qsa('[data-detox-rtlname]').length + ' names on the left), ' +
+        qsa('[data-detox-rtlwide]').length + ' widened, ' + qsa('[data-detox-rtliso]').length + ' set apart' : 'none with Hebrew/Arabic') +
       '; last scan ' + RTL.cost + ' ms' + (RTL.last.length ? '; latest: ' + RTL.last.join(' | ') : '');
   }
 

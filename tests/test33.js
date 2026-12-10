@@ -4,6 +4,8 @@
 // Build 501: a username before a Hebrew caption on the same line is set apart; the Hebrew decides.
 // Build 511: that username stays on the left (floated), only the Hebrew lines up on the right.
 // Build 521: no float: a Hebrew text after a name starts on its own line under it.
+// Build 531: Instagram's real caption shape (21:03 diagnostics): the name floats left in a box made
+// right to left and as wide as its block; only caption texts (._ap3a) are matched.
 // Run: NODE_PATH=/tmp/jstest/node_modules node tests/test33.js <detox.js> <filters.json>
 'use strict';
 const fs = require('fs');
@@ -31,9 +33,13 @@ function quiet(win) {
 // ------------------------------------------------------------ Hebrew text on Instagram
 // Lines: an element's first and last line come from data-lines="a-b" (20 px a line); a range's
 // rects are those of the elements it holds whole.
+// the engine's behaviour on generic texts: every [dir="auto"] (the real filters match Instagram's
+// caption texts only, checked separately)
+const GENERIC = JSON.parse(JSON.stringify(FILTERS));
+GENERIC.instagram.rtlText = { selectors: ['[dir="auto"]'] };
 function setupRtl(filters) {
   // (jsdom has no default display for inline elements: given here as WebKit has it)
-  const dom = new JSDOM('<!DOCTYPE html><html><head><style>span,a,br{display:inline}</style></head><body><main>' +
+  const dom = new JSDOM('<!DOCTYPE html><html><head><style>span,a,br{display:inline}.ib{display:inline-block}</style></head><body><main>' +
     // username on its own line, then the caption (Yali's screenshot)
     '<div id="c1"><a id="u1" href="/hebrew_academy/" data-lines="0-0">hebrew_academy</a><br>' +
     '<span id="t1" dir="auto" data-lines="1-6">חג אורים שמח! 🕎\nהערב כבר נר שביעי של חנוכה\nאנחנו מתייצבים לשירות הציבור.</span></div>' +
@@ -50,6 +56,14 @@ function setupRtl(filters) {
     // Instagram's shape: the name, then an outer text holding the caption and "… more"
     '<div id="c12"><span id="w12"><a id="u12" href="/byorcohen/" data-lines="31-31">byorcohen</a></span>&nbsp;' +
     '<span id="o12" dir="auto" data-lines="31-32"><span id="i12" dir="auto" data-lines="31-31">עוגת שוקולד ללא קמח 🍫✨</span>… <span id="m12" role="button" data-lines="32-32">more</span></span></div>' +
+    // Instagram's caption as the 21:03 diagnostics show it: a block > an inline-block box that shrinks
+    // to fit > [the username's inline-block] [space] [the text]
+    '<div id="b13"><div id="p13" class="ib" data-lines="33-35"><div id="w13" class="ib" data-lines="33-33">eretznehederet</div> ' +
+    '<span id="t13" class="_ap3a _aaco" dir="auto" data-lines="33-35">בנט מסביר\nבנט לא כועס\nבנט מצביע נגד הממשלה</span></div></div>' +
+    // a Hebrew caption starting with an @mention
+    '<div id="c15"><a id="u15" href="/me/" data-lines="39-39">me</a> <span id="t15" dir="auto" data-lines="39-39"><a id="m15" href="/dana/">@dana</a> תודה רבה!</span></div>' +
+    // a post header's second line (a location): not a caption text
+    '<div id="h14" style="display:flex"><span id="t14" class="x1lliihq" dir="auto" style="display:block" data-lines="37-37">ארץ ישראל השלמה</span></div>' +
     // an English sentence then Hebrew, in one text: its own choice
     '<div id="c10"><a id="u10" href="/x/" data-lines="26-26">x</a> <span id="t10" dir="auto" data-lines="26-27">Hello there\nשלום</span></div>' +
     // English
@@ -104,7 +118,7 @@ function setupRtl(filters) {
     });
     return out;
   };
-  win.__detoxConfig = { site: 'instagram', rules: filters || FILTERS, prefs: {} };
+  win.__detoxConfig = { site: 'instagram', rules: filters || GENERIC, prefs: {} };
   win.eval(ENGINE);
   return { win, doc, $: (id) => doc.getElementById(id) };
 }
@@ -212,32 +226,40 @@ function setupYouTube(opts) {
     ok(!$('u1').hasAttribute('data-detox-rtl') && !$('c1').hasAttribute('data-detox-rtlbox'), '… the username above it is left as it is');
     ok($('t2').getAttribute('data-detox-rtl') === 'inline' && $('c2').getAttribute('data-detox-rtlbox') === '1',
       'a cut caption sharing its line with "… more": the text joins its block, the block lines up per line');
-    ok($('t3').getAttribute('data-detox-rtl') === 'block' && !$('c3').hasAttribute('data-detox-rtlbox'),
-      'a Hebrew caption after the username on its line: a block of its own, starting under the name');
-    ok(!$('w3').hasAttribute('data-detox-rtlname') && !$('w3').hasAttribute('data-detox-rtliso') && !$('u3').hasAttribute('data-detox-rtliso'),
-      '… the username left exactly as Instagram has it');
-    ok(t.win.getComputedStyle($('w3')).cssFloat !== 'left', '… not floated');
-    ok($('t11').getAttribute('data-detox-rtl') === 'block' && !$('u11').hasAttribute('data-detox-rtlname') && !$('g11').hasAttribute('data-detox-rtlname'),
-      'a name with a badge beside it: both left as they are, the text under them');
-    ok($('o12').getAttribute('data-detox-rtl') === 'block' && $('i12').getAttribute('data-detox-rtl') === 'block',
-      "Instagram's caption (an outer text holding the caption, \"… more\" on the next line): the outer one goes under the name, the caption in it lined up");
-    ok(!$('w12').hasAttribute('data-detox-rtl') && !$('c12').hasAttribute('data-detox-rtlbox'), '… the name and its block untouched');
+    ok($('t3').getAttribute('data-detox-rtl') === 'inline' && $('c3').getAttribute('data-detox-rtlcap') === '1' && $('w3').hasAttribute('data-detox-rtlname'),
+      'a Hebrew caption after the username on its line: the name floats left, the block goes right to left');
+    ok(t.win.getComputedStyle($('w3')).cssFloat === 'left' && t.win.getComputedStyle($('w3')).direction === 'ltr', '… the name floated left, reading left to right');
+    ok(t.win.getComputedStyle($('c3')).direction === 'rtl', '… its block right to left');
+    ok($('u11').hasAttribute('data-detox-rtlname') && $('g11').hasAttribute('data-detox-rtlname') && !$('t11').hasAttribute('data-detox-rtlname'),
+      'a badge beside the name (its sibling) goes left with it');
+    ok($('o12').getAttribute('data-detox-rtl') === 'inline' && $('i12').getAttribute('data-detox-rtl') === 'inline' &&
+      $('w12').hasAttribute('data-detox-rtlname') && $('c12').getAttribute('data-detox-rtlcap') === '1',
+      "an outer text holding the caption and \"… more\": both texts in the line, the name left, the block right to left");
+    ok($('u15').hasAttribute('data-detox-rtlname') && $('m15').hasAttribute('data-detox-rtliso') && $('c15').hasAttribute('data-detox-rtlcap'),
+      'a Hebrew caption opening with an @mention: still Hebrew first (the mention set apart), the name left');
+    ok($('t13').getAttribute('data-detox-rtl') === 'inline' && $('w13').hasAttribute('data-detox-rtlname') &&
+      $('p13').getAttribute('data-detox-rtlcap') === '1' && $('p13').hasAttribute('data-detox-rtlwide'),
+      "Instagram's caption box (inline-block): name left, box right to left and widened");
+    ok(t.win.getComputedStyle($('p13')).display === 'block', '… as wide as its block (display: block)');
+    ok(!$('b13').hasAttribute('data-detox-rtlbox') && !$('b13').hasAttribute('data-detox-rtlcap'), '… the block around it untouched');
     ok(!$('t8').hasAttribute('data-detox-rtl') && !$('c8').hasAttribute('data-detox-rtlbox'), 'loose English text before it on its line: left as it was');
     ok($('t9').getAttribute('data-detox-rtl') === 'block' && $('u9').hasAttribute('data-detox-rtliso') && !$('u9').hasAttribute('data-detox-rtlname'),
       'a name or @mention starting the text itself: set apart at the start of the line (not floated)');
-    ok($('t10').getAttribute('data-detox-rtl') === 'block' && !$('u10').hasAttribute('data-detox-rtlname'),
-      'a text starting in English with Hebrew after: under the name, lined up per line (its English first line stays left)');
+    ok($('t10').getAttribute('data-detox-rtl') === 'inline' && $('c10').getAttribute('data-detox-rtlbox') === '1' && !$('u10').hasAttribute('data-detox-rtlname') && !$('c10').hasAttribute('data-detox-rtlcap'),
+      'a text starting in English after a name: the name stays in the line, each line by its own first letter (the English first line stays left)');
     ok(!$('t4').hasAttribute('data-detox-rtl'), 'English text untouched');
     ok($('t5').getAttribute('data-detox-rtl') === 'block-keep', 'a centred Hebrew name keeps its centring (got ' + $('t5').getAttribute('data-detox-rtl') + ')');
     ok($('t6').getAttribute('data-detox-rtl') === 'box' && $('t6').getAttribute('data-detox-rtlfill') === 'col', 'a block text shrunk by a column flex: lined up and stretched to the width');
     ok(!$('t7').hasAttribute('data-detox-rtl'), 'a text not drawn yet waits');
     ok(!$('ta').hasAttribute('data-detox-rtl'), 'a box you type in is left alone');
     const css = t.doc.getElementById('detox-style').textContent;
-    ok(/\[data-detox-rtl\^="block"\],\[data-detox-rtl\^="box"\],\[data-detox-rtlbox\]\{unicode-bidi:plaintext!important\}/.test(css) &&
-      /\[data-detox-rtlbox="1"\]\{text-align:start!important\}/.test(css) && /\[data-detox-rtl="inline"\]\{unicode-bidi:normal!important\}/.test(css) &&
-      /\[data-detox-rtliso\]\{unicode-bidi:isolate!important\}/.test(css) && !/rtlname|float:left/.test(css),
-      'style: each line takes its own direction and lines up at its start');
-    ok(!/\[data-detox-rtl="block-keep"\][^{]*\{text-align/.test(css), 'style: "-keep" texts get no alignment');
+    ok(/\[data-detox-rtl\^="block"\]:not\(#detox-x\),\[data-detox-rtlwide\]:not\(#detox-x\)\{display:block!important\}/.test(css),
+      "style: every rule weighs as much as an id (Instagram's own rules for its text won over 521's)");
+    ok(/\[data-detox-rtlcap\]:not\(#detox-x\)\{direction:rtl!important\}/.test(css) &&
+      /\[data-detox-rtlname\]:not\(#detox-x\)\{float:left!important;direction:ltr!important;unicode-bidi:isolate!important/.test(css),
+      'style: the caption box right to left, the name floated left reading left to right');
+    ok(/\[data-detox-rtl="inline"\]:not\(#detox-x\)\{unicode-bidi:normal!important\}/.test(css) && !/\[data-detox-rtl="block-keep"\][^{]*\{text-align/.test(css),
+      'style: texts in a line lose their isolation; "-keep" texts get no alignment');
     // drawn later: picked up on a later scan
     t.$('t7').setAttribute('data-lines', '19-19');
     t.doc.querySelector('main').appendChild(t.doc.createElement('i'));   // the page changes
@@ -249,14 +271,22 @@ function setupYouTube(opts) {
     await sleep(800);
     ok(!t.$('t1').hasAttribute('data-detox-rtl'), 'a text reused for English loses its mark');
     const d = t.win.__detox.diagnose();
-    ok(/\n  text: span\[rtl=block\]\[dir=auto\] block /.test(d) && /\n    \* span\[rtl=block\]/.test(d), 'diagnostics: the markup around lined-up texts');
+    ok(/\n  text: span\[rtl=block\]\[dir=auto\] \{\w* plaintext start\} block /.test(d) && /\n    - \w+\[rtlname\] \{ltr isolate/.test(d),
+      'diagnostics: the markup around lined-up texts, with the properties that took');
+    ok(/captions beside a name \(\d+ names on the left\), \d+ widened/.test(d), 'diagnostics: captions beside a name, widened boxes');
     ok(/Hebrew\/Arabic text on the right: on: \d+ texts matched, \d+ with Hebrew\/Arabic/.test(d), 'diagnostics: ' + (d.match(/Hebrew\/Arabic text on the right:[^\n]*/) || [''])[0].slice(0, 160));
     // filters without it: nothing
     const f2 = JSON.parse(JSON.stringify(FILTERS));
     delete f2.instagram.rtlText;
     t.win.__detox.update(f2, {});
     await sleep(700);
-    ok(!t.doc.querySelector('[data-detox-rtl], [data-detox-rtlbox], [data-detox-rtliso]'), 'no "rtlText" in the filters: every mark gone');
+    ok(!t.doc.querySelector('[data-detox-rtl], [data-detox-rtlbox], [data-detox-rtliso], [data-detox-rtlname], [data-detox-rtlcap], [data-detox-rtlwide]'), 'no "rtlText" in the filters: every mark gone');
+  }
+  {
+    const t = setupRtl(FILTERS);
+    await sleep(700);
+    ok(t.$('t13').getAttribute('data-detox-rtl') === 'inline' && t.$('p13').hasAttribute('data-detox-rtlcap'), "the real filters: Instagram's caption text lined up");
+    ok(!t.$('t14').hasAttribute('data-detox-rtl') && !t.$('t1').hasAttribute('data-detox-rtl'), '… other texts (a post header\'s location) left alone');
   }
   {
     const f2 = JSON.parse(JSON.stringify(FILTERS));
@@ -264,7 +294,7 @@ function setupYouTube(opts) {
     const t = setupRtl(f2);
     await sleep(700);
     ok(!t.doc.querySelector('[data-detox-rtl]'), 'off from the start without the key');
-    t.win.__detox.update(FILTERS, {});
+    t.win.__detox.update(GENERIC, {});
     await sleep(700);
     ok(t.$('t1').getAttribute('data-detox-rtl') === 'block', 'filters that turn it on: lined up after the update');
   }
