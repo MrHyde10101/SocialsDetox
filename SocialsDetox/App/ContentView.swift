@@ -55,7 +55,8 @@ struct ContentView: View {
                 }
             }
             // Instagram's comments over the feed (since 541): the video above keeps playing
-            .sheet(item: $store.comments, onDismiss: { store.closeComments() }) { sheet in
+            // (only when no sheet replaced it: another post's comments opened in its place)
+            .sheet(item: $store.comments, onDismiss: { if store.comments == nil { store.closeComments() } }) { sheet in
                 CommentsSheetView(sheet: sheet).environmentObject(store)
             }
         }
@@ -192,6 +193,15 @@ struct CommentsSheetView: View {
                 Color.clear
             }
         }
+        // where the sheet's top is, as it opens, moves and is dragged: the feed page closes the
+        // sheet once the post is scrolled out of the room above it (since 561)
+        .background(
+            GeometryReader { geo in
+                Color.clear.onChange(of: geo.frame(in: .global).minY, initial: true) { _, top in
+                    store.commentsSheetMoved(top: top)
+                }
+            }
+        )
         .presentationDetents([.fraction(sheet.fraction), .large], selection: $detent)
         .presentationDragIndicator(.visible)
         .presentationBackgroundInteraction(.enabled(upThrough: .fraction(sheet.fraction)))

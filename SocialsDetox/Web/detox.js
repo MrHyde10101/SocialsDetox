@@ -55,6 +55,14 @@
   function modeOf(v) {
     try { return MODE && MODE.get ? MODE.get.call(v) : v.webkitPresentationMode; } catch (e) { return 'inline'; }
   }
+  // Whether the page is really out of sight (the app in the background): YouTube's page is told it
+  // never is (keepPlayingInBackground), so the real answer is kept here first.
+  var REAL_HIDDEN = (function () {
+    try { return Object.getOwnPropertyDescriptor(Document.prototype, 'hidden'); } catch (e) { return null; }
+  })();
+  function reallyHidden() {
+    try { return REAL_HIDDEN && REAL_HIDDEN.get ? !!REAL_HIDDEN.get.call(document) : !!document.hidden; } catch (e) { return false; }
+  }
 
   // Make the page behave like an app instead of a web page:
   // no tap flashes, no long-press link menus, no text-selection loupe (inputs still work),
@@ -1004,6 +1012,246 @@
   if (S.site === 'youtube' && (S.prefs.pip || S.prefs.miniPlayer || cfg.mini)) keepPlayingInBackground();
   if (S.site === 'youtube' && S.prefs.pip) guardBackgroundSound();
 
+  // ---- Sound and other apps (every page of the app's: Instagram, Facebook, YouTube, the mini
+  // player, the comments sheet)
+  // Netflix's picture in picture kept pausing while Instagram was open under it, with nothing to be
+  // heard in the app (Yali, Dec 10). The app's pages share one audio session, which WebKit (in its
+  // GPU process) gives the strongest category any of its pages asks for; "playback" stops other
+  // apps' sound the moment the session starts. A page asks for it as soon as one of its videos
+  // might be heard, and a muted feed video still stopping other apps is an old WebKit complaint
+  // (bug 177920; one video on the page started unmuted for a moment is enough). Each page now says
+  // what it is through the Audio Session API (navigator.audioSession, iOS 16.4+): "ambient" (mixes
+  // with other apps, never stops them) while none of its media plays with sound, "playback" once
+  // one does (Netflix stops then, as it does for Instagram's own app). With sound = playing, not
+  // muted, volume above 0, for 400 ms once it really plays (`confirm`: the site's own code starting
+  // a video unmuted for a moment, or while it loads, doesn't count), or at once right after a tap
+  // (not a scroll: a tap on the sound button) and on YouTube. Back to "ambient" 1.5 s after the last sound stops (`after`); YouTube's pages wait
+  // while the app is in the background or leaving it (the lock screen's controls need playback).
+  // Filters, each site: "audioSession": {"confirm": 400, "after": 1500}; absent = left to WebKit.
+  var AUD = { type: '', sound: 0, quiet: 0, log: [], soundSince: 0, quietSince: 0, timer: 0, soon: 0,
+    tapAt: 0, touch: null, plays: 0, playsWithSound: 0, problem: '', extra: [] };
+  function audRule() {
+    var r = R().audioSession;
+    if (!r || !active(r === true ? {} : r)) return null;
+    return r === true ? {} : r;
+  }
+  function audNote(msg) {
+    AUD.log.push(new Date().toTimeString().slice(0, 8) + ' ' + msg);
+    if (AUD.log.length > 10) AUD.log.shift();
+    vl('sound and other apps: ' + msg);
+  }
+  function audSet(type, why) {
+    if (AUD.type === type) return;
+    var as = null;
+    try { as = navigator.audioSession; } catch (e) { as = null; }
+    if (!as) {
+      if (!AUD.problem) { AUD.problem = 'no navigator.audioSession in this WebKit'; audNote(AUD.problem); }
+      return;
+    }
+    try { as.type = type; } catch (e) {
+      AUD.problem = 'setting "' + type + '" failed: ' + (e && e.message || e);
+      audNote(AUD.problem);
+      return;
+    }
+    var now = '?';
+    try { now = as.type; } catch (e) { /* ignore */ }
+    AUD.type = type;
+    if (type === 'playback') AUD.sound++; else if (type === 'ambient') AUD.quiet++;
+    AUD.problem = now === type ? '' : 'set to "' + type + '", but it reads "' + now + '" (the page doesn\'t allow it)';
+    audNote(type + ': ' + why + (AUD.problem ? ' (' + AUD.problem + ')' : ''));
+  }
+  // with sound; really: also playing already, not still loading
+  function audHeard(m, really) {
+    try { return !!m && !m.paused && !m.ended && !m.muted && m.volume > 0 && (!really || m.readyState >= 3); } catch (e) { return false; }
+  }
+  // a video or sound of the page's playing with sound (also one that isn't in the page)
+  function audSounding(really) {
+    var media = qsa('video, audio'), i;
+    for (i = 0; i < media.length; i++) if (audHeard(media[i], really)) return media[i];
+    AUD.extra = AUD.extra.filter(function (m) { return !m.isConnected && !m.paused; });
+    for (i = 0; i < AUD.extra.length; i++) if (audHeard(AUD.extra[i], really)) return AUD.extra[i];
+    return null;
+  }
+  function audTrusted() {
+    return S.site === 'youtube' || !!cfg.mini || Date.now() - AUD.tapAt < 1200;
+  }
+  function audMayQuiet() {
+    if (S.site !== 'youtube' && !cfg.mini) return true;
+    var now = Date.now();
+    if (reallyHidden() || S.inBackground || now < (S.leavingUntil || 0)) return false;
+    return !(bgState && now < bgState.until);
+  }
+  function audSoon() {
+    if (AUD.soon) return;
+    AUD.soon = setTimeout(function () { AUD.soon = 0; audCheck(); }, 0);
+  }
+  function audCheck() {
+    clearTimeout(AUD.timer);
+    AUD.timer = 0;
+    var rule = audRule();
+    if (!rule) {
+      if (AUD.type && AUD.type !== 'auto') audSet('auto', 'no "audioSession" in the filters');
+      return;
+    }
+    var now = Date.now(), m = audSounding(AUD.type !== 'playback' && !audTrusted());
+    if (m) {
+      AUD.quietSince = 0;
+      if (AUD.type === 'playback') { AUD.timer = setTimeout(audCheck, 2000); return; }
+      if (!AUD.soundSince) AUD.soundSince = now;
+      var wait = rule.confirm == null ? 400 : +rule.confirm;
+      if (audTrusted() || now - AUD.soundSince >= wait) {
+        audSet('playback', 'a ' + m.tagName.toLowerCase() + ' playing with sound');
+        AUD.timer = setTimeout(audCheck, 2000);
+      } else AUD.timer = setTimeout(audCheck, wait - (now - AUD.soundSince) + 20);
+      return;
+    }
+    AUD.soundSince = 0;
+    if (AUD.type === 'ambient') return;
+    var after = rule.after == null ? 1500 : +rule.after;
+    if (!AUD.quietSince) AUD.quietSince = now;
+    if (AUD.type && !audMayQuiet()) { AUD.timer = setTimeout(audCheck, 3000); return; }
+    if (!AUD.type || AUD.type === 'auto' || now - AUD.quietSince >= after) {
+      audSet('ambient', AUD.type === 'playback' ? 'no sound for ' + ((now - AUD.quietSince) / 1000).toFixed(1) + ' s' : 'nothing with sound');
+    } else AUD.timer = setTimeout(audCheck, after - (now - AUD.quietSince) + 20);
+  }
+  function setupAudioSession() {
+    try {
+      var MP = HTMLMediaElement.prototype, play = MP.play;
+      MP.play = function () {
+        try {
+          if (this && (this.tagName === 'VIDEO' || this.tagName === 'AUDIO') && audRule()) {
+            AUD.plays++;
+            if (!this.isConnected && AUD.extra.indexOf(this) < 0) { AUD.extra.push(this); if (AUD.extra.length > 20) AUD.extra.shift(); }
+            if (!this.muted && this.volume > 0) {
+              AUD.playsWithSound++;
+              // the category is "playback" before the sound starts, so it never plays as ambient
+              if (audTrusted()) audSet('playback', 'a ' + this.tagName.toLowerCase() + ' started with sound');
+              else if (AUD.playsWithSound <= 5 || AUD.playsWithSound % 20 === 0) {
+                audNote('a ' + this.tagName.toLowerCase() + ' started unmuted without a tap (' + AUD.playsWithSound + '): counted only if it keeps its sound');
+              }
+            }
+            audSoon();
+          }
+        } catch (e) { noteError('audioSession', e); }
+        return play.apply(this, arguments);
+      };
+      // sound turned on with a tap: "playback" first, then the sound
+      ['muted', 'volume'].forEach(function (prop) {
+        var d = Object.getOwnPropertyDescriptor(MP, prop);
+        if (!d || !d.set || !d.configurable) return;
+        Object.defineProperty(MP, prop, {
+          configurable: true, enumerable: d.enumerable, get: d.get,
+          set: function (v) {
+            try {
+              var loud = prop === 'muted' ? (!v && this.volume > 0) : (+v > 0 && !this.muted);
+              if (loud && !this.paused && audRule() && audTrusted()) audSet('playback', 'sound turned on');
+            } catch (e) { /* ignore */ }
+            return d.set.call(this, v);
+          }
+        });
+      });
+    } catch (e) { noteError('audioSession', e); }
+    ['play', 'playing', 'pause', 'ended', 'emptied', 'volumechange'].forEach(function (name) {
+      document.addEventListener(name, function (e) {
+        var m = e.target;
+        if (m && (m.tagName === 'VIDEO' || m.tagName === 'AUDIO')) audSoon();
+      }, true);
+    });
+    // a tap (a finger that didn't move and lifted soon), not a scroll
+    window.addEventListener('touchstart', function (e) {
+      var p = e.touches && e.touches[0];
+      AUD.touch = p && e.touches.length === 1 ? { x: p.clientX, y: p.clientY, at: Date.now() } : null;
+    }, { passive: true, capture: true });
+    window.addEventListener('touchmove', function (e) {
+      var p = e.touches && e.touches[0], t = AUD.touch;
+      if (t && (!p || Math.abs(p.clientX - t.x) > 10 || Math.abs(p.clientY - t.y) > 10)) AUD.touch = null;
+    }, { passive: true, capture: true });
+    window.addEventListener('touchend', function () {
+      if (AUD.touch && Date.now() - AUD.touch.at < 600) AUD.tapAt = Date.now();
+      AUD.touch = null;
+    }, { passive: true, capture: true });
+    audCheck();
+  }
+  function audDescribe() {
+    if (!audRule()) return 'left to WebKit (no "audioSession" in the filters)' + (AUD.type ? ', last set "' + AUD.type + '"' : '');
+    var as = null, reads = '?';
+    try { as = navigator.audioSession; reads = as ? as.type : 'none'; } catch (e) { /* ignore */ }
+    var m = audSounding();
+    return (as ? 'now "' + AUD.type + '" (reads "' + reads + '")' : 'no navigator.audioSession in this WebKit') +
+      ', set to playback ' + AUD.sound + 'x, ambient ' + AUD.quiet + 'x; plays ' + AUD.plays + ' (' + AUD.playsWithSound + ' unmuted at the start)' +
+      ', playing with sound now: ' + (m ? 'a ' + m.tagName.toLowerCase() : 'nothing') +
+      (AUD.problem ? '; problem: ' + AUD.problem : '') + (AUD.log.length ? '; latest: ' + AUD.log.join(' | ') : '');
+  }
+  setupAudioSession();
+
+  // ---- Instagram and Facebook: videos off the screen don't play
+  // (Yali, Dec 10: videos playing muted with none of them on the screen.) A video that starts while
+  // it's entirely off the screen, has no size or sits in a post the app hid is paused; so is one
+  // still playing once scrolling stops with it off the screen. If the site starts the same video
+  // again more than 4 times in 6 s, it's left alone for 30 s (no tug of war). Filters, Instagram
+  // and Facebook: "pauseOffscreen": true; absent = off.
+  var OFS = { paused: 0, gaveUp: 0, log: [], timer: 0 };
+  function ofsOn() {
+    var r = R().pauseOffscreen;
+    return !!r && (S.site === 'instagram' || S.site === 'facebook') && !cfg.mini && !cfg.sheet && active(r === true ? {} : r);
+  }
+  function ofsNote(msg) {
+    OFS.log.push(new Date().toTimeString().slice(0, 8) + ' ' + msg);
+    if (OFS.log.length > 6) OFS.log.shift();
+  }
+  function ofsShowing(v) {
+    if (!v.isConnected) return false;
+    if (v.closest('[' + HIDDEN + '], [data-detox-veil]')) return false;
+    var r = v.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return false;
+    var vh = window.innerHeight || 800, vw = window.innerWidth || 400;
+    return r.bottom > 0 && r.top < vh && r.right > 0 && r.left < vw;
+  }
+  function ofsPause(v, why) {
+    var now = Date.now(), f = v.__detoxOfs || (v.__detoxOfs = { n: 0, since: now, off: 0 });
+    if (now < f.off) return;
+    if (now - f.since > 6000) { f.n = 0; f.since = now; }
+    if (++f.n > 4) {
+      f.off = now + 30000;
+      OFS.gaveUp++;
+      ofsNote('a video kept starting off the screen: left alone for 30 s');
+      return;
+    }
+    OFS.paused++;
+    if (OFS.paused <= 5 || OFS.paused % 20 === 0) ofsNote(why + ' (' + OFS.paused + ')');
+    asApp('pause', function () { try { v.pause(); } catch (e) { /* ignore */ } });
+  }
+  function ofsSweep() {
+    OFS.timer = 0;
+    if (!ofsOn()) return;
+    var vids = qsa('video');
+    for (var i = 0; i < vids.length; i++) {
+      if (!vids[i].paused && !ofsShowing(vids[i])) ofsPause(vids[i], 'still playing off the screen: paused');
+    }
+  }
+  function setupOffscreen() {
+    document.addEventListener('playing', function (e) {
+      var v = e.target;
+      if (!v || v.tagName !== 'VIDEO' || !ofsOn()) return;
+      try { if (!ofsShowing(v)) ofsPause(v, 'started off the screen: paused'); } catch (err) { noteError('pauseOffscreen', err); }
+    }, true);
+    window.addEventListener('scroll', function () {
+      if (!ofsOn()) return;
+      clearTimeout(OFS.timer);
+      OFS.timer = setTimeout(function () { try { ofsSweep(); } catch (err) { noteError('pauseOffscreen', err); } }, 350);
+    }, { passive: true });
+  }
+  function ofsDescribe() {
+    if (!ofsOn()) return 'off' + (R().pauseOffscreen ? '' : ' (no "pauseOffscreen" in the filters)');
+    var vids = qsa('video'), playing = 0, off = 0;
+    for (var i = 0; i < vids.length; i++) {
+      if (!vids[i].paused) { playing++; if (!ofsShowing(vids[i])) off++; }
+    }
+    return 'on: paused ' + OFS.paused + ', left alone ' + OFS.gaveUp + '; videos on the page ' + vids.length +
+      ', playing now ' + playing + ' (' + off + ' off the screen)' + (OFS.log.length ? '; latest: ' + OFS.log.join(' | ') : '');
+  }
+  if ((S.site === 'instagram' || S.site === 'facebook') && !cfg.mini && !cfg.sheet) setupOffscreen();
+
   // ---- YouTube: no playback in feeds
   // YouTube's home feed plays its first video by itself (muted), also while YouTube sits loaded
   // behind Instagram, and those previews land in the watch history without being watched (Yali,
@@ -1268,6 +1516,7 @@
     S.leavingUntil = 0;
     bgState.video = null;
     bgState.until = 0;
+    audSoon();
     refitSoon();
     return 'ok';
   }
@@ -1443,6 +1692,8 @@
       line('at the top: ' + chain(efp(vw / 2, 2), 5));
       line('at the bottom: ' + chain(efp(vw / 2, vh - 2), 5) + ' | ' + rr(efp(vw / 2, vh - 2) || document.body));
       if (errLog.length) { line('engine errors:'); errLog.forEach(function (e) { line('  ' + e); }); }
+      line('sound and other apps: ' + safe(audDescribe));
+      if ((S.site === 'instagram' || S.site === 'facebook') && !cfg.mini) line('videos off the screen: ' + safe(ofsDescribe));
       if (S.site !== 'youtube' && !cfg.mini) {
         line('Hebrew/Arabic text on the right: ' + safe(rtlDescribe));
         part(function () { rtlStructure().forEach(line); });
@@ -6091,7 +6342,7 @@
   // Dec 10). In the sheet's own page (cfg.sheet) the comments page's back button closes the sheet
   // (on the page it opened with). Filters: "commentsSheet": {"onlyPages": [...], "icons": [...],
   // "links": [...], "back": [...]}; absent = off.
-  var CS = { opened: 0, last: '', log: [] };
+  var CS = { opened: 0, last: '', log: [], open: null, media: null, raf: 0, left: 0, sheetTop: null };
   function csNote(msg) {
     CS.log.push(new Date().toTimeString().slice(0, 8) + ' ' + msg);
     if (CS.log.length > 6) CS.log.shift();
@@ -6116,8 +6367,63 @@
       CS.opened++;
       CS.last = url;
       csNote('opened ' + url.replace(/^https?:\/\/[^\/]+/, '') + (bottom != null ? ', media ends at ' + bottom : ''));
+      CS.open = { media: CS.media, art: hit.closest('article'), code: csCode(url.replace(/\/comments\/$/, '/')),
+        sheetTop: bottom, touched: false, at: Date.now() };
+      CS.sheetTop = bottom;
       post({ type: 'openComments', url: url, mediaBottom: bottom });
     }, true);
+    // scrolling past the post closes its sheet (see csPast)
+    window.addEventListener('touchstart', function () { if (CS.open) CS.open.touched = true; }, { passive: true, capture: true });
+    window.addEventListener('scroll', function () {
+      if (!CS.open || CS.raf) return;
+      CS.raf = requestAnimationFrame(function () {
+        CS.raf = 0;
+        try { csPast(); } catch (err) { noteError('commentsSheet', err); }
+      });
+    }, { passive: true });
+  }
+
+  // While a post's sheet is open, the feed above it still scrolls. Once less than `leaveAt` (35%)
+  // of the post's photo or video still shows between the top bar and the sheet (scrolled on past
+  // it, or back up so the sheet covers it), the sheet closes (Yali, Dec 10: "it should go away when
+  // I scroll past a post"). Only after a finger has been on the feed since it opened: the app's own
+  // scroll that put the post under the top bar doesn't count. The app tells the page where the
+  // sheet's top is (csSheet); dragged up to the whole screen, nothing of the feed shows and nothing
+  // is judged. "commentsSheet": {"leaveAt": 0.35}; 0 = the sheet stays.
+  function csPast() {
+    var o = CS.open, rule = R().commentsSheet;
+    if (!o || !rule) return;
+    var at = rule.leaveAt == null ? 0.35 : +rule.leaveAt;
+    if (!(at > 0) || !o.touched || Date.now() - o.at < 400) return;
+    var m = csOpenMedia(o);
+    if (!m) { csLeave('the post is no longer on the page'); return; }
+    var top = csTopBar(), bottom = o.sheetTop;
+    if (bottom == null || bottom - top < 80) return;
+    var r = m.getBoundingClientRect();
+    if (r.height < 20) return;
+    var shown = Math.min(r.bottom, bottom) - Math.max(r.top, top), room = Math.min(r.height, bottom - top);
+    if (shown / room < at) csLeave(r.top + r.height / 2 < top ? 'scrolled past the post' : 'scrolled back up, the sheet over the post');
+  }
+
+  // the open post's photo or video, found again if Instagram drew the post anew
+  function csOpenMedia(o) {
+    if (o.media && o.media.isConnected) return o.media;
+    var art = o.art && o.art.isConnected ? o.art : null;
+    if (!art && o.code) {
+      var links = qsa('article a[href*="/' + o.code + '"]');
+      for (var i = 0; i < links.length && !art; i++) if (csCode(links[i].getAttribute('href')) === o.code) art = links[i].closest('article');
+    }
+    if (!art) return null;
+    o.art = art;
+    o.media = csBiggest(art);
+    return o.media;
+  }
+
+  function csLeave(why) {
+    CS.open = null;
+    CS.left++;
+    csNote('closed: ' + why);
+    post({ type: 'closeComments' });
   }
 
   // the comment button (a control holding one of the icons) or a link to the comments
@@ -6167,17 +6473,25 @@
   // the post's photo or video scrolled up to just under the top bar; where it ends (CSS px)
   function csShowMedia(hit) {
     var art = hit.closest('article');
+    CS.media = null;
     if (!art) return null;
+    var best = csBiggest(art);
+    CS.media = best;
+    if (!best) return null;
+    var rb = best.getBoundingClientRect(), dy = rb.top - csTopBar();
+    if (Math.abs(dy) > 4) ownScroll('comments sheet: the post above it', function () { window.scrollBy(0, dy); });
+    return Math.round(best.getBoundingClientRect().bottom);
+  }
+
+  // a post's largest photo or video (at least 150 px each way)
+  function csBiggest(art) {
     var best = null, area = 0, els = art.querySelectorAll('video, img');
     for (var i = 0; i < els.length; i++) {
       var r = els[i].getBoundingClientRect();
       if (r.width < 150 || r.height < 150) continue;
       if (r.width * r.height > area) { best = els[i]; area = r.width * r.height; }
     }
-    if (!best) return null;
-    var rb = best.getBoundingClientRect(), dy = rb.top - csTopBar();
-    if (Math.abs(dy) > 4) ownScroll('comments sheet: the post above it', function () { window.scrollBy(0, dy); });
-    return Math.round(best.getBoundingClientRect().bottom);
+    return best;
   }
 
   // the bottom of the bar fixed at the top of the page (Instagram's logo bar), or 0
@@ -6215,8 +6529,12 @@
     if (!R().commentsSheet) return 'off (no "commentsSheet" in the filters)';
     var icons = 0;
     list(R().commentsSheet.icons).forEach(function (sel) { icons += qsa(sel).length; });
+    var at = R().commentsSheet.leaveAt == null ? 0.35 : +R().commentsSheet.leaveAt;
     return 'on: opened ' + CS.opened + (CS.last ? ' (last ' + CS.last.replace(/^https?:\/\/[^\/]+/, '') + ')' : '') +
-      ', comment icons on the page now ' + icons + (CS.log.length ? '; latest: ' + CS.log.join(' | ') : '');
+      ', comment icons on the page now ' + icons + ', closed by scrolling ' + CS.left +
+      (at > 0 ? ' (under ' + Math.round(at * 100) + '% of the post showing)' : ' (off)') +
+      (CS.open ? ', open now (sheet top ' + CS.open.sheetTop + ', finger on the feed since: ' + (CS.open.touched ? 'yes' : 'no') + ')' : '') +
+      (CS.log.length ? '; latest: ' + CS.log.join(' | ') : '');
   }
 
   // ------------------------------------------------------------ Instagram: a tap on a cut caption opens it
@@ -6740,6 +7058,9 @@
     // YouTube comments: which get "Translate to English", and the translations (from the app)
     trOffer: trOffer,
     trDone: trDone,
+    // Instagram's comments sheet: where its top is in this page (CSS px), and that it closed
+    csSheet: function (top) { CS.sheetTop = +top; if (CS.open) CS.open.sheetTop = +top; return 'ok'; },
+    csClosed: function () { if (CS.open) csNote('sheet closed'); CS.open = null; return 'ok'; },
     outline: outline,
     diagnose: diagnose,
     // called by the app when the phone is turned sideways / upright

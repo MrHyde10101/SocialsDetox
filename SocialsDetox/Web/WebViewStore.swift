@@ -81,6 +81,9 @@ final class WebViewStore: NSObject, ObservableObject {
     @Published var comments: CommentsSheet?
     /// the sheet's own web view (Instagram's comments page), there only while the sheet is
     private(set) var commentsView: WKWebView?
+    /// the feed page the sheet was opened from (told where the sheet's top is, and when it closes)
+    private weak var commentsPage: WKWebView?
+    private var sheetTopSent: CGFloat = -1000
     static let restAfter: TimeInterval = 20
     private var views: [Site: WKWebView] = [:]
     private var miniView: WKWebView?
@@ -249,7 +252,9 @@ final class WebViewStore: NSObject, ObservableObject {
     /// photo or video ends in the feed page (CSS px from the top of the page view); the sheet
     /// starts just under it (between 42% and 70% of the screen).
     private func openComments(_ url: URL, mediaBottom: CGFloat?, from page: WKWebView) {
-        closeComments()
+        closeComments(tellPage: false)
+        commentsPage = page
+        sheetTopSent = -1000
         let webView = AppWebView(frame: .zero, configuration: makeConfiguration(site: .instagram, mini: false, sheet: true))
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -277,13 +282,29 @@ final class WebViewStore: NSObject, ObservableObject {
         comments = CommentsSheet(url: url, fraction: fraction)
     }
 
-    /// The sheet went (dragged down, or the comments page's back button): its page goes too.
-    func closeComments() {
+    /// The sheet went (dragged down, the comments page's back button, or scrolled past the post in
+    /// the feed): its page goes too, and the feed page stops watching for it.
+    func closeComments(tellPage: Bool = true) {
         if comments != nil { comments = nil }
         if let view = commentsView {
             commentsView = nil
             discard(view)
         }
+        if tellPage, let page = commentsPage {
+            run("window.__detox && __detox.csClosed && __detox.csClosed();", in: page)
+        }
+        commentsPage = nil
+    }
+
+    /// Where the sheet's top is (window points, from the sheet's own view as it moves): passed to
+    /// the feed page in its own CSS px, so it can tell when the post has been scrolled out of the
+    /// room above the sheet (since 561).
+    func commentsSheetMoved(top: CGFloat) {
+        guard comments != nil, let page = commentsPage, page.window != nil else { return }
+        let inPage = (top - page.convert(CGPoint.zero, to: nil).y).rounded()
+        guard abs(inPage - sheetTopSent) >= 6 else { return }
+        sheetTopSent = inPage
+        run("window.__detox && __detox.csSheet && __detox.csSheet(\(Int(inPage)));", in: page)
     }
 
     func webView(for site: Site) -> WKWebView { views[site]! }
@@ -1355,6 +1376,10 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
             // a post's comment button on Instagram: its comments in a sheet over the feed
             guard site == .instagram, let link = body["url"] as? String, let url = URL(string: link) else { break }
             openComments(url, mediaBottom: (body["mediaBottom"] as? Double).map { CGFloat($0) }, from: webView)
+        case "closeComments":
+            // the feed scrolled on past the post whose comments are open (since 561)
+            guard webView === commentsPage else { break }
+            closeComments(tellPage: false)
         case "icon":
             fetchIcon(body["href"] as? String ?? "", for: site)
         case "unread":
