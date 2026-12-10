@@ -5384,9 +5384,9 @@
   //   anything else beside it in the same block is left as it is.
   // - An inline text that shares a line (the username before a caption, "… more" after a cut one)
   //   has its isolation dropped (`inline`) and its block gets the rule (`data-detox-rtlbox`).
-  //   English in an element of its own before it (the username) is set apart (`rtlLead`), so the
-  //   line takes its direction from the Hebrew and the name sits at its start, on the right; loose
-  //   English text before it keeps the line as it was.
+  //   English in an element of its own before it (the username) stays on the left, floated out of
+  //   the line (`rtlLead`), so the line takes its direction from the Hebrew; loose English text
+  //   before it keeps the line as it was.
   // - A text that's already a block gets the rule itself (`box`); stretched to the width when its
   //   flex parent would shrink it to its words.
   // A block centred or right-aligned by the site keeps its alignment (`-keep`): only the direction
@@ -5459,20 +5459,27 @@
     return true;
   }
 
-  // The first line's direction comes from its first letter, skipping anything set apart
-  // (isolated). English before the Hebrew in an inline element of its own (a username, a
-  // verified badge beside it) gets `data-detox-rtliso` (unicode-bidi: isolate): it stays as it
-  // reads, at the start of a right-to-left line, and the Hebrew after it decides. el: the text
-  // being lined up inside box (box is its block); null when box is the text itself. false: loose
-  // English text (not in an element) comes before el in its block, so its line is left as it is.
+  // The first line's direction comes from its first letter, skipping anything set apart.
+  // - English in an element of its own BEFORE the text in its block (the username starting a
+  //   caption's line, with its badge) gets `data-detox-rtlname`: floated left (`float:left`, out of
+  //   the line, so it doesn't count for the line's direction), where it was; the Hebrew lines,
+  //   the first one beside the name included, line up on the right (Yali, Dec 10: "I want the
+  //   username to always be on the left where it is ... only the text should be right aligned").
+  //   Elements with no Hebrew right after it before the text (a badge as a sibling) go with it.
+  // - English in an element of its own at the start of the text itself (an @mention) gets
+  //   `data-detox-rtliso` (unicode-bidi: isolate): it stays as it reads, at the start of the
+  //   right-to-left line, and the Hebrew after it decides.
+  // el: the text being lined up inside box (box is its block); null when box is the text itself.
+  // false: loose English text (not in an element) comes before el in its block: its line is left
+  // as it is.
   var STRONG_CHAR = /[A-Za-zÀ-ʯͰ-ϿЀ-ԯ֐-ࣿיִ-﷿ﹰ-ﻼ]/;
   function rtlLead(box, el) {
     var texts = [], w = document.createTreeWalker(box, 4 /* NodeFilter.SHOW_TEXT */, null), t;
     while ((t = w.nextNode()) && texts.length < 60) texts.push(t);
-    var isos = [];
+    var isos = [], names = [];
     for (var i = 0; i < texts.length; i++) {
       t = texts[i];
-      if (isos.some(function (x) { return x.contains(t); })) continue;
+      if (isos.concat(names).some(function (x) { return x.contains(t); })) continue;
       var m = STRONG_CHAR.exec(t.nodeValue || '');
       if (!m) continue;
       if (RTL_CHAR.test(m[0])) break;                     // the line starts in Hebrew
@@ -5488,9 +5495,18 @@
         if (!el) break;                                    // loose English starting the text itself: its own choice
         return false;                                      // loose English before the text in its block
       }
-      isos.push(iso);
+      (el ? names : isos).push(iso);
     }
+    // what follows a name up to the text, with no Hebrew (a badge beside it), goes with it
+    names.slice().forEach(function (n) {
+      for (var sib = n.nextSibling; sib; sib = sib.nextSibling) {
+        if (sib.nodeType !== 1) continue;
+        if (sib.contains(el) || RTL_CHAR.test(sib.textContent || '')) break;
+        if (names.indexOf(sib) < 0 && getComputedStyle(sib).display !== 'none') names.push(sib);
+      }
+    });
     isos.forEach(function (x) { x.setAttribute('data-detox-rtliso', ''); });
+    names.forEach(function (x) { x.setAttribute('data-detox-rtlname', ''); });
     return true;
   }
 
@@ -5540,9 +5556,9 @@
   }
 
   function rtlClear() {
-    var els = qsa('[data-detox-rtl], [data-detox-rtlbox], [data-detox-rtlfill], [data-detox-rtliso]');
+    var els = qsa('[data-detox-rtl], [data-detox-rtlbox], [data-detox-rtlfill], [data-detox-rtliso], [data-detox-rtlname]');
     for (var i = 0; i < els.length; i++) {
-      ['data-detox-rtl', 'data-detox-rtlbox', 'data-detox-rtlfill', 'data-detox-rtliso'].forEach(function (a) { els[i].removeAttribute(a); });
+      ['data-detox-rtl', 'data-detox-rtlbox', 'data-detox-rtlfill', 'data-detox-rtliso', 'data-detox-rtlname'].forEach(function (a) { els[i].removeAttribute(a); });
     }
     RTL.seen = new WeakMap();
   }
@@ -5554,6 +5570,8 @@
       '[data-detox-rtl="block"],[data-detox-rtl="box"],[data-detox-rtlbox="1"]{text-align:start!important}',
       '[data-detox-rtl="inline"]{unicode-bidi:normal!important}',
       '[data-detox-rtliso]{unicode-bidi:isolate!important}',
+      // the username before a Hebrew caption: on the left where it was, out of the line
+      '[data-detox-rtlname]{float:left!important;unicode-bidi:isolate!important;margin-right:0.3em!important}',
       '[data-detox-rtlfill="col"]{align-self:stretch!important}',
       '[data-detox-rtlfill="row"]{flex-grow:1!important;min-width:0!important}'
     ].join('\n');
@@ -5570,7 +5588,7 @@
     var parts = Object.keys(kinds).map(function (k) { return kinds[k] + ' ' + k; });
     return 'on: ' + qsa(list(rule.selectors).join(',') || 'x-none').length + ' texts matched, ' +
       (marked.length ? marked.length + ' with Hebrew/Arabic (' + parts.join(', ') + '), ' + boxes.length + ' blocks lined up, ' +
-        qsa('[data-detox-rtliso]').length + ' names set apart' : 'none with Hebrew/Arabic') +
+        qsa('[data-detox-rtlname]').length + ' names kept on the left, ' + qsa('[data-detox-rtliso]').length + ' set apart' : 'none with Hebrew/Arabic') +
       '; last scan ' + RTL.cost + ' ms' + (RTL.last.length ? '; latest: ' + RTL.last.join(' | ') : '');
   }
 
