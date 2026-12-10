@@ -1490,7 +1490,8 @@
       if (S.site === 'instagram') part(function () {
         line('');
         line('comments sheet: ' + safe(csDescribe) + (cfg.sheet ? ' [this is the sheet]' : ''));
-        line('caption tap: ' + (R().expandCaption ? 'on, opened ' + EC.opened : 'off'));
+        line('caption tap: ' + (R().expandCaption ? 'on, opened ' + EC.opened + ', no "more" found ' + EC.missed +
+          (EC.log.length ? '; latest: ' + EC.log.join(' | ') : '') : 'off'));
         line('');
         line('== Instagram profile pictures');
         ppDescribe().forEach(line);
@@ -6136,22 +6137,27 @@
     return null;
   }
 
-  var CS_POST = /^\/(?:[A-Za-z0-9._]+\/)?(?:p|reel|reels|tv)\/([A-Za-z0-9_-]+)/;
+  // a post's link: /p/CODE/, /reel/CODE/, /tv/CODE/ (also after a username). Not /reels/…: a video
+  // post's "original audio" link is /reels/audio/<id>/, and 541 took "audio" for the post (Yali's
+  // 21:44 diagnostics: "/p/audio/comments/", a page that has nothing to do with the post).
+  var CS_POST = /^\/(?:[A-Za-z0-9._]+\/)?(?:p|reel|tv)\/([A-Za-z0-9_-]{5,})(?:\/|$)/;
   function csCode(href) {
     if (!href) return '';
     var path = '';
     try { path = new URL(href, location.href).pathname; } catch (e) { return ''; }
     var m = CS_POST.exec(path);
-    return m ? m[1] : '';
+    return m && !/^(audio|tags|locations)$/i.test(m[1]) ? m[1] : '';
   }
 
-  // the post's comments page: from the tapped link, else a link to the post in its article, else
-  // the post page you're on
+  // the post's comments page: from the tapped link, else the post's time link (its permalink),
+  // else another link to the post in its article, else the post page you're on
   function csUrl(hit) {
     var a = hit.closest('a[href]'), code = a ? csCode(a.getAttribute('href')) : '';
-    if (!code) {
-      var art = hit.closest('article');
-      var links = art ? art.querySelectorAll('a[href]') : [];
+    var art = hit.closest('article');
+    if (!code && art) {
+      var times = art.querySelectorAll('a[href] time');
+      for (var j = 0; j < times.length && !code; j++) code = csCode(times[j].closest('a[href]').getAttribute('href'));
+      var links = art.querySelectorAll('a[href]');
       for (var i = 0; i < links.length && !code; i++) code = csCode(links[i].getAttribute('href'));
     }
     if (!code) code = csCode(location.pathname);
@@ -6217,44 +6223,95 @@
   // A caption cut with "… more" opens only from "more" on the site; in the app a tap anywhere on
   // its text does (Yali, Dec 10). Links in it (the name, @mentions, #tags) and buttons keep their
   // own taps. Filters: "expandCaption": {"text": [...], "more": ["more", "עוד", ...]}; absent = off.
-  var EC = { opened: 0, busy: false, missed: 0 };
+  var EC = { opened: 0, busy: false, missed: 0, log: [] };
+  function ecNote(msg) {
+    EC.log.push(new Date().toTimeString().slice(0, 8) + ' ' + msg);
+    if (EC.log.length > 5) EC.log.shift();
+  }
+
   function setupExpandCaption() {
     window.addEventListener('click', function (e) {
       var rule = R().expandCaption;
       if (!rule || !active(rule) || cfg.mini || EC.busy || Date.now() < PP.swallowUntil) return;
       var t = e.target;
+      if (t && t.nodeType === 3) t = t.parentElement;
       if (!t || !t.closest || t.closest('input, textarea, [contenteditable]')) return;
       var text = null;
       list(rule.text).some(function (sel) { try { text = t.closest(sel); } catch (err) { text = null; } return !!text; });
       if (!text) return;
+      // the outermost caption text (Instagram nests one in another)
+      for (var up = text.parentElement; up && up !== document.body; up = up.parentElement) {
+        if (list(rule.text).some(function (sel) { try { return up.matches(sel); } catch (err) { return false; } })) text = up;
+      }
       // a link or button in the caption (a #tag, an @mention, "more") keeps its own tap; one
       // around the whole caption doesn't count
       var ctl = t.closest('a[href], button, [role="button"]');
       if (ctl && !ctl.contains(text)) return;
       var more = ecMore(text, rule);
-      if (!more) return;
+      if (!more) {
+        EC.missed++;
+        ecNote('tap on a caption, no "more" found (' + ecAround(text) + ')');
+        return;
+      }
       if (more === t || more.contains(t)) return;   // "more" itself: its own tap
       e.preventDefault();
       e.stopPropagation();
       EC.busy = true;
-      try { more.click(); EC.opened++; } catch (err) { noteError('expandCaption', err); } finally { EC.busy = false; }
+      try { more.click(); EC.opened++; ecNote('opened (' + norm(more.textContent).slice(0, 12) + ')'); }
+      catch (err) { noteError('expandCaption', err); } finally { EC.busy = false; }
     }, true);
   }
 
-  // the caption's "more": in the text or the few boxes around it (its caption), never past its post
+  // the caption's "more": the first element after the start of the caption text, in its post,
+  // whose whole text is "more" (with "…"/"..." before it, or "עוד"), before anything else with
+  // its own "more" (another comment's)
+  function ecIsMore(el, rule) {
+    var tx = norm(el.textContent).toLowerCase();
+    if (!tx || tx.length > 12) return false;
+    var words = list(rule.more).map(function (w) { return norm(w).toLowerCase().replace(/^(…|\.\.\.)\s*/, ''); });
+    var bare = tx.replace(/^(…|\.\.\.)\s*/, '');
+    return words.indexOf(bare) >= 0;
+  }
   function ecMore(text, rule) {
-    var words = list(rule.more).map(function (w) { return norm(w).toLowerCase(); });
-    for (var a = text, d = 0; a && a !== document.body && d < 3; a = a.parentElement, d++) {
-      var cands = a.querySelectorAll('[role="button"], button, span, div');
-      for (var i = 0; i < cands.length && i < 120; i++) {
-        var c = cands[i];
-        if (c.children.length > 2) continue;
-        if (words.indexOf(norm(c.textContent).toLowerCase()) < 0) continue;
-        return c.closest('[role="button"], button') || c;
-      }
-      if (a.tagName === 'ARTICLE') break;
+    var scope = text.closest('article') || text.parentElement;
+    for (var d = 0; d < 5 && scope && scope.parentElement && scope.tagName !== 'ARTICLE'; d++) scope = scope.parentElement;
+    if (!scope) return null;
+    // the next text after this one (a comment's) and its "more" aren't this caption's
+    var stop = null, others = [];
+    list(rule.text).forEach(function (sel) { others = others.concat(Array.prototype.slice.call(qsa(sel, scope))); });
+    others.forEach(function (o) {
+      if (o === text || text.contains(o) || o.contains(text) || !(text.compareDocumentPosition(o) & 4)) return;
+      if (!stop || (o.compareDocumentPosition(stop) & 4)) stop = o;
+    });
+    var cands = scope.querySelectorAll('[role="button"], button, span, div, a');
+    for (var i = 0; i < cands.length && i < 600; i++) {
+      var c = cands[i];
+      if (c.children.length > 3) continue;
+      if (stop && (c === stop || stop.contains(c) || (stop.compareDocumentPosition(c) & 4))) break;
+      // after the caption's start (inside it or after it)
+      if (c !== text && !text.contains(c) && !(text.compareDocumentPosition(c) & 4 /* FOLLOWING */)) continue;
+      if (!ecIsMore(c, rule)) continue;
+      // the innermost element with that text (a wrapper's click wouldn't reach the button in it)
+      var subs = c.querySelectorAll('*');
+      for (var k = 0; k < subs.length; k++) if (ecIsMore(subs[k], rule)) c = subs[k];
+      var ctl = c.closest('[role="button"], button, a[href]');
+      return ctl && scope.contains(ctl) ? ctl : c;
     }
     return null;
+  }
+
+  // for the diagnostics: what's around a caption with no "more" found (short texts of controls)
+  function ecAround(text) {
+    var scope = text.closest('article') || text.parentElement, out = [];
+    var els = scope ? scope.querySelectorAll('[role="button"], button, span') : [];
+    for (var i = 0; i < els.length && out.length < 6; i++) {
+      var e = els[i];
+      if (!(text.compareDocumentPosition(e) & 4) && !text.contains(e)) continue;
+      var tx = norm(e.textContent);
+      if (!tx || tx.length > 14 || e.children.length > 3) continue;
+      out.push(e.tagName.toLowerCase() + (e.getAttribute('role') ? '[' + e.getAttribute('role') + ']' : '') + ' "' + tx + '"');
+    }
+    return out.length ? out.join(', ') : 'no short texts after it';
   }
 
   // ------------------------------------------------------------ wiring

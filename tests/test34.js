@@ -1,5 +1,6 @@
 // Build 541: Instagram's comments in a sheet over the feed (the video keeps playing), the sheet
 // page's back button, and a tap on a cut caption's text opens it.
+// Build 551: a video post's audio link (/reels/audio/…) isn't the post; "more" found further away.
 // Run: NODE_PATH=/tmp/jstest/node_modules node tests/test34.js <detox.js> <filters.json>
 'use strict';
 const fs = require('fs');
@@ -24,14 +25,19 @@ function setup(opts) {
     '<div id="bar">Instagram</div><main>' +
     '<article id="art"><header><a href="/eretznehederet/">eretznehederet</a></header>' +
     '<div id="media"><video id="v"></video></div>' +
+    '<a id="audio" href="/reels/audio/1234567890/">Original audio</a>' +
     '<section><div role="button" id="like"><svg aria-label="Like"></svg></div>' +
     '<div role="button" id="cbtn"><svg id="cicon" aria-label="Comment"><path id="cpath"></path></svg><span id="ccount">3</span></div></section>' +
     '<div id="cap"><div id="name"><a href="/eretznehederet/">eretznehederet</a></div> ' +
     '<span id="txt" class="_ap3a _aaco" dir="auto">בנט מסביר <a id="tag" href="/explore/tags/x/">#x</a>' +
     '<span id="inner"> ו</span>… <span id="more">more</span></span></div>' +
     '<a id="all" href="/p/ABC123/comments/">View all 3 comments</a>' +
-    '<a id="time" href="/p/ABC123/">10 minutes ago</a></article>' +
+    '<a id="time" href="/reel/ABC123/"><time>10 minutes ago</time></a></article>' +
+    // a cut caption whose "more" sits a few boxes away, written "…more"
+    '<article id="art3"><div><div><div id="cap3"><span id="txt3" class="_ap3a" dir="auto">טקסט ארוך שנחתך</span></div></div>' +
+    '<div><div><div role="button" id="more3"><span>…more</span></div></div></div></div></article>' +
     '<article id="art2"><div id="cap2"><span id="txt2" class="_ap3a" dir="auto">כיתוב מלא בלי עוד</span></div>' +
+    '<div id="cm2"><span class="_ap3a" dir="auto">תגובה ארוכה</span>… <div role="button" id="more2"><span>more</span></div></div>' +
     '<div role="button" id="cbtn2"><svg aria-label="Comment"></svg></div></article>' +
     '</main></body></html>',
     { url: opts.url || 'https://www.instagram.com/', runScripts: 'outside-only', pretendToBeVisual: true });
@@ -65,6 +71,8 @@ function setup(opts) {
   doc.getElementById('more').addEventListener('click', () => ig.push('more'));
   doc.getElementById('tag').addEventListener('click', (e) => { e.preventDefault(); ig.push('tag'); });
   doc.getElementById('like').addEventListener('click', () => ig.push('like'));
+  doc.getElementById('more3').addEventListener('click', () => ig.push('more3'));
+  doc.getElementById('more2').addEventListener('click', () => ig.push('more2'));
   win.__detoxConfig = Object.assign({ site: 'instagram', rules: opts.filters || FILTERS, prefs: {} }, opts.extra || {});
   win.eval(ENGINE);
   const $ = (id) => doc.getElementById(id);
@@ -83,7 +91,7 @@ function setup(opts) {
     await sleep(400);
     const ev = t.click(t.$('cpath'));
     const o = t.opened();
-    ok(o.length === 1 && o[0].url === 'https://www.instagram.com/p/ABC123/comments/', 'the comment icon: the app opens the post\'s comments (' + (o[0] && o[0].url) + ')');
+    ok(o.length === 1 && o[0].url === 'https://www.instagram.com/p/ABC123/comments/', "the comment icon on a video post: the post's comments, not its audio link (" + (o[0] && o[0].url) + ')');
     ok(ev.defaultPrevented && t.ig.indexOf('comment button') < 0, "… and Instagram's own comments page never opens (the video stays)");
     ok(t.scrolls.length === 1 && t.scrolls[0] === 250, 'the video is scrolled up to just under the top bar (by ' + t.scrolls[0] + ')');
     ok(o[0] && o[0].mediaBottom === 541, '… and the sheet starts where it ends (' + (o[0] && o[0].mediaBottom) + ')');
@@ -157,8 +165,11 @@ function setup(opts) {
     t.click(t.$('more'));
     ok(t.ig.filter((x) => x === 'more').length === 3, '"more" itself: once, as before');
     t.click(t.$('txt2'));
-    ok(t.ig.filter((x) => x === 'more').length === 3, "a caption with no \"more\": nothing (another post's \"more\" isn't used)");
-    ok(/caption tap: on, opened 2/.test(t.win.__detox.diagnose()), 'diagnostics: caption tap');
+    ok(t.ig.filter((x) => x === 'more').length === 3 && t.ig.indexOf('more2') < 0, "a full caption: nothing (another post's \"more\", or a cut comment's under it, isn't used)");
+    t.click(t.$('txt3'));
+    ok(t.ig.filter((x) => x === 'more3').length === 1, '"…more" a few boxes away from the text: found and tapped');
+    const dd = t.win.__detox.diagnose();
+    ok(/caption tap: on, opened 3, no "more" found 1; latest: .*no "more" found \(/.test(dd), 'diagnostics: caption tap, with what was around a caption with no "more" (' + (dd.match(/caption tap:[^\n]*/) || [''])[0].slice(0, 140) + ')');
   }
   {
     const f2 = JSON.parse(JSON.stringify(FILTERS));
