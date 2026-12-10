@@ -54,6 +54,10 @@ struct ContentView: View {
                         .transition(.opacity)
                 }
             }
+            // Instagram's comments over the feed (since 541): the video above keeps playing
+            .sheet(item: $store.comments, onDismiss: { store.closeComments() }) { sheet in
+                CommentsSheetView(sheet: sheet).environmentObject(store)
+            }
         }
         .overlay {
             if store.dock.progress > 0 {
@@ -160,6 +164,38 @@ struct ContentView: View {
             quick.requested = nil
             open(site)
         }
+    }
+}
+
+/// Instagram's comments in a sheet over the feed (since 541, Yali: "keep watching videos ... while
+/// opening the comments ... the comment window opening above the video"). It starts just under the
+/// post's photo or video (which stays in view and keeps playing) and can be dragged up to the whole
+/// screen or down to close it. At its first height the feed above isn't dimmed and still takes
+/// touches (pause, sound).
+struct CommentsSheetView: View {
+    @EnvironmentObject private var store: WebViewStore
+    let sheet: WebViewStore.CommentsSheet
+    @State private var detent: PresentationDetent
+
+    init(sheet: WebViewStore.CommentsSheet) {
+        self.sheet = sheet
+        _detent = State(initialValue: .fraction(sheet.fraction))
+    }
+
+    var body: some View {
+        let owner = store
+        Group {
+            if let view = store.commentsView {
+                WebViewContainer(webView: view, owns: { [weak owner] v in owner?.commentsView === v })
+                    .ignoresSafeArea(.container, edges: .bottom)
+            } else {
+                Color.clear
+            }
+        }
+        .presentationDetents([.fraction(sheet.fraction), .large], selection: $detent)
+        .presentationDragIndicator(.visible)
+        .presentationBackgroundInteraction(.enabled(upThrough: .fraction(sheet.fraction)))
+        .presentationCornerRadius(18)
     }
 }
 

@@ -70,6 +70,17 @@ final class WebViewStore: NSObject, ObservableObject {
     @Published private(set) var resting: Set<Site> = []
     /// Bumped to call off a rest that's on its way (like the toast's token).
     private var restToken: [Site: Int] = [:]
+    /// Instagram's comments in a sheet over the feed (since 541): the feed stays as it is under it,
+    /// so a video keeps playing above the sheet (Yali, Dec 10).
+    struct CommentsSheet: Identifiable, Equatable {
+        let id = UUID()
+        let url: URL
+        /// how much of the screen the sheet covers at first: the post's photo or video stays above it
+        let fraction: CGFloat
+    }
+    @Published var comments: CommentsSheet?
+    /// the sheet's own web view (Instagram's comments page), there only while the sheet is
+    private(set) var commentsView: WKWebView?
     static let restAfter: TimeInterval = 20
     private var views: [Site: WKWebView] = [:]
     private var miniView: WKWebView?
@@ -127,7 +138,7 @@ final class WebViewStore: NSObject, ObservableObject {
 
     // MARK: - Web views
 
-    private func makeConfiguration(site: Site, mini: Bool) -> WKWebViewConfiguration {
+    private func makeConfiguration(site: Site, mini: Bool, sheet: Bool = false) -> WKWebViewConfiguration {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         config.allowsInlineMediaPlayback = true
@@ -140,7 +151,7 @@ final class WebViewStore: NSObject, ObservableObject {
         let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
         config.applicationNameForUserAgent = "Version/\(major).0 Mobile/15E148 Safari/604.1"
         let controller = WKUserContentController()
-        for script in filters.userScripts(site: site, prefsJSON: prefs.json, extraJSON: extras(for: site), mini: mini) {
+        for script in filters.userScripts(site: site, prefsJSON: prefs.json, extraJSON: extras(for: site, sheet: sheet), mini: mini) {
             controller.addUserScript(script)
         }
         controller.add(self, name: "detox")
@@ -150,10 +161,10 @@ final class WebViewStore: NSObject, ObservableObject {
     }
 
     /// Extra values for the page script: the home-indicator height in the page's CSS pixels.
-    private func extras(for site: Site) -> String {
+    private func extras(for site: Site, sheet: Bool = false) -> String {
         let zoom = site == .facebook ? Self.facebookZoom : 1
         let bottom = Self.bottomInset / zoom
-        return "{\"insetBottom\": \(Int(bottom.rounded()))}"
+        return "{\"insetBottom\": \(Int(bottom.rounded())), \"sheet\": \(sheet)}"
     }
 
     private static var bottomInset: CGFloat {
@@ -228,6 +239,51 @@ final class WebViewStore: NSObject, ObservableObject {
         webView.uiDelegate = nil
         webView.removeFromSuperview()
         webView.load(URLRequest(url: URL(string: "about:blank")!))   // stops any video right away
+    }
+
+    // MARK: - Comments sheet
+
+    /// Opens a post's comments (Instagram's comments page, in a web view of its own with the same
+    /// sign-in, filters and ad blocking) in a sheet over the feed. The feed's web view stays where
+    /// it is, active, so the video goes on playing above the sheet. mediaBottom: where the post's
+    /// photo or video ends in the feed page (CSS px from the top of the page view); the sheet
+    /// starts just under it (between 42% and 70% of the screen).
+    private func openComments(_ url: URL, mediaBottom: CGFloat?, from page: WKWebView) {
+        closeComments()
+        let webView = AppWebView(frame: .zero, configuration: makeConfiguration(site: .instagram, mini: false, sheet: true))
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webView.allowsBackForwardNavigationGestures = true
+        webView.allowsLinkPreview = false
+        webView.isOpaque = false
+        let background = page.underPageBackgroundColor ?? .systemBackground
+        webView.backgroundColor = background
+        webView.scrollView.backgroundColor = background
+        webView.scrollView.contentInsetAdjustmentBehavior = .automatic
+        webView.scrollView.keyboardDismissMode = .interactive
+        webView.scrollView.showsHorizontalScrollIndicator = false
+        webView.hideFormAccessoryBar()
+        webView.scrollView.pinchGestureRecognizer?.isEnabled = false
+        if #available(iOS 16.4, *) { webView.isInspectable = true }
+        webView.setAllMediaPlaybackSuspended(true, completionHandler: nil)
+        webView.load(URLRequest(url: url))
+        commentsView = webView
+        var fraction: CGFloat = 0.55
+        if let mediaBottom, let window = page.window, window.bounds.height > 0 {
+            let top = page.convert(CGPoint.zero, to: nil).y
+            let height = window.bounds.height
+            fraction = min(0.7, max(0.42, (height - (top + mediaBottom)) / height))
+        }
+        comments = CommentsSheet(url: url, fraction: fraction)
+    }
+
+    /// The sheet went (dragged down, or the comments page's back button): its page goes too.
+    func closeComments() {
+        if comments != nil { comments = nil }
+        if let view = commentsView {
+            commentsView = nil
+            discard(view)
+        }
     }
 
     func webView(for site: Site) -> WKWebView { views[site]! }
@@ -1227,6 +1283,11 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
             if type == "page" { pages[ObjectIdentifier(webView)] = body["page"] as? String ?? "" }
             return
         }
+        if webView === commentsView {
+            // the comments page's back button, on the page the sheet opened with
+            if type == "sheetClose" { closeComments() }
+            return
+        }
         guard let site = site(of: webView) else { return }
         switch type {
         case "edges":
@@ -1290,6 +1351,10 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
         case "haptic":
             // a profile picture opened big (press and hold, like Instagram's app)
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        case "openComments":
+            // a post's comment button on Instagram: its comments in a sheet over the feed
+            guard site == .instagram, let link = body["url"] as? String, let url = URL(string: link) else { break }
+            openComments(url, mediaBottom: (body["mediaBottom"] as? Double).map { CGFloat($0) }, from: webView)
         case "icon":
             fetchIcon(body["href"] as? String ?? "", for: site)
         case "unread":
@@ -1311,6 +1376,25 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
 
 extension WebViewStore: WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
+        if webView === commentsView, let url = navigationAction.request.url {
+            // the comments sheet: Instagram's pages stay in it (a profile tapped there opens in the
+            // sheet; the feed under it stays as it is); anything else closes it and goes where
+            // links to it go
+            let scheme = url.scheme?.lowercased() ?? ""
+            if ["about", "blob", "data", "javascript"].contains(scheme) { return .allow }
+            guard navigationAction.targetFrame?.isMainFrame ?? true else { return .allow }
+            let host = url.host?.lowercased() ?? ""
+            if (scheme == "http" || scheme == "https"), Site.instagram.allows(host: host) { return .allow }
+            DispatchQueue.main.async { [weak self] in
+                self?.closeComments()
+                if let other = Site.owner(of: host) {
+                    self?.open(url, in: other)
+                } else if scheme == "http" || scheme == "https" {
+                    UIApplication.shared.open(url, options: [:], completionHandler: nil)
+                }
+            }
+            return .cancel
+        }
         guard let site = site(of: webView), let url = navigationAction.request.url else { return .allow }
         guard navigationAction.targetFrame?.isMainFrame ?? true else { return .allow }
 
@@ -1342,6 +1426,10 @@ extension WebViewStore: WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         webView.scrollView.pinchGestureRecognizer?.isEnabled = false   // no pinch-zoom, like an app
+        if webView === commentsView {
+            webView.setAllMediaPlaybackSuspended(true, completionHandler: nil)   // the video plays in the feed, not twice
+            return
+        }
         if webView !== miniView, webView !== parkedView, let site = site(of: webView) {
             markReady(site)
             if site != activeSite { restLater(site) }   // loaded behind the chooser or another site
@@ -1356,7 +1444,8 @@ extension WebViewStore: WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         // Links that want a new window (target=_blank) open in the same view or in Safari.
-        guard webView !== miniView, let url = navigationAction.request.url, let site = site(of: webView) else { return nil }
+        guard webView !== miniView, let url = navigationAction.request.url,
+              let site = site(of: webView) ?? (webView === commentsView ? Site.instagram : nil) else { return nil }
         let host = url.host?.lowercased() ?? ""
         if site.allows(host: host) {
             webView.load(navigationAction.request)
@@ -1369,6 +1458,7 @@ extension WebViewStore: WKNavigationDelegate, WKUIDelegate {
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        if webView === commentsView { closeComments(); return }
         if webView === miniView { closeMini(); return }          // the video went with its page
         if webView === parkedView { releaseParked(); return }
         guard let site = site(of: webView) else { return }

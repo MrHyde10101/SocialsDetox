@@ -1489,6 +1489,9 @@
 
       if (S.site === 'instagram') part(function () {
         line('');
+        line('comments sheet: ' + safe(csDescribe) + (cfg.sheet ? ' [this is the sheet]' : ''));
+        line('caption tap: ' + (R().expandCaption ? 'on, opened ' + EC.opened : 'off'));
+        line('');
         line('== Instagram profile pictures');
         ppDescribe().forEach(line);
         line('');
@@ -6078,6 +6081,182 @@
     return out;
   }
 
+  // ------------------------------------------------------------ Instagram: comments in a sheet
+  // Instagram's site opens a post's comments as a page of their own, so the video stops. A tap on a
+  // post's comment button (or "View all n comments") is caught before Instagram's own code sees it,
+  // the post's photo or video is scrolled up to just under the top bar, and the app opens the
+  // comments page in a sheet over the feed, starting just under the post's media (`openComments`
+  // with mediaBottom): the feed stays as it is, so the video keeps playing above the sheet (Yali,
+  // Dec 10). In the sheet's own page (cfg.sheet) the comments page's back button closes the sheet
+  // (on the page it opened with). Filters: "commentsSheet": {"onlyPages": [...], "icons": [...],
+  // "links": [...], "back": [...]}; absent = off.
+  var CS = { opened: 0, last: '', log: [] };
+  function csNote(msg) {
+    CS.log.push(new Date().toTimeString().slice(0, 8) + ' ' + msg);
+    if (CS.log.length > 6) CS.log.shift();
+  }
+
+  function setupCommentsSheet() {
+    window.addEventListener('click', function (e) {
+      var rule = R().commentsSheet;
+      if (!rule || !active(rule) || cfg.mini || cfg.sheet) return;
+      if (!onPage(rule, S.lastPage || pageOf(location.pathname))) return;
+      var t = e.target;
+      if (!t || !t.closest) return;
+      var hit = csHit(t, rule);
+      if (!hit) return;
+      var url = csUrl(hit);
+      if (!url) { csNote('comment button, but no post link found: left to Instagram'); return; }
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+      var bottom = null;
+      try { bottom = csShowMedia(hit); } catch (err) { noteError('commentsSheet', err); }
+      CS.opened++;
+      CS.last = url;
+      csNote('opened ' + url.replace(/^https?:\/\/[^\/]+/, '') + (bottom != null ? ', media ends at ' + bottom : ''));
+      post({ type: 'openComments', url: url, mediaBottom: bottom });
+    }, true);
+  }
+
+  // the comment button (a control holding one of the icons) or a link to the comments
+  function csHit(t, rule) {
+    var links = list(rule.links), icons = list(rule.icons), i, el;
+    for (i = 0; i < links.length; i++) {
+      try { el = t.closest(links[i]); } catch (e) { el = null; }
+      if (el) return el;
+    }
+    var ctl = t.closest('a, button, [role="button"]');
+    for (i = 0; i < icons.length; i++) {
+      try {
+        if (t.closest(icons[i])) return ctl || t.closest(icons[i]);
+        if (ctl && ctl.querySelector(icons[i])) return ctl;
+      } catch (e) { /* bad selector */ }
+    }
+    return null;
+  }
+
+  var CS_POST = /^\/(?:[A-Za-z0-9._]+\/)?(?:p|reel|reels|tv)\/([A-Za-z0-9_-]+)/;
+  function csCode(href) {
+    if (!href) return '';
+    var path = '';
+    try { path = new URL(href, location.href).pathname; } catch (e) { return ''; }
+    var m = CS_POST.exec(path);
+    return m ? m[1] : '';
+  }
+
+  // the post's comments page: from the tapped link, else a link to the post in its article, else
+  // the post page you're on
+  function csUrl(hit) {
+    var a = hit.closest('a[href]'), code = a ? csCode(a.getAttribute('href')) : '';
+    if (!code) {
+      var art = hit.closest('article');
+      var links = art ? art.querySelectorAll('a[href]') : [];
+      for (var i = 0; i < links.length && !code; i++) code = csCode(links[i].getAttribute('href'));
+    }
+    if (!code) code = csCode(location.pathname);
+    return code ? location.origin + '/p/' + code + '/comments/' : '';
+  }
+
+  // the post's photo or video scrolled up to just under the top bar; where it ends (CSS px)
+  function csShowMedia(hit) {
+    var art = hit.closest('article');
+    if (!art) return null;
+    var best = null, area = 0, els = art.querySelectorAll('video, img');
+    for (var i = 0; i < els.length; i++) {
+      var r = els[i].getBoundingClientRect();
+      if (r.width < 150 || r.height < 150) continue;
+      if (r.width * r.height > area) { best = els[i]; area = r.width * r.height; }
+    }
+    if (!best) return null;
+    var rb = best.getBoundingClientRect(), dy = rb.top - csTopBar();
+    if (Math.abs(dy) > 4) ownScroll('comments sheet: the post above it', function () { window.scrollBy(0, dy); });
+    return Math.round(best.getBoundingClientRect().bottom);
+  }
+
+  // the bottom of the bar fixed at the top of the page (Instagram's logo bar), or 0
+  function csTopBar() {
+    var el = null;
+    try { el = document.elementFromPoint((window.innerWidth || 390) / 2, 2); } catch (e) { el = null; }
+    for (var a = el; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+      var pos = getComputedStyle(a).position;
+      if (pos === 'fixed' || pos === 'sticky') return Math.max(0, Math.round(a.getBoundingClientRect().bottom));
+    }
+    return 0;
+  }
+
+  // the sheet's page: the back button on the page it opened with closes the sheet
+  function setupSheetPage() {
+    var start = location.pathname;
+    window.addEventListener('click', function (e) {
+      var rule = R().commentsSheet;
+      if (!rule || location.pathname !== start) return;
+      var t = e.target;
+      if (!t || !t.closest) return;
+      var ctl = t.closest('a, button, [role="button"]');
+      var back = list(rule.back).some(function (sel) {
+        try { return !!t.closest(sel) || !!(ctl && ctl.querySelector(sel)); } catch (err) { return false; }
+      });
+      if (!back) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+      post({ type: 'sheetClose' });
+    }, true);
+  }
+
+  function csDescribe() {
+    if (!R().commentsSheet) return 'off (no "commentsSheet" in the filters)';
+    var icons = 0;
+    list(R().commentsSheet.icons).forEach(function (sel) { icons += qsa(sel).length; });
+    return 'on: opened ' + CS.opened + (CS.last ? ' (last ' + CS.last.replace(/^https?:\/\/[^\/]+/, '') + ')' : '') +
+      ', comment icons on the page now ' + icons + (CS.log.length ? '; latest: ' + CS.log.join(' | ') : '');
+  }
+
+  // ------------------------------------------------------------ Instagram: a tap on a cut caption opens it
+  // A caption cut with "… more" opens only from "more" on the site; in the app a tap anywhere on
+  // its text does (Yali, Dec 10). Links in it (the name, @mentions, #tags) and buttons keep their
+  // own taps. Filters: "expandCaption": {"text": [...], "more": ["more", "עוד", ...]}; absent = off.
+  var EC = { opened: 0, busy: false, missed: 0 };
+  function setupExpandCaption() {
+    window.addEventListener('click', function (e) {
+      var rule = R().expandCaption;
+      if (!rule || !active(rule) || cfg.mini || EC.busy || Date.now() < PP.swallowUntil) return;
+      var t = e.target;
+      if (!t || !t.closest || t.closest('input, textarea, [contenteditable]')) return;
+      var text = null;
+      list(rule.text).some(function (sel) { try { text = t.closest(sel); } catch (err) { text = null; } return !!text; });
+      if (!text) return;
+      // a link or button in the caption (a #tag, an @mention, "more") keeps its own tap; one
+      // around the whole caption doesn't count
+      var ctl = t.closest('a[href], button, [role="button"]');
+      if (ctl && !ctl.contains(text)) return;
+      var more = ecMore(text, rule);
+      if (!more) return;
+      if (more === t || more.contains(t)) return;   // "more" itself: its own tap
+      e.preventDefault();
+      e.stopPropagation();
+      EC.busy = true;
+      try { more.click(); EC.opened++; } catch (err) { noteError('expandCaption', err); } finally { EC.busy = false; }
+    }, true);
+  }
+
+  // the caption's "more": in the text or the few boxes around it (its caption), never past its post
+  function ecMore(text, rule) {
+    var words = list(rule.more).map(function (w) { return norm(w).toLowerCase(); });
+    for (var a = text, d = 0; a && a !== document.body && d < 3; a = a.parentElement, d++) {
+      var cands = a.querySelectorAll('[role="button"], button, span, div');
+      for (var i = 0; i < cands.length && i < 120; i++) {
+        var c = cands[i];
+        if (c.children.length > 2) continue;
+        if (words.indexOf(norm(c.textContent).toLowerCase()) < 0) continue;
+        return c.closest('[role="button"], button') || c;
+      }
+      if (a.tagName === 'ARTICLE') break;
+    }
+    return null;
+  }
+
   // ------------------------------------------------------------ wiring
   if (redirect(location.href, true)) return;
 
@@ -6108,6 +6287,9 @@
   if (S.site === 'instagram' && !cfg.mini) setupVideoBar();
   if (S.site === 'instagram' && !cfg.mini) setupKeepSound();
   if (S.site === 'instagram' && !cfg.mini) setupProfilePhoto();
+  if (S.site === 'instagram' && !cfg.mini && !cfg.sheet) setupCommentsSheet();
+  if (S.site === 'instagram' && cfg.sheet) setupSheetPage();
+  if (S.site === 'instagram' && !cfg.mini) setupExpandCaption();
   if (S.site === 'youtube' && !cfg.mini) setupCommentTranslate();
   if (R().skipStoryAds) {
     setInterval(function () { if (S.lastPage === 'stories' && !document.hidden) runStoryAds('stories'); }, 1000);
