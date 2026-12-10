@@ -1,3 +1,4 @@
+// Build 571: after sound stops, the app has every page put "ambient" again (audioQuiet → audReassert).
 // Build 561: the comments sheet closes once the post is scrolled out of the room above it; the
 // page's audio type ("ambient" while nothing has sound, "playback" once something does) so a muted
 // video never stops another app's sound (Netflix's picture in picture); videos off the screen on
@@ -241,11 +242,19 @@ const FEED_AT = { v: rect(300, 491, 0, VW), media: rect(300, 491, 0, VW), art: r
     ok(t.type() === 'playback', 'a tap, then the playing video unmuted: "playback" at once (Netflix stops, as for Instagram\'s app)');
     await sleep(800);
     ok(t.type() === 'playback', '… and stays while it plays');
+    const quiet0 = t.posts.filter((m) => m && m.type === 'audioQuiet').length;
+    ok(t.win.__detox.audReassert() === 'playback' && t.sets[t.sets.length - 1] === 'playback', 'while it has sound, the app asking to put "ambient" again changes nothing');
     v.pause();
     await sleep(900);
     ok(t.type() === 'playback', 'paused: still playback for a moment (0.9 s)');
     await sleep(900);
     ok(t.type() === 'ambient', '… ambient 1.5 s after the sound stopped');
+    ok(t.posts.filter((m) => m && m.type === 'audioQuiet').length === quiet0 + 1, '… and the app is told the sound stopped (so every page puts its type again)');
+    // the app's broadcast: "auto", then "ambient" after WebKit's own update
+    const n0 = t.sets.length;
+    ok(t.win.__detox.audReassert() === 'ok' && t.sets[n0] === 'auto' && t.type() === 'auto', 'put again: "auto" first');
+    await sleep(80);
+    ok(t.sets[n0 + 1] === 'ambient' && t.type() === 'ambient' && t.sets.length === n0 + 2, '… then "ambient" 40 ms later');
     // the sound memory (no tap) giving the next video its sound: counted once it keeps it
     await sleep(1300);
     v.play();
@@ -257,7 +266,7 @@ const FEED_AT = { v: rect(300, 491, 0, VW), media: rect(300, 491, 0, VW), art: r
     v.pause();
     await sleep(1700);
     const d = t.win.__detox.diagnose();
-    ok(/sound and other apps: now "ambient" \(reads "ambient"\), set to playback 2x, ambient 3x/.test(d), 'diagnostics: ' + (d.match(/sound and other apps:[^\n]*/) || [''])[0].slice(0, 150));
+    ok(/sound and other apps: now "ambient" \(reads "ambient"\), set to playback 2x, ambient 3x, put again 1x/.test(d), 'diagnostics: ' + (d.match(/sound and other apps:[^\n]*/) || [''])[0].slice(0, 150));
     ok(/started unmuted without a tap/.test(d), '… with the unmuted start noted');
   }
   {
@@ -318,6 +327,7 @@ const FEED_AT = { v: rect(300, 491, 0, VW), media: rect(300, 491, 0, VW), art: r
     const t = setup({ site: 'youtube', body: '<video id="mv"></video>', extra: { mini: true } });
     await sleep(200);
     ok(t.type() === 'ambient', 'the mini player\'s own page: ambient while nothing plays');
+    ok(t.win.__detox.audReassert && t.win.__detox.audReassert() === 'ok', '… and it can be asked to put it again');
     const s = setup({ body: FEED, at: FEED_AT, url: 'https://www.instagram.com/p/ABC123/comments/', extra: { sheet: true } });
     await sleep(200);
     ok(s.type() === 'ambient', 'the comments sheet\'s page: ambient');

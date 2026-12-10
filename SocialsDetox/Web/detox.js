@@ -1028,8 +1028,21 @@
   // (not a scroll: a tap on the sound button) and on YouTube. Back to "ambient" 1.5 s after the last sound stops (`after`); YouTube's pages wait
   // while the app is in the background or leaving it (the lock screen's controls need playback).
   // Filters, each site: "audioSession": {"confirm": 400, "after": 1500}; absent = left to WebKit.
+  //
+  // Back to ambient after sound (build 571; Yali on 561: fine until Instagram's sound was turned on
+  // once, then Netflix and Instagram kept pausing each other although the page read "ambient"). In
+  // WebKit's GPU process the session's category comes from all the app's pages together, with the
+  // route policy of any page that reports "long-form audio" (WebKit's own updates always do,
+  // MediaSessionManagerCocoa::updateSessionState). iOS refuses "ambient" with a long-form policy
+  // (only "playback" may have one), so once the session had been "playback" it stayed "playback":
+  // the page's own "ambient" only works while no other page's last report is a long-form one. So a
+  // page whose sound stops tells the app (audioQuiet), and the app has every page put its type again
+  // (audReassert): "auto", then 40 ms later (after WebKit's own update that "auto" sets off)
+  // "ambient", which reports with the default policy. Once every page's last report is that, the
+  // session can be ambient again. The app does it 3 times (0.05, 0.7, 2 s) in case a page's own
+  // update comes in between.
   var AUD = { type: '', sound: 0, quiet: 0, log: [], soundSince: 0, quietSince: 0, timer: 0, soon: 0,
-    tapAt: 0, touch: null, plays: 0, playsWithSound: 0, problem: '', extra: [] };
+    tapAt: 0, touch: null, plays: 0, playsWithSound: 0, problem: '', extra: [], reasserts: 0, reTimer: 0, reNoted: 0 };
   function audRule() {
     var r = R().audioSession;
     if (!r || !active(r === true ? {} : r)) return null;
@@ -1055,10 +1068,30 @@
     }
     var now = '?';
     try { now = as.type; } catch (e) { /* ignore */ }
+    var was = AUD.type;
     AUD.type = type;
     if (type === 'playback') AUD.sound++; else if (type === 'ambient') AUD.quiet++;
     AUD.problem = now === type ? '' : 'set to "' + type + '", but it reads "' + now + '" (the page doesn\'t allow it)';
     audNote(type + ': ' + why + (AUD.problem ? ' (' + AUD.problem + ')' : ''));
+    // the sound stopped: every page of the app's puts its type again (see above)
+    if (type === 'ambient' && was === 'playback') post({ type: 'audioQuiet' });
+  }
+  // (from the app) put "ambient" again, reported with the default route policy
+  function audReassert() {
+    if (!audRule() || AUD.type !== 'ambient') return AUD.type || 'none';
+    var as = null;
+    try { as = navigator.audioSession; } catch (e) { as = null; }
+    if (!as) return 'none';
+    try { as.type = 'auto'; } catch (e) { return 'failed'; }
+    AUD.reasserts++;
+    clearTimeout(AUD.reTimer);
+    AUD.reTimer = setTimeout(function () {
+      AUD.reTimer = 0;
+      if (AUD.type !== 'ambient') return;   // sound came meanwhile: "playback" was set
+      try { as.type = 'ambient'; } catch (e) { /* ignore */ }
+    }, 40);
+    if (Date.now() - AUD.reNoted > 5000) { AUD.reNoted = Date.now(); audNote('ambient put again (another page\'s sound stopped)'); }
+    return 'ok';
   }
   // with sound; really: also playing already, not still loading
   function audHeard(m, really) {
@@ -1178,7 +1211,7 @@
     try { as = navigator.audioSession; reads = as ? as.type : 'none'; } catch (e) { /* ignore */ }
     var m = audSounding();
     return (as ? 'now "' + AUD.type + '" (reads "' + reads + '")' : 'no navigator.audioSession in this WebKit') +
-      ', set to playback ' + AUD.sound + 'x, ambient ' + AUD.quiet + 'x; plays ' + AUD.plays + ' (' + AUD.playsWithSound + ' unmuted at the start)' +
+      ', set to playback ' + AUD.sound + 'x, ambient ' + AUD.quiet + 'x, put again ' + AUD.reasserts + 'x; plays ' + AUD.plays + ' (' + AUD.playsWithSound + ' unmuted at the start)' +
       ', playing with sound now: ' + (m ? 'a ' + m.tagName.toLowerCase() : 'nothing') +
       (AUD.problem ? '; problem: ' + AUD.problem : '') + (AUD.log.length ? '; latest: ' + AUD.log.join(' | ') : '');
   }
@@ -1837,6 +1870,7 @@
     return {
       diagnose: diagnose,
       cameBack: cameBack,
+      audReassert: audReassert,
       videoLog: videoLog,
       miniTime: miniTime,
       miniToggle: miniToggle,
@@ -7058,6 +7092,7 @@
     // YouTube comments: which get "Translate to English", and the translations (from the app)
     trOffer: trOffer,
     trDone: trDone,
+    audReassert: audReassert,
     // Instagram's comments sheet: where its top is in this page (CSS px), and that it closed
     csSheet: function (top) { CS.sheetTop = +top; if (CS.open) CS.open.sheetTop = +top; return 'ok'; },
     csClosed: function () { if (CS.open) csNote('sheet closed'); CS.open = null; return 'ok'; },

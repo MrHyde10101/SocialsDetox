@@ -307,6 +307,29 @@ final class WebViewStore: NSObject, ObservableObject {
         run("window.__detox && __detox.csSheet && __detox.csSheet(\(Int(inPage)));", in: page)
     }
 
+    /// A page's sound stopped: every page puts its "ambient" audio type again (detox.js
+    /// `audReassert`), three times in 2 s. WebKit's shared audio session takes its route policy
+    /// from all pages together, and iOS refuses "ambient" with the long-form policy WebKit's own
+    /// updates report, so the session stayed "playback" (not mixable) after Instagram's sound had
+    /// been on once (Yali on 561, Dec 10: Netflix and Instagram kept pausing each other). Since 571.
+    private var audioToken = 0
+    private func reassertQuietAudio() {
+        audioToken += 1
+        let token = audioToken
+        for delay in [0.05, 0.7, 2.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, self.audioToken == token else { return }
+                var pages = Array(self.views.values)
+                for extra in [self.miniView, self.parkedView, self.commentsView] {
+                    if let extra { pages.append(extra) }
+                }
+                for page in pages {
+                    self.run("window.__detox && __detox.audReassert && __detox.audReassert();", in: page)
+                }
+            }
+        }
+    }
+
     func webView(for site: Site) -> WKWebView { views[site]! }
 
     func background(for site: Site) -> Color {
@@ -1296,6 +1319,8 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
         }
         guard let body = message.body as? [String: Any], let type = body["type"] as? String,
               let webView = message.webView else { return }
+        // a page's sound stopped (from any page, the mini player's and the sheet's too; since 571)
+        if type == "audioQuiet" { reassertQuietAudio(); return }
         if webView === miniView {
             if type == "miniPlaying", mini != nil { mini?.started = true }
             return
