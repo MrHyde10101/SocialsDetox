@@ -1,5 +1,5 @@
 {
-  "version": 30,
+  "version": 31,
   "updated": "2026-12-10",
   "notes": "Data only. One selector per string, no commas inside a CSS selector. Pages match location.pathname in order. Rule types: pages, tabs, redirects, noSwipe, hide (collapse: also hide wrappers left empty), hideContainers, hideBranches, hideIfChildText, hideItemsWithText (feed item holding an exact text), hideAfterText, hideBanners (small bar holding an exact text), moveToBottom (top bar holding >= minLinks of the links moves to the bottom; hideTabs: regex for tabs to hide inside it). hideItemsWithText may name a container (the item is its closest match) and evenOnScreen (hide even if already on screen). hideAfterText endNotice: the feed ends there with a notice; markerSelectors: elements that also count as the marker. doubleTapLike: like/liked icon selectors inside container. skipStoryAds: header texts that mark an ad story, next-button selectors, tapX. unread: links (selectors) and/or tabPattern (regex over the tab cells of the bottom bar) whose badge holds the unread private-message count. hideBranches may carry a notice text. Prefs usable in ifPref/unlessPref: followedReels, exploreGrid, subscriptionShorts, blockAds, followingFeed. Bump version on every change. redirects may have exceptQuery (regex on the query) and exceptFlag (a switch the page sets, e.g. Instagram's stories page). storiesButton (Instagram): on the Following feed, a button opening the normal home page with its stories row. Site-level (Instagram): scrollAnchoring false turns off the browser's scroll anchoring (iOS 27); scrollGuard drops big scrolls by the site's own script on the home feed (screens, topZone, afterArrival); videoBar puts a bar to move through the video in view (onlyPages); holdPost keeps the post you are looking at in place on the home feed when the feed changes above it (the app's own scroll anchoring); keepSound gives every video the sound on/off you last chose with a tap; feedData takes suggested posts, suggested-accounts cards and ads out of the home feed's data before Instagram sees it (stopAfterEmpty: pages in a row with nothing you follow before it stops loading more; stop: false keeps loading). Site-level (YouTube): commentTranslate puts \"Translate to English\" under comments the app finds are in another language than English or Hebrew (comments: comment selectors; text: the comment text inside one; label, original, busy, failed: the button's texts). Site-level (Facebook): scrollAnchoring false as on Instagram; feedLimit caps the home feed at the number of posts chosen in Settings (box: the feed box selectors; post: one selector per feed item; id: the attribute that names a post; minHeight: smaller items are not counted; carousel: share of an item's height a sideways strip must take for it not to count).",
   "instagram": {
@@ -39,6 +39,12 @@
       "links": ["a[href*=\"/comments/\"]"],
       "back": ["svg[aria-label=\"Back\"]", "svg[aria-label=\"חזרה\"]", "svg[aria-label=\"הקודם\"]"],
       "leaveAt": 0.35
+    },
+    "shareSheet": {
+      "onlyPages": ["home", "post", "reel"],
+      "icons": ["svg[aria-label=\"Share Post\"]", "svg[aria-label=\"Share\"]", "svg[aria-label=\"Direct\"]", "svg[aria-label=\"Send\"]", "svg[aria-label=\"שיתוף פוסט\"]", "svg[aria-label=\"שיתוף\"]", "svg[aria-label=\"שתף\"]"],
+      "wait": 8000,
+      "fill": true
     },
     "audioSession": {
       "confirm": 400,

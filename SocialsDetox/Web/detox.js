@@ -1774,6 +1774,7 @@
       if (S.site === 'instagram') part(function () {
         line('');
         line('comments sheet: ' + safe(csDescribe) + (cfg.sheet ? ' [this is the sheet]' : ''));
+        line('share sheet: ' + safe(shareDescribe));
         line('caption tap: ' + (R().expandCaption ? 'on, opened ' + EC.opened + ', no "more" found ' + EC.missed +
           (EC.log.length ? '; latest: ' + EC.log.join(' | ') : '') : 'off'));
         line('');
@@ -6376,7 +6377,7 @@
   // Dec 10). In the sheet's own page (cfg.sheet) the comments page's back button closes the sheet
   // (on the page it opened with). Filters: "commentsSheet": {"onlyPages": [...], "icons": [...],
   // "links": [...], "back": [...]}; absent = off.
-  var CS = { opened: 0, last: '', log: [], open: null, media: null, raf: 0, left: 0, sheetTop: null };
+  var CS = { opened: 0, shared: 0, last: '', log: [], open: null, media: null, raf: 0, left: 0, sheetTop: null };
   function csNote(msg) {
     CS.log.push(new Date().toTimeString().slice(0, 8) + ' ' + msg);
     if (CS.log.length > 6) CS.log.shift();
@@ -6405,6 +6406,30 @@
         sheetTop: bottom, touched: false, at: Date.now() };
       CS.sheetTop = bottom;
       post({ type: 'openComments', url: url, mediaBottom: bottom });
+    }, true);
+    // a post's share button: the same sheet, with Instagram's share window in it (since 581)
+    window.addEventListener('click', function (e) {
+      var rule = R().shareSheet;
+      if (!rule || !active(rule) || cfg.mini || cfg.sheet) return;
+      var page = S.lastPage || pageOf(location.pathname);
+      if (!onPage(rule, page)) return;
+      var t = e.target;
+      if (t && t.nodeType === 3) t = t.parentElement;
+      if (!t || !t.closest) return;
+      var hit = shareHit(t, rule);
+      if (!hit || (!hit.closest('article') && page !== 'post' && page !== 'reel')) return;
+      var code = csPostCode(hit);
+      if (!code) { csNote('share button, but no post link found: left to Instagram'); return; }
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+      var bottom = null;
+      try { bottom = csShowMedia(hit); } catch (err) { noteError('shareSheet', err); }
+      CS.shared++;
+      csNote('share opened for /p/' + code + '/' + (bottom != null ? ', media ends at ' + bottom : ''));
+      CS.open = { media: CS.media, art: hit.closest('article'), code: code, sheetTop: bottom, touched: false, at: Date.now() };
+      CS.sheetTop = bottom;
+      post({ type: 'openComments', url: location.origin + '/p/' + code + '/', mediaBottom: bottom, kind: 'share' });
     }, true);
     // scrolling past the post closes its sheet (see csPast)
     window.addEventListener('touchstart', function () { if (CS.open) CS.open.touched = true; }, { passive: true, capture: true });
@@ -6477,6 +6502,19 @@
     return null;
   }
 
+  // a post's share button (a control holding one of the share icons)
+  function shareHit(t, rule) {
+    var icons = list(rule.icons), ctl = t.closest('a, button, [role="button"]');
+    for (var i = 0; i < icons.length; i++) {
+      try {
+        var ic = t.closest(icons[i]);
+        if (ic) return ctl || ic;
+        if (ctl && ctl.querySelector(icons[i])) return ctl;
+      } catch (e) { /* bad selector */ }
+    }
+    return null;
+  }
+
   // a post's link: /p/CODE/, /reel/CODE/, /tv/CODE/ (also after a username). Not /reels/…: a video
   // post's "original audio" link is /reels/audio/<id>/, and 541 took "audio" for the post (Yali's
   // 21:44 diagnostics: "/p/audio/comments/", a page that has nothing to do with the post).
@@ -6492,6 +6530,10 @@
   // the post's comments page: from the tapped link, else the post's time link (its permalink),
   // else another link to the post in its article, else the post page you're on
   function csUrl(hit) {
+    var code = csPostCode(hit);
+    return code ? location.origin + '/p/' + code + '/comments/' : '';
+  }
+  function csPostCode(hit) {
     var a = hit.closest('a[href]'), code = a ? csCode(a.getAttribute('href')) : '';
     var art = hit.closest('article');
     if (!code && art) {
@@ -6501,7 +6543,7 @@
       for (var i = 0; i < links.length && !code; i++) code = csCode(links[i].getAttribute('href'));
     }
     if (!code) code = csCode(location.pathname);
-    return code ? location.origin + '/p/' + code + '/comments/' : '';
+    return code;
   }
 
   // the post's photo or video scrolled up to just under the top bar; where it ends (CSS px)
@@ -6557,6 +6599,155 @@
       if (e.stopImmediatePropagation) e.stopImmediatePropagation();
       post({ type: 'sheetClose' });
     }, true);
+  }
+
+  // the share sheet's line: icons found, and the icon labels in the first post on the screen (to
+  // see what Instagram calls its share button if none is found)
+  function shareDescribe() {
+    var rule = R().shareSheet;
+    if (!rule) return 'off (no "shareSheet" in the filters)';
+    var n = 0;
+    list(rule.icons).forEach(function (sel) { n += qsa('article ' + sel).length; });
+    var labels = [], arts = qsa('article');
+    for (var i = 0; i < arts.length && !labels.length; i++) {
+      var r = arts[i].getBoundingClientRect();
+      if (r.bottom < 0 || r.top > (window.innerHeight || 800)) continue;
+      var svgs = arts[i].querySelectorAll('svg[aria-label]');
+      for (var j = 0; j < svgs.length && labels.length < 10; j++) {
+        var l = svgs[j].getAttribute('aria-label');
+        if (labels.indexOf(l) < 0) labels.push(l);
+      }
+    }
+    return 'on: opened ' + CS.shared + ', share icons in posts now ' + n + (labels.length ? '; icons in the post on the screen: ' + labels.join(', ') : '');
+  }
+
+  // The share sheet's page (cfg.share): the post's own page, loaded in the sheet. Until
+  // Instagram's share window is up, the page is hidden (a spinner shows); the post's share button
+  // is tapped by the app (again after 1.5 s if no window came, at most 3 times); once a window
+  // (role="dialog") that wasn't there before shows, only it is shown, filling the sheet ("fill",
+  // default on). When it goes (sent, link copied, closed), the sheet closes. No share button or
+  // window in `wait` ms (8 s): the post page is shown as it is (its share button is there).
+  // What happened goes to the app (sheetInfo) for Copy diagnostics.
+  var SHP = { state: '', start: 0, clicks: 0, lastClick: 0, goneAt: 0, timer: 0, before: [] };
+  function shpNote(msg) {
+    post({ type: 'sheetInfo', text: new Date().toTimeString().slice(0, 8) + ' share: ' + msg });
+  }
+  function setupShareSheetPage() {
+    var rule = R().shareSheet;
+    if (!rule) return;
+    var de = document.documentElement;
+    SHP.state = 'wait';
+    SHP.start = Date.now();
+    de.setAttribute('data-detox-share', 'wait');
+    var css = [
+      'html[data-detox-share="wait"] body{visibility:hidden!important}',
+      '#detox-share-wait{position:fixed;left:50%;top:40%;width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;' +
+        'border:3px solid rgba(128,128,128,0.3);border-top-color:rgba(128,128,128,0.9);animation:detox-share-spin 0.8s linear infinite;' +
+        'z-index:2147483647;pointer-events:none}',
+      '@keyframes detox-share-spin{to{transform:rotate(360deg)}}',
+      'html:not([data-detox-share="wait"]) #detox-share-wait{display:none}',
+      'html[data-detox-share="open"] body *{visibility:hidden!important}',
+      'html[data-detox-share="open"] [role="dialog"],html[data-detox-share="open"] [role="dialog"] *{visibility:visible!important}'
+    ];
+    if (rule.fill !== false) {
+      css.push('html[data-detox-share="open"] [role="dialog"]{position:fixed!important;inset:0!important;width:auto!important;' +
+        'max-width:none!important;height:auto!important;max-height:none!important;margin:0!important;transform:none!important;' +
+        'border-radius:0!important}');
+    }
+    var st = document.createElement('style');
+    st.id = 'detox-share-css';
+    st.textContent = css.join('\n');
+    de.appendChild(st);
+    var spin = document.createElement('div');
+    spin.id = 'detox-share-wait';
+    de.appendChild(spin);
+    SHP.timer = setInterval(function () { try { shpTick(); } catch (e) { noteError('shareSheet', e); } }, 150);
+  }
+  function shpDialogs() {
+    var out = [], ds = qsa('[role="dialog"]');
+    for (var i = 0; i < ds.length; i++) {
+      var r = ds[i].getBoundingClientRect();
+      if (r.width > 50 && r.height > 50) out.push(ds[i]);
+    }
+    return out;
+  }
+  function shpNewDialog() {
+    var ds = shpDialogs();
+    for (var i = 0; i < ds.length; i++) if (SHP.before.indexOf(ds[i]) < 0) return ds[i];
+    return null;
+  }
+  function shpButton(rule) {
+    var icons = list(rule.icons);
+    for (var i = 0; i < icons.length; i++) {
+      var els = qsa(icons[i]);
+      for (var j = 0; j < els.length; j++) {
+        var r = els[j].getBoundingClientRect();
+        if (!r.width || !r.height) continue;
+        return els[j].closest('a, button, [role="button"]') || els[j].parentElement || els[j];
+      }
+    }
+    return null;
+  }
+  function shpWhat(el) {
+    var svg = el.tagName === 'svg' ? el : el.querySelector('svg[aria-label]');
+    return el.tagName.toLowerCase() + (el.getAttribute('role') ? '[' + el.getAttribute('role') + ']' : '') +
+      (svg ? ' "' + svg.getAttribute('aria-label') + '"' : '');
+  }
+  function shpShape(d) {
+    var r = d.getBoundingClientRect(), out = 'window ' + Math.round(r.width) + 'x' + Math.round(r.height) + ' at ' +
+      Math.round(r.left) + ',' + Math.round(r.top) + (d.getAttribute('aria-label') ? ' "' + d.getAttribute('aria-label') + '"' : '');
+    var c = d.firstElementChild, depth = 0;
+    while (c && depth < 3) {
+      var rc = c.getBoundingClientRect();
+      out += ' > ' + c.tagName.toLowerCase() + ' ' + Math.round(rc.width) + 'x' + Math.round(rc.height);
+      c = c.firstElementChild;
+      depth++;
+    }
+    return out;
+  }
+  function shpTick() {
+    var rule = R().shareSheet || {}, now = Date.now(), de = document.documentElement;
+    if (SHP.state === 'wait') {
+      var d = SHP.clicks ? shpNewDialog() : null;
+      if (d) {
+        SHP.state = 'open';
+        de.setAttribute('data-detox-share', 'open');
+        shpNote('share window open after ' + (now - SHP.start) + ' ms: ' + shpShape(d));
+        return;
+      }
+      if (now - SHP.start > (+rule.wait || 8000)) {
+        SHP.state = 'failed';
+        clearInterval(SHP.timer);
+        de.removeAttribute('data-detox-share');
+        var labels = [], svgs = qsa('svg[aria-label]');
+        for (var i = 0; i < svgs.length && labels.length < 14; i++) {
+          var l = svgs[i].getAttribute('aria-label');
+          if (labels.indexOf(l) < 0) labels.push(l);
+        }
+        shpNote('no share window after ' + (now - SHP.start) + ' ms (' + (SHP.clicks ? 'tapped ' + SHP.clicks + 'x' : 'no share button found') +
+          '; icons on the page: ' + labels.join(', ') + '): the post page is shown');
+        return;
+      }
+      if (SHP.clicks < 3 && (!SHP.clicks || now - SHP.lastClick > 1500)) {
+        var b = shpButton(rule);
+        if (b) {
+          if (!SHP.clicks) SHP.before = shpDialogs();
+          SHP.clicks++;
+          SHP.lastClick = now;
+          if (SHP.clicks === 1) shpNote('tapped ' + shpWhat(b) + ' after ' + (now - SHP.start) + ' ms');
+          try { b.click(); } catch (e) { noteError('shareSheet', e); }
+        }
+      }
+    } else if (SHP.state === 'open') {
+      if (shpNewDialog()) { SHP.goneAt = 0; return; }
+      if (!SHP.goneAt) { SHP.goneAt = now; return; }
+      if (now - SHP.goneAt > 400) {
+        SHP.state = 'closed';
+        clearInterval(SHP.timer);
+        shpNote('share window closed: the sheet closes');
+        post({ type: 'sheetClose' });
+      }
+    }
   }
 
   function csDescribe() {
@@ -6698,6 +6889,7 @@
   if (S.site === 'instagram' && !cfg.mini) setupProfilePhoto();
   if (S.site === 'instagram' && !cfg.mini && !cfg.sheet) setupCommentsSheet();
   if (S.site === 'instagram' && cfg.sheet) setupSheetPage();
+  if (S.site === 'instagram' && cfg.sheet && cfg.share) setupShareSheetPage();
   if (S.site === 'instagram' && !cfg.mini) setupExpandCaption();
   if (S.site === 'youtube' && !cfg.mini) setupCommentTranslate();
   if (R().skipStoryAds) {

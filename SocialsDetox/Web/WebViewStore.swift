@@ -83,6 +83,9 @@ final class WebViewStore: NSObject, ObservableObject {
     private(set) var commentsView: WKWebView?
     /// the feed page the sheet was opened from (told where the sheet's top is, and when it closes)
     private weak var commentsPage: WKWebView?
+    /// what the sheet's page reported (the share sheet: button tapped, window open, …), for the
+    /// diagnostics: Copy diagnostics can't reach the sheet itself (since 581)
+    private var sheetNotes: [String] = []
     private var sheetTopSent: CGFloat = -1000
     static let restAfter: TimeInterval = 20
     private var views: [Site: WKWebView] = [:]
@@ -141,7 +144,7 @@ final class WebViewStore: NSObject, ObservableObject {
 
     // MARK: - Web views
 
-    private func makeConfiguration(site: Site, mini: Bool, sheet: Bool = false) -> WKWebViewConfiguration {
+    private func makeConfiguration(site: Site, mini: Bool, sheet: Bool = false, share: Bool = false) -> WKWebViewConfiguration {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         config.allowsInlineMediaPlayback = true
@@ -154,7 +157,7 @@ final class WebViewStore: NSObject, ObservableObject {
         let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
         config.applicationNameForUserAgent = "Version/\(major).0 Mobile/15E148 Safari/604.1"
         let controller = WKUserContentController()
-        for script in filters.userScripts(site: site, prefsJSON: prefs.json, extraJSON: extras(for: site, sheet: sheet), mini: mini) {
+        for script in filters.userScripts(site: site, prefsJSON: prefs.json, extraJSON: extras(for: site, sheet: sheet, share: share), mini: mini) {
             controller.addUserScript(script)
         }
         controller.add(self, name: "detox")
@@ -164,10 +167,10 @@ final class WebViewStore: NSObject, ObservableObject {
     }
 
     /// Extra values for the page script: the home-indicator height in the page's CSS pixels.
-    private func extras(for site: Site, sheet: Bool = false) -> String {
+    private func extras(for site: Site, sheet: Bool = false, share: Bool = false) -> String {
         let zoom = site == .facebook ? Self.facebookZoom : 1
         let bottom = Self.bottomInset / zoom
-        return "{\"insetBottom\": \(Int(bottom.rounded())), \"sheet\": \(sheet)}"
+        return "{\"insetBottom\": \(Int(bottom.rounded())), \"sheet\": \(sheet), \"share\": \(share)}"
     }
 
     private static var bottomInset: CGFloat {
@@ -251,11 +254,13 @@ final class WebViewStore: NSObject, ObservableObject {
     /// it is, active, so the video goes on playing above the sheet. mediaBottom: where the post's
     /// photo or video ends in the feed page (CSS px from the top of the page view); the sheet
     /// starts just under it (between 42% and 70% of the screen).
-    private func openComments(_ url: URL, mediaBottom: CGFloat?, from page: WKWebView) {
+    /// share: the post's own page, whose share button the page taps by itself, showing only
+    /// Instagram's share window (since 581).
+    private func openComments(_ url: URL, mediaBottom: CGFloat?, from page: WKWebView, share: Bool = false) {
         closeComments(tellPage: false)
         commentsPage = page
         sheetTopSent = -1000
-        let webView = AppWebView(frame: .zero, configuration: makeConfiguration(site: .instagram, mini: false, sheet: true))
+        let webView = AppWebView(frame: .zero, configuration: makeConfiguration(site: .instagram, mini: false, sheet: true, share: share))
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
@@ -1195,6 +1200,11 @@ final class WebViewStore: NSObject, ObservableObject {
             }
             lines.append(text)
         }
+        if !sheetNotes.isEmpty {
+            lines.append("")
+            lines.append("==== Instagram sheet (latest)")
+            lines += sheetNotes
+        }
         if current == .youtube || mini != nil {
             lines.append("")
             lines.append("==== App video log (latest)")
@@ -1330,8 +1340,13 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
             return
         }
         if webView === commentsView {
-            // the comments page's back button, on the page the sheet opened with
+            // the comments page's back button, on the page the sheet opened with; the share
+            // window closed (since 581)
             if type == "sheetClose" { closeComments() }
+            if type == "sheetInfo", let text = body["text"] as? String {
+                sheetNotes.append(text)
+                if sheetNotes.count > 10 { sheetNotes.removeFirst(sheetNotes.count - 10) }
+            }
             return
         }
         guard let site = site(of: webView) else { return }
@@ -1400,7 +1415,8 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
         case "openComments":
             // a post's comment button on Instagram: its comments in a sheet over the feed
             guard site == .instagram, let link = body["url"] as? String, let url = URL(string: link) else { break }
-            openComments(url, mediaBottom: (body["mediaBottom"] as? Double).map { CGFloat($0) }, from: webView)
+            openComments(url, mediaBottom: (body["mediaBottom"] as? Double).map { CGFloat($0) }, from: webView,
+                         share: (body["kind"] as? String) == "share")
         case "closeComments":
             // the feed scrolled on past the post whose comments are open (since 561)
             guard webView === commentsPage else { break }
