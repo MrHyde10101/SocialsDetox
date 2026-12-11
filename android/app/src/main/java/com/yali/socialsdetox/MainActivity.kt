@@ -371,6 +371,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleIntent(intent: Intent?) {
         intent ?: return
+        // socials://diagnostics: the diagnostics into the log (for checking the app on an emulator over adb)
+        if (intent.action == Intent.ACTION_VIEW && intent.data?.scheme == "socials" && intent.data?.host == "diagnostics") {
+            main.postDelayed({
+                SettingsDialog.diagnostics(this) { report ->
+                    report.chunked(3000).forEachIndexed { i, part -> android.util.Log.i("SocialsDiag", "[$i] $part") }
+                    android.util.Log.i("SocialsDiag", "[end]")
+                }
+            }, 500)
+            return
+        }
         val link: String? = when (intent.action) {
             Intent.ACTION_VIEW -> intent.data?.let { target(it) }
             Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)?.let { text ->
