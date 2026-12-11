@@ -17,7 +17,7 @@ class FilterEngine(private val context: Context) {
         const val REMOTE_URL = "https://raw.githubusercontent.com/MrHyde10101/SocialsDetox/main/filters/filters.json"
 
         /** Site-level filter features the Android app doesn't support (yet): left out of what the page gets. */
-        val UNSUPPORTED = mutableListOf("audioSession", "commentTranslate", "commentsSheet", "shareSheet")
+        val UNSUPPORTED = listOf("audioSession")
 
         fun version(text: String): Int? = try {
             val o = JSONObject(text)

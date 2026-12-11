@@ -1,12 +1,13 @@
 name: Android check
 
 # Installs the latest Android build on an emulator, opens each site and keeps screenshots,
-# the log and the app's diagnostics (artifact "android-check"). Started by hand.
+# the log and the app's diagnostics (artifact and branch "android-check"). Started by hand.
+# Only logged-out pages on a fresh emulator: no accounts, nothing personal.
 on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   emulator:
@@ -43,3 +44,13 @@ jobs:
         with:
           name: android-check
           path: shots/
+
+      - name: Results to the android-check branch
+        if: always()
+        run: |
+          [ -d shots ] || exit 0
+          cd shots
+          git init -q -b android-check
+          git -c user.name=ci -c user.email=ci@localhost add -A
+          git -c user.name=ci -c user.email=ci@localhost commit -q -m "Android check ${GITHUB_SHA::7}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" android-check

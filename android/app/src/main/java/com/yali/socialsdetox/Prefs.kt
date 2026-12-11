@@ -22,7 +22,7 @@ data class Prefs(
     /** Facebook's home feed: at most this many posts (0 = no limit). */
     val fbFeedMax: Int = 0
 ) {
-    /** What the page gets. The Android app has no mini player yet, and pages never run under the bars. */
+    /** What the page gets. The mini player is always on (as on the iPhone); pages never run under the bars. */
     fun json(): String = JSONObject()
         .put("followedReels", followedReels)
         .put("exploreGrid", exploreGrid)
@@ -30,7 +30,7 @@ data class Prefs(
         .put("subscriptionShorts", subscriptionShorts)
         .put("blockAds", blockAds)
         .put("pip", pip)
-        .put("miniPlayer", false)
+        .put("miniPlayer", true)
         .put("edgeToEdge", false)
         .put("feedMax", feedMax)
         .put("fbFeedMax", fbFeedMax)
@@ -44,6 +44,7 @@ data class Prefs(
         "subscriptionShorts" -> subscriptionShorts
         "blockAds" -> blockAds
         "pip" -> pip
+        "miniPlayer" -> true
         else -> false
     }
 

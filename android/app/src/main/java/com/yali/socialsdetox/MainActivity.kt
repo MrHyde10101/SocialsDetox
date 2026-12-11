@@ -103,7 +103,7 @@ class MainActivity : AppCompatActivity() {
         WebView.setWebContentsDebuggingEnabled(true)
         CookieManager.getInstance().setAcceptCookie(true)
 
-        root = FrameLayout(this)
+        root = RootLayout(this)
         topStrip = View(this).apply { setBackgroundColor(backgroundColor) }
         bottomStrip = View(this).apply { setBackgroundColor(backgroundColor) }
         webArea = FrameLayout(this)
@@ -147,6 +147,7 @@ class MainActivity : AppCompatActivity() {
         main.postDelayed({ Site.entries.forEach { loadIfNeeded(it) } }, 2500)
         Thread { if (filters.refresh()) main.post { reinstallScripts() } }.start()
 
+        Extras.install(this)
         handleIntent(intent)
     }
 
@@ -174,7 +175,8 @@ class MainActivity : AppCompatActivity() {
 
     // MARK: - Web views
 
-    private fun addSiteView(h: Holder) {
+    fun addSiteView(h: Holder) {
+        if (h.refresh.parent != null) return
         h.refresh.visibility = View.INVISIBLE
         webArea.addView(h.refresh, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
@@ -560,6 +562,10 @@ class MainActivity : AppCompatActivity() {
                 view.evaluateJavascript(filters.pageScript(h.site, prefs.json(),
                     extras(sheet = h.role == Role.SHEET, share = h.share), mini = h.role == Role.MINI), null)
             }
+        }
+
+        override fun onPageFinished(view: WebView, url: String?) {
+            Extras.pageFinished(this@MainActivity, h)
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {

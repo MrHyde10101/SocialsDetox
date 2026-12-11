@@ -28,9 +28,21 @@ sleep 4
 shot 03-youtube-scrolled
 diag 03-youtube
 
+# a Shorts link opens as a normal video; Back on a playing video shrinks it into the mini player
 open_url "https://m.youtube.com/shorts/aqz-KE-bpKQ"
-sleep 15
+sleep 25
 shot 04-youtube-short-link
+adb shell input keyevent KEYCODE_BACK
+sleep 8
+shot 04b-mini-player
+diag 04b-mini-player
+
+# the dock: swipe in from the right edge, around the middle
+adb shell input swipe 1075 1200 650 1200 250
+sleep 2
+shot 04c-dock
+adb shell input keyevent KEYCODE_BACK
+sleep 1
 
 open_url "https://www.instagram.com/"
 sleep 25
