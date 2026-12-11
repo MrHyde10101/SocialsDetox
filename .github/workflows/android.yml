@@ -56,7 +56,7 @@ jobs:
           export BUILD_NUMBER
           gradle -p android --no-daemon --stacktrace assembleRelease
           mkdir -p out
-          cp android/app/build/outputs/apk/release/app-release.apk "out/Socials-android-$BUILD_NUMBER.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk out/Socials.apk
 
       - uses: actions/upload-artifact@v4
         with:
@@ -70,5 +70,5 @@ jobs:
           gh release delete android-latest --yes --cleanup-tag || true
           gh release create android-latest out/*.apk \
             --title "Socials for Android (build $BUILD_NUMBER)" \
-            --notes "Latest Android build, from ${GITHUB_SHA::7}. Download the .apk on the phone and open it to install." \
+            --notes "Latest Android build ($BUILD_NUMBER, from ${GITHUB_SHA::7}). On the phone: download Socials.apk and open it to install. Always at https://github.com/${GITHUB_REPOSITORY}/releases/download/android-latest/Socials.apk" \
             --prerelease --target "$GITHUB_SHA"
