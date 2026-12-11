@@ -54,7 +54,9 @@ function setup(filters) {
 (async function main() {
   console.log('YouTube\'s search list is recorded for the diagnostics');
   {
-    const t = setup();
+    const f0 = clone(FILTERS);
+    delete f0.youtube.style;
+    const t = setup(f0);
     await sleep(200);
     let d = t.win.__detox.diagnose();
     ok(/search list: not recorded yet/.test(d), 'before a search: "not recorded yet"');
@@ -81,6 +83,20 @@ function setup(filters) {
     const st = t.doc.getElementById('detox-site-style');
     ok(st && st.parentElement === t.doc.documentElement && /\.sbsb_c\{padding:12px 16px!important\}\n\.sbqs_c/.test(st.textContent), '"style" in the filters: added to the page as it is');
     ok(/site style from the filters: in page, \d+ chars/.test(t.win.__detox.diagnose()), '… and named in the diagnostics');
+  }
+
+  {
+    // the filters' own search-list style (v34): rows like YouTube's app
+    const t = setup();
+    await sleep(200);
+    const st = t.doc.getElementById('detox-site-style');
+    const css = st ? st.textContent : '';
+    ok(/\.ytSuggestionComponentSuggestion\.ytSuggestionComponentMweb\{min-height:52px/.test(css) && /a\.ytSuggestionComponentRemoveLink::before/.test(css) &&
+      /ytSuggestionComponentPersonalizedSuggestion/.test(css), 'the filters\' YouTube style: 52 px rows, icons, the remove link as an x (' + css.length + ' chars)');
+    const row = t.doc.createElement('div');
+    row.className = 'ytSuggestionComponentSuggestion ytSuggestionComponentMweb';
+    t.doc.body.appendChild(row);
+    ok(t.win.getComputedStyle(row).minHeight === '52px', '… and jsdom applies it to a row of YouTube\'s markup');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
