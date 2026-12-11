@@ -1,0 +1,129 @@
+12-11 03:53:48.444   521   642 I ActivityTaskManager: START u0 {act=android.intent.action.VIEW dat=socials://diagnostics/... flg=0x10000000 pkg=com.yali.socialsdetox cmp=com.yali.socialsdetox/.MainActivity} with LAUNCH_SINGLE_TASK from uid 2000 (BAL_ALLOW_PERMISSION) result code=3
+12-11 03:53:48.445   883   914 D WindowManagerShell: onActivityRestartAttempt: ComponentInfo{com.yali.socialsdetox/com.yali.socialsdetox.MainActivity}
+12-11 03:53:48.950  3583  3583 I SocialsDiag: [0] Socials diagnostics, Android app 1.0 (31), Android 14 (API 34), Google sdk_gphone64_x86_64
+12-11 03:53:48.950  3583  3583 I SocialsDiag: time: Fri Dec 11 03:53:48 UTC 2026
+12-11 03:53:48.950  3583  3583 I SocialsDiag: web view: com.google.android.webview 113.0.5672.136, document-start scripts: true
+12-11 03:53:48.950  3583  3583 I SocialsDiag: screen: 1080x2209 px, density 2.625, light mode
+12-11 03:53:48.950  3583  3583 I SocialsDiag: settings: {"followedReels":true,"exploreGrid":false,"followingOnly":false,"subscriptionShorts":true,"blockAds":true,"pip":true,"miniPlayer":true,"edgeToEdge":false,"feedMax":0,"fbFeedMax":0}
+12-11 03:53:48.950  3583  3583 I SocialsDiag: filters: v34 (built-in), ad hosts: 97748
+12-11 03:53:48.950  3583  3583 I SocialsDiag: showing: Instagram
+12-11 03:53:48.950  3583  3583 I SocialsDiag: Facebook: https://m.facebook.com/?wtsid=rdr_1KwtUy8eGlOH0PGlu (page "home", hidden)
+12-11 03:53:48.950  3583  3583 I SocialsDiag: YouTube: https://m.youtube.com/ (page "home", hidden)
+12-11 03:53:48.950  3583  3583 I SocialsDiag: Instagram: https://www.instagram.com/ (page "home", visible)
+12-11 03:53:48.950  3583  3583 I SocialsDiag: mini player: none (opened 0)
+12-11 03:53:48.950  3583  3583 I SocialsDiag: comment translation: offered 0, translated 0, failed 0
+12-11 03:53:48.950  3583  3583 I SocialsDiag: comments sheet: opened 0, closed
+12-11 03:53:48.950  3583  3583 I SocialsDiag: sound service: off
+12-11 03:53:48.950  3583  3583 I SocialsDiag: 
+12-11 03:53:48.950  3583  3583 I SocialsDiag: ==== App log (latest)
+12-11 03:53:48.950  3583  3583 I SocialsDiag: 
+12-11 03:53:48.950  3583  3583 I SocialsDiag: 
+12-11 03:53:48.950  3583  3583 I SocialsDiag: ==== Instagram page
+12-11 03:53:48.950  3583  3583 I SocialsDiag: page: instagram / (home)
+12-11 03:53:48.950  3583  3583 I SocialsDiag: rules v34, hidden now: 1
+12-11 03:53:48.950  3583  3583 I SocialsDiag: viewport: inner 412x842, visual 412x842 scale 1.00 offset 0,0, client 412x842, dpr 2.625, scroll 0,0 of 887
+12-11 03:53:48.950  3583  3583 I SocialsDiag: meta viewport: width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, viewport-fit=cover | color-scheme: light | dark phone: false
+12-11 03:53:48.950  3583  3583 I SocialsDiag: colours: html background-color:rgba(0, 0, 0, 0); color-scheme:light | body background-color:rgb(255, 255, 255); padding-bottom:0px | page rgb(255, 255, 255) | top rgb(255, 255, 255) | bottom rgb(255, 255, 255) | bar 
+12-11 03:53:48.950  3583  3583 I SocialsDiag: at the top: main.xvbhtw8.x78zum5.xdt5ytf[role=main] < section.x78zum5.xdt5ytf.x1iyjqo2 < div.xvc5jky.xh8yej3.x10o80wk < div.html-div.xdj266r.x14z9mp < div.x78zum5.xdt5ytf.x1t2pt76
+12-11 03:53:48.950  3583  3583 I SocialsDiag: at the bottom: div.html-div.xdj266r.x14z9mp < div.html-div.xdj266r.x14z9mp < div.x1qjc9v5.x972fbf.x10w94by < div._abpb < div.xstkc06.x178q6ik | 174,798 63x44
+12-11 03:53:48.950  3583  3583 I SocialsDiag: sound and other apps: left to WebKit (no "audioSession" in the filters)
+12-11 03:53:48.950  3583  3583 I SocialsDiag: videos off the screen: on: paused 0, left alone 0; videos on the page 0, playing now 0 (0 off the screen)
+12-11 03:53:48.950  3583  3583 I SocialsDiag: Hebrew/Arabic text on the right: on: 1 texts matched, none with Hebrew/Arabic; last scan 0 ms
+12-11 03:53:48.950  3583  3583 I SocialsDiag: 
+12-11 03:53:48.950  3583  3583 I SocialsDiag: comments sheet: on: opened 0, comment icons on the page now 0, closed by scrolling 0 (under 35% of the post showing), by a tap outside 0, page "home"
+12-11 03:53:48.950  3583  3583 I SocialsDiag: share sheet: on: opened 0, share icons in posts now 0; icons in the post on the screen: Instagram
+12-11 03:53:48.950  3583  3583 I SocialsDiag: caption tap: on, opened 0, no "more" found 0
+12-11 03:53:48.950  3583  3583 I SocialsDiag: 
+12-11 03:53:48.950  3583  3583 I SocialsDiag: == Instagram profile pictures
+12-11 03:53:48.950  3583  3583 I SocialsDiag: hold to see it big: opened 0, bigger picture 0, failed 0, pinched 0x (most 1.0x)
+12-11 03:53:48.950  3583  3583 I SocialsDiag:   profile pictures on the screen now: 0
+12-11 03:53:48.950  3583  3583 I SocialsDiag: 
+12-11 03:53:48.950  3583  3583 I SocialsDiag: == Instagram feed end
+12-11 03:53:48.950  3583  3583 I SocialsDiag: end: none | marker: -
+12-11 03:53:48.950  3583  3583 I SocialsDiag: made invisible on screen so far: 0, collapsed while still: 0, invisible now: 0
+12-11 03:53:48.950  3583  3583 I SocialsDiag: scroll anchoring: off (body none), guard on, blocked 0, shown again by the app 0, kept in place 0
+12-11 03:53:48.950  3583  3583 I SocialsDiag: post held in place: on, 0 times, 0 px in all | checked in 232 frames, awake, last activity 0 s ago
+12-11 03:53:48.950  3583  3583 I SocialsDiag: sound: nothing chosen yet, set by the app 0 times (0 with Instagram's button)
+12-11 03:53:48.950  3583  3583 I SocialsDiag: feed data: on, no feed data seen yet
+12-11 03:53:48.950  3583  3583 I SocialsDiag: video bar: no video in view
+12-11 03:53:48.950  3583  3583 I SocialsDiag: 1 posts on the page:
+12-11 03:53:48.950  3583  3583 I SocialsDiag:   0 shown 0,34 412x714  [no picture yet]
+12-11 03:53:48.950  3583  3583 I SocialsDiag: [end]
+12-11 03:53:49.521   521  2380 I ActivityTaskManager: START u0 {act=android.intent.action.VIEW dat=https://m.facebook.com/... flg=0x10000000 pkg=com.yali.socialsdetox cmp=com.yali.socialsdetox/.MainActivity} with LAUNCH_SINGLE_TASK from uid 2000 (BAL_ALLOW_PERMISSION) result code=3
+12-11 03:53:49.522   883   914 D WindowManagerShell: onActivityRestartAttempt: ComponentInfo{com.yali.socialsdetox/com.yali.socialsdetox.MainActivity}
+12-11 03:53:49.909  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Feature xr-spatial-tracking's parameters are ignored.", source:  (0)
+12-11 03:53:49.909  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'attribution-reporting'.", source:  (0)
+12-11 03:53:49.909  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'bluetooth'.", source:  (0)
+12-11 03:53:49.909  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'browsing-topics'.", source:  (0)
+12-11 03:53:49.909  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'compute-pressure'.", source:  (0)
+12-11 03:53:49.909  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'hid'.", source:  (0)
+12-11 03:53:49.909  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'interest-cohort'.", source:  (0)
+12-11 03:53:49.910  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'local-fonts'.", source:  (0)
+12-11 03:53:49.910  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'otp-credentials'.", source:  (0)
+12-11 03:53:49.910  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'payment'.", source:  (0)
+12-11 03:53:49.910  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'private-state-token-issuance'.", source:  (0)
+12-11 03:53:49.910  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'serial'.", source:  (0)
+12-11 03:53:49.910  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'shared-storage'.", source:  (0)
+12-11 03:53:49.910  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'shared-storage-select-url'.", source:  (0)
+12-11 03:53:49.910  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'private-state-token-redemption'.", source:  (0)
+12-11 03:53:49.910  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'usb'.", source:  (0)
+12-11 03:53:49.911  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'unload'.", source:  (0)
+12-11 03:53:49.911  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'xr-spatial-tracking'.", source:  (0)
+12-11 03:53:49.911  3583  3583 I chromium: [INFO:CONSOLE(0)] "Document-Policy HTTP header: Unrecognized document policy feature name include-js-call-stacks-in-crash-reports.", source: https://m.facebook.com/unified/login_via/app/?lid=0oPcWlFEYlGuLCWCX&lva_id=53493a98-6b31-4240-9611-44f28bf5277a&bn=Y29tLmFuZHJvaWQuY2hyb21l&lvafg=0&lvaar=0&tade=Q7fLBQJTWkNfGcTuTx15zEWlSxx0Rj9ImR%2F9vwxlkbzRW3ItY9vUmrkE4kHnvA3JMiCBSCBO1rxh7Wfohb51QLVPYLhy%2BGTeit%2BMzVtImb3K5RpVlIJZKavcNQ7brwisW8BdwRlBrw%3D%3D&lva_universal_aaid_exp=1&wtsid=rdr_0oPcWlFEYlGuLCWCX (0)
+12-11 03:53:50.204  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Feature xr-spatial-tracking's parameters are ignored.", source:  (0)
+12-11 03:53:50.205  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'attribution-reporting'.", source:  (0)
+12-11 03:53:50.205  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'bluetooth'.", source:  (0)
+12-11 03:53:50.205  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'compute-pressure'.", source:  (0)
+12-11 03:53:50.205  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'hid'.", source:  (0)
+12-11 03:53:50.205  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'interest-cohort'.", source:  (0)
+12-11 03:53:50.205  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'local-fonts'.", source:  (0)
+12-11 03:53:50.206  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'otp-credentials'.", source:  (0)
+12-11 03:53:50.206  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'payment'.", source:  (0)
+12-11 03:53:50.206  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'private-state-token-issuance'.", source:  (0)
+12-11 03:53:50.206  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'serial'.", source:  (0)
+12-11 03:53:50.206  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'shared-storage'.", source:  (0)
+12-11 03:53:50.206  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'shared-storage-select-url'.", source:  (0)
+12-11 03:53:50.206  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'private-state-token-redemption'.", source:  (0)
+12-11 03:53:50.206  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'usb'.", source:  (0)
+12-11 03:53:50.206  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'unload'.", source:  (0)
+12-11 03:53:50.206  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'xr-spatial-tracking'.", source:  (0)
+12-11 03:53:50.207  3583  3583 I chromium: [INFO:CONSOLE(0)] "Document-Policy HTTP header: Unrecognized document policy feature name include-js-call-stacks-in-crash-reports.", source: https://www.fbsbx.com/paid_ads_pixel/iframe/?tag_ids%5B0%5D=AW-1032622309&labels%5B0%5D=6c_qCJOa36MaEOWhsuwD&sub_categories_ints=-5707957657942219787&funnel_id=a44f6b86-5401-4891-b305-7f2c9ff1c4c1&caller=bloks&sem_pixel_category=33&is_remarketing&__cci=FQAREiIVABn1mwEC5ALSAvoCJC6KAz5ARkhKTE5QVFhcXmBiZGhqbHJ0eHqAAYIBhAGGAYgBigGMAYwDlAGWA5wBngGgAaQBuAHOAdIB2gLaAd4B4AHiAewC6gHsAe4B8AHyAfQB%2FgGAAoYClgKaAqACBIIDBgr4AgwOEBIWGBweICImKCosMDI2ODo8sgJCROoCZm5wdr4CfJoDjgGQAZQDwgKSAZYBmAGaAYQD5gKiAcgCugKoAawBrgGwAbIBtAHOAroBvgHWAsABwgHKAsYByAHKAcwBzALQAdQB2AHoAoYD1ALyAvAC5AH8AugB%2BAH6AeAC%2FAGKAsYCjAKOApAC2AKcA5gCogIYDEZhY2Vib29rSG9zdBgBbRgXWFdlYkxpdGVMb2dpbkNvbnRyb2xsZXIA.AasPNxwtFydhmmt4drfkNKDBP0JeWlOw80lRe65ccz8OkrAE (0)
+12-11 03:53:50.378  3583  3583 I chromium: [INFO:CONSOLE(74)] "Uncaught TypeError: Cannot read properties of undefined (reading 'getElementsByTagName')", source: https://z-m-static.xx.fbcdn.net/rsrc.php/v4iczx4/yh/l/en_US-j/rWmlJZSdnJB.js (74)
+12-11 03:54:14.956  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Feature xr-spatial-tracking's parameters are ignored.", source:  (0)
+12-11 03:54:14.956  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'attribution-reporting'.", source:  (0)
+12-11 03:54:14.956  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'bluetooth'.", source:  (0)
+12-11 03:54:14.956  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'browsing-topics'.", source:  (0)
+12-11 03:54:14.957  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'compute-pressure'.", source:  (0)
+12-11 03:54:14.957  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'hid'.", source:  (0)
+12-11 03:54:14.957  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'interest-cohort'.", source:  (0)
+12-11 03:54:14.957  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'local-fonts'.", source:  (0)
+12-11 03:54:14.958  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'otp-credentials'.", source:  (0)
+12-11 03:54:14.958  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'payment'.", source:  (0)
+12-11 03:54:14.958  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'private-state-token-issuance'.", source:  (0)
+12-11 03:54:14.958  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'serial'.", source:  (0)
+12-11 03:54:14.958  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'shared-storage'.", source:  (0)
+12-11 03:54:14.958  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'shared-storage-select-url'.", source:  (0)
+12-11 03:54:14.958  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'private-state-token-redemption'.", source:  (0)
+12-11 03:54:14.958  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'usb'.", source:  (0)
+12-11 03:54:14.958  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'unload'.", source:  (0)
+12-11 03:54:14.958  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'xr-spatial-tracking'.", source:  (0)
+12-11 03:54:14.958  3583  3583 I chromium: [INFO:CONSOLE(0)] "Document-Policy HTTP header: Unrecognized document policy feature name include-js-call-stacks-in-crash-reports.", source: https://m.facebook.com/unified/login_via/app/?wtsid=rdr_1KwtUy8eGlOH0PGlu&lid=0cfWIcebKCJozrqD2&lva_id=e76d700e-bf0a-4442-abb9-2a14baf00499&bn=Y29tLmFuZHJvaWQuY2hyb21l&lvafg=0&lvaar=0&tade=Q7fLBQLuBWaFiB%2FwJXfaLmYxvksiy9vMtCxbtU8A3Ud5Jmy98OZfPEhgm%2Fb%2BZ0aaW16IuBw7fHyyGDT3Hd6MfjauwqGQ32ZgilSVyBBHWRdwhXw7mgLv5m%2B%2B%2FA6ppNJNR%2BdCBwatWg%3D%3D&lva_universal_aaid_exp=1 (0)
+12-11 03:54:15.124  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Feature xr-spatial-tracking's parameters are ignored.", source:  (0)
+12-11 03:54:15.124  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'attribution-reporting'.", source:  (0)
+12-11 03:54:15.124  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'bluetooth'.", source:  (0)
+12-11 03:54:15.124  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'compute-pressure'.", source:  (0)
+12-11 03:54:15.124  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'hid'.", source:  (0)
+12-11 03:54:15.125  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'interest-cohort'.", source:  (0)
+12-11 03:54:15.125  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'local-fonts'.", source:  (0)
+12-11 03:54:15.125  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'otp-credentials'.", source:  (0)
+12-11 03:54:15.125  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'payment'.", source:  (0)
+12-11 03:54:15.125  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'private-state-token-issuance'.", source:  (0)
+12-11 03:54:15.125  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'serial'.", source:  (0)
+12-11 03:54:15.125  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'shared-storage'.", source:  (0)
+12-11 03:54:15.125  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'shared-storage-select-url'.", source:  (0)
+12-11 03:54:15.125  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'private-state-token-redemption'.", source:  (0)
+12-11 03:54:15.125  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'usb'.", source:  (0)
+12-11 03:54:15.126  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'unload'.", source:  (0)
+12-11 03:54:15.126  3583  3583 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'xr-spatial-tracking'.", source:  (0)
+12-11 03:54:15.126  3583  3583 I chromium: [INFO:CONSOLE(0)] "Document-Policy HTTP header: Unrecognized document policy feature name include-js-call-stacks-in-crash-reports.", source: https://www.fbsbx.com/paid_ads_pixel/iframe/?tag_ids%5B0%5D=AW-1032622309&labels%5B0%5D=6c_qCJOa36MaEOWhsuwD&sub_categories_ints=-5707957657942219787&funnel_id=67bc9c63-6d3d-4f3d-9bcd-dd39ff8d6f2f&caller=bloks&sem_pixel_category=33&is_remarketing&__cci=FQAREiIVABn1mwEC5ALSAvoCJC6KAz5ARkhKTE5QVFhcXmBiZGhqbHJ0eHqAAYIBhAGGAYgBigGMAYwDlAGWA5wBngGgAaQBuAHOAdIB2gLaAd4B4AHiAewC6gHsAe4B8AHyAfQB%2FgGAAoYClgKaAqACBIIDBgr4AgwOEBIWGBweICImKCosMDI2ODo8sgJCROoCZm5wdr4CfJoDjgGQAZQDwgKSAZYBmAGaAYQD5gKiAcgCugKoAawBrgGwAbIBtAHOAroBvgHWAsABwgHKAsYByAHKAcwBzALQAdQB2AHoAoYD1ALyAvAC5AH8AugB%2BAH6AeAC%2FAGKAsYCjAKOApAC2AKcA5gCogIYDEZhY2Vib29rSG9zdBgBbRgXWFdlYkxpdGVMb2dpbkNvbnRyb2xsZXIA.AasPNxwtFydhmmt4drfkNKDBP0JeWlOw80lRe65ccz8OkvZ8 (0)
+12-11 03:54:15.350  3583  3583 I chromium: [INFO:CONSOLE(74)] "Uncaught TypeError: Cannot read properties of undefined (reading 'getElementsByTagName')", source: https://z-m-static.xx.fbcdn.net/rsrc.php/v4iczx4/yh/l/en_US-j/rWmlJZSdnJB.js (74)
