@@ -4419,7 +4419,9 @@
       var rule = R().doubleTapLike;
       var begun = start;
       start = null;
-      if (!rule || !active(rule) || !onPage(rule, S.lastPage) || !begun || e.touches.length || e.changedTouches.length !== 1) {
+      // a tap that closed a comments/share sheet (and the next one right after) likes nothing
+      if (!rule || !active(rule) || !onPage(rule, S.lastPage) || !begun || e.touches.length || e.changedTouches.length !== 1 ||
+          Date.now() < CS.swallowUntil) {
         last = null;
         return;
       }
@@ -6377,21 +6379,24 @@
   // Dec 10). In the sheet's own page (cfg.sheet) the comments page's back button closes the sheet
   // (on the page it opened with). Filters: "commentsSheet": {"onlyPages": [...], "icons": [...],
   // "links": [...], "back": [...]}; absent = off.
-  var CS = { opened: 0, shared: 0, last: '', log: [], open: null, media: null, raf: 0, left: 0, sheetTop: null };
+  var CS = { opened: 0, shared: 0, last: '', log: [], open: null, media: null, raf: 0, left: 0, sheetTop: null,
+    tapped: 0, swallowUntil: 0 };
   function csNote(msg) {
     CS.log.push(new Date().toTimeString().slice(0, 8) + ' ' + msg);
     if (CS.log.length > 6) CS.log.shift();
   }
 
   function setupCommentsSheet() {
+    setupSheetTapOutside();
     window.addEventListener('click', function (e) {
       var rule = R().commentsSheet;
       if (!rule || !active(rule) || cfg.mini || cfg.sheet) return;
-      if (!onPage(rule, S.lastPage || pageOf(location.pathname))) return;
-      var t = e.target;
+      var page = S.lastPage || pageOf(location.pathname), t = e.target;
+      if (t && t.nodeType === 3) t = t.parentElement;
       if (!t || !t.closest) return;
       var hit = csHit(t, rule);
       if (!hit) return;
+      if (!onPage(rule, page)) { csNote('comment button on page "' + page + '" (' + location.pathname + '): left to Instagram'); return; }
       var url = csUrl(hit);
       if (!url) { csNote('comment button, but no post link found: left to Instagram'); return; }
       e.preventDefault();
@@ -6402,7 +6407,7 @@
       CS.opened++;
       CS.last = url;
       csNote('opened ' + url.replace(/^https?:\/\/[^\/]+/, '') + (bottom != null ? ', media ends at ' + bottom : ''));
-      CS.open = { media: CS.media, art: hit.closest('article'), code: csCode(url.replace(/\/comments\/$/, '/')),
+      CS.open = { media: CS.media, art: csPostBox(hit), code: csCode(url.replace(/\/comments\/$/, '/')),
         sheetTop: bottom, touched: false, at: Date.now() };
       CS.sheetTop = bottom;
       post({ type: 'openComments', url: url, mediaBottom: bottom });
@@ -6412,12 +6417,12 @@
       var rule = R().shareSheet;
       if (!rule || !active(rule) || cfg.mini || cfg.sheet) return;
       var page = S.lastPage || pageOf(location.pathname);
-      if (!onPage(rule, page)) return;
       var t = e.target;
       if (t && t.nodeType === 3) t = t.parentElement;
       if (!t || !t.closest) return;
       var hit = shareHit(t, rule);
       if (!hit || (!hit.closest('article') && page !== 'post' && page !== 'reel')) return;
+      if (!onPage(rule, page)) { csNote('share button on page "' + page + '" (' + location.pathname + '): left to Instagram'); return; }
       var code = csPostCode(hit);
       if (!code) { csNote('share button, but no post link found: left to Instagram'); return; }
       e.preventDefault();
@@ -6427,7 +6432,7 @@
       try { bottom = csShowMedia(hit); } catch (err) { noteError('shareSheet', err); }
       CS.shared++;
       csNote('share opened for /p/' + code + '/' + (bottom != null ? ', media ends at ' + bottom : ''));
-      CS.open = { media: CS.media, art: hit.closest('article'), code: code, sheetTop: bottom, touched: false, at: Date.now() };
+      CS.open = { media: CS.media, art: csPostBox(hit), code: code, sheetTop: bottom, touched: false, at: Date.now() };
       CS.sheetTop = bottom;
       post({ type: 'openComments', url: location.origin + '/p/' + code + '/', mediaBottom: bottom, kind: 'share' });
     }, true);
@@ -6440,6 +6445,45 @@
         try { csPast(); } catch (err) { noteError('commentsSheet', err); }
       });
     }, { passive: true });
+  }
+
+  // A tap on the page above an open sheet (the post, its video, the top bar) closes the sheet and
+  // does nothing else, as a tap outside a sheet does in iOS apps (Yali, Dec 11: "they should also
+  // go away when I tap somewhere outside of them"). A tap = one finger, lifted within 400 ms
+  // (a held profile picture opens at 450), moved ≤ 10 px, the page not scrolled meanwhile, and put
+  // down after the sheet opened. The page gets no click from it (touchend's default prevented, and
+  // any click, mousedown or mouseup in the next 700 ms is swallowed); a drag still scrolls the feed
+  // as before. "commentsSheet": {"tapOutside": false} turns it off. Since 591.
+  function setupSheetTapOutside() {
+    var tap = null;
+    window.addEventListener('touchstart', function (e) {
+      var p = e.touches && e.touches[0];
+      tap = CS.open && p && e.touches.length === 1 ? { x: p.clientX, y: p.clientY, at: Date.now(), y0: window.scrollY || 0 } : null;
+    }, { passive: true, capture: true });
+    window.addEventListener('touchmove', function (e) {
+      var p = e.touches && e.touches[0];
+      if (tap && (!p || e.touches.length > 1 || Math.abs(p.clientX - tap.x) > 10 || Math.abs(p.clientY - tap.y) > 10)) tap = null;
+    }, { passive: true, capture: true });
+    window.addEventListener('touchcancel', function () { tap = null; }, { passive: true, capture: true });
+    window.addEventListener('touchend', function (e) {
+      var t = tap, o = CS.open, rule = R().commentsSheet || {};
+      tap = null;
+      if (!t || !o || rule.tapOutside === false || (e.touches && e.touches.length)) return;
+      if (t.at < o.at || Date.now() - t.at > 400 || Math.abs((window.scrollY || 0) - t.y0) > 10) return;
+      if (PP.fired || document.getElementById('detox-pp')) return;
+      if (e.cancelable) e.preventDefault();   // no click from this tap
+      CS.swallowUntil = Date.now() + 700;
+      CS.tapped++;
+      csLeave('tapped outside the sheet');
+    }, { passive: false, capture: true });
+    ['click', 'mousedown', 'mouseup'].forEach(function (type) {
+      window.addEventListener(type, function (e) {
+        if (Date.now() > CS.swallowUntil) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+      }, true);
+    });
   }
 
   // While a post's sheet is open, the feed above it still scrolls. Once less than `leaveAt` (35%)
@@ -6472,6 +6516,8 @@
       var links = qsa('article a[href*="/' + o.code + '"]');
       for (var i = 0; i < links.length && !art; i++) if (csCode(links[i].getAttribute('href')) === o.code) art = links[i].closest('article');
     }
+    // the post's own page, drawn without an article: its biggest photo or video
+    if (!art && o.code && csCode(location.pathname) === o.code && !qsa('article').length && csBiggest(document.body)) art = document.body;
     if (!art) return null;
     o.art = art;
     o.media = csBiggest(art);
@@ -6546,9 +6592,21 @@
     return code;
   }
 
+  // the post around a tapped control: its article, else the smallest box around the control that
+  // holds a photo or video of 150 px or more (a post opened on its own page may not be drawn in
+  // an article; since 591)
+  function csPostBox(hit) {
+    var art = hit.closest('article');
+    if (art) return art;
+    for (var a = hit.parentElement, d = 0; a && a !== document.body && a !== document.documentElement && d < 16; a = a.parentElement, d++) {
+      if (csBiggest(a)) return a;
+    }
+    return null;
+  }
+
   // the post's photo or video scrolled up to just under the top bar; where it ends (CSS px)
   function csShowMedia(hit) {
-    var art = hit.closest('article');
+    var art = csPostBox(hit);
     CS.media = null;
     if (!art) return null;
     var best = csBiggest(art);
@@ -6756,8 +6814,10 @@
     list(R().commentsSheet.icons).forEach(function (sel) { icons += qsa(sel).length; });
     var at = R().commentsSheet.leaveAt == null ? 0.35 : +R().commentsSheet.leaveAt;
     return 'on: opened ' + CS.opened + (CS.last ? ' (last ' + CS.last.replace(/^https?:\/\/[^\/]+/, '') + ')' : '') +
-      ', comment icons on the page now ' + icons + ', closed by scrolling ' + CS.left +
+      ', comment icons on the page now ' + icons + ', closed by scrolling ' + (CS.left - CS.tapped) +
       (at > 0 ? ' (under ' + Math.round(at * 100) + '% of the post showing)' : ' (off)') +
+      ', by a tap outside ' + CS.tapped + (R().commentsSheet.tapOutside === false ? ' (off)' : '') +
+      ', page "' + (S.lastPage || pageOf(location.pathname)) + '"' +
       (CS.open ? ', open now (sheet top ' + CS.open.sheetTop + ', finger on the feed since: ' + (CS.open.touched ? 'yes' : 'no') + ')' : '') +
       (CS.log.length ? '; latest: ' + CS.log.join(' | ') : '');
   }

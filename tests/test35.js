@@ -102,13 +102,24 @@ function setup(opts) {
     end.changedTouches = [t];
     (el || doc.body).dispatchEvent(end);
   }
+  // a finger that scrolls the feed (moves 40 px): not a tap, so an open sheet isn't closed by it
+  function drag(el) {
+    const at = (type, y) => {
+      const ev = new win.Event(type, { bubbles: true, cancelable: true });
+      const t = { clientX: 200, clientY: y, target: el || doc.body };
+      ev.touches = type === 'touchend' ? [] : [t];
+      ev.changedTouches = [t];
+      (el || doc.body).dispatchEvent(ev);
+    };
+    at('touchstart', 300); at('touchmove', 260); at('touchend', 260);
+  }
   async function scrollTo(y) {
     scrollY = y;
     win.dispatchEvent(new win.Event('scroll'));
     await sleep(60);
   }
   const type = () => (win.navigator.audioSession ? win.navigator.audioSession.type : 'none');
-  return { win, doc, $, posts, plays, scrolls, click, touch, scrollTo, sets, type, setY: (y) => { scrollY = y; },
+  return { win, doc, $, posts, plays, scrolls, click, touch, drag, scrollTo, sets, type, setY: (y) => { scrollY = y; },
     opened: () => posts.filter((m) => m && m.type === 'openComments'), closes: () => posts.filter((m) => m && m.type === 'closeComments').length };
 }
 
@@ -134,7 +145,7 @@ const FEED_AT = { v: rect(300, 491, 0, VW), media: rect(300, 491, 0, VW), art: r
     await t.scrollTo(250 + 400);
     ok(t.closes() === 0, "the page moving without a finger on the feed (Instagram's or the app's own scroll): stays");
     await t.scrollTo(250);
-    t.touch();
+    t.drag();
     await t.scrollTo(250 + 200);
     ok(t.closes() === 0, 'scrolled 200 px with a finger: most of the video still shows above the sheet, stays');
     await t.scrollTo(250 + 400);
@@ -149,7 +160,7 @@ const FEED_AT = { v: rect(300, 491, 0, VW), media: rect(300, 491, 0, VW), art: r
     t.click(t.$('cpath'));
     t.win.__detox.csSheet(541);
     await sleep(450);
-    t.touch();
+    t.drag();
     await t.scrollTo(250 - 150);
     ok(t.closes() === 1, 'opened again, scrolled back up 150 px: stays');
     await t.scrollTo(250 - 400);
@@ -160,7 +171,7 @@ const FEED_AT = { v: rect(300, 491, 0, VW), media: rect(300, 491, 0, VW), art: r
     t.click(t.$('cpath'));
     t.win.__detox.csSheet(60);
     await sleep(450);
-    t.touch();
+    t.drag();
     await t.scrollTo(250 + 600);
     ok(t.closes() === 2, 'the sheet dragged up over the whole feed: nothing judged');
     t.win.__detox.csSheet(541);
@@ -172,7 +183,7 @@ const FEED_AT = { v: rect(300, 491, 0, VW), media: rect(300, 491, 0, VW), art: r
     t.click(t.$('cpath'));
     t.win.__detox.csClosed();
     await sleep(450);
-    t.touch();
+    t.drag();
     await t.scrollTo(250 + 600);
     ok(t.closes() === 3, 'after the app says the sheet closed, scrolling sends nothing');
 
@@ -181,7 +192,7 @@ const FEED_AT = { v: rect(300, 491, 0, VW), media: rect(300, 491, 0, VW), art: r
     t.click(t.$('cpath'));
     t.win.__detox.csSheet(541);
     await sleep(450);
-    t.touch();
+    t.drag();
     t.$('art').remove();
     await t.scrollTo(260);
     ok(t.closes() === 4 && /no longer on the page/.test(t.win.__detox.diagnose()), 'the post gone from the page: closes');
@@ -194,7 +205,7 @@ const FEED_AT = { v: rect(300, 491, 0, VW), media: rect(300, 491, 0, VW), art: r
     t.click(t.$('cpath'));
     t.win.__detox.csSheet(541);
     await sleep(450);
-    t.touch();
+    t.drag();
     await t.scrollTo(250 + 600);
     ok(t.opened().length === 1 && t.closes() === 0, '"leaveAt": 0 in the filters: the sheet stays');
   }
