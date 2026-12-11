@@ -1768,6 +1768,9 @@
         }
         line('comment translation: ' + trDescribe());
         line('playback in feeds: ' + nfpDescribe());
+        var sst = document.getElementById('detox-site-style');
+        line('site style from the filters: ' + (sst ? (sst.isConnected ? 'in page, ' : 'detached, ') + sst.textContent.length + ' chars' : 'none'));
+        ytsDescribe().forEach(line);
         if (vlog.length) { line('page video log (latest):'); vlog.slice(-25).forEach(function (e) { line('  ' + e); }); }
       });
 
@@ -6917,8 +6920,112 @@
     return out.length ? out.join(', ') : 'no short texts after it';
   }
 
+  // ------------------------------------------------------------ a site's own extra style
+  // "style" in a site's filters (a CSS string, or a list of rules): added to its pages as it is,
+  // so a part of a site can be restyled with a filter update, without a new build (first for
+  // YouTube's search list, Yali, Dec 11). A child of <html>, so a site replacing <head> keeps it.
+  // Since 601.
+  function siteStyle() {
+    var css = R().style;
+    if (Array.isArray(css)) css = css.join('\n');
+    if (!css || typeof css !== 'string') return;
+    var st = document.createElement('style');
+    st.id = 'detox-site-style';
+    st.textContent = css;
+    document.documentElement.appendChild(st);
+  }
+
+  // ------------------------------------------------------------ YouTube: the search list, recorded for the diagnostics
+  // The list of past searches and suggestions that opens under YouTube's search box looks old
+  // next to YouTube's app (Yali, Dec 11: "looks like 2010 internet"). Its markup isn't known yet,
+  // and it closes when Settings opens, so whenever a search box is focused or typed in, what's
+  // under it is recorded 600 ms later: the box and its ancestors, what's at points down the screen
+  // with their styles, and the outline of the box holding those points. Texts are given as lengths
+  // only (they're your past searches). Copy diagnostics shows the last one. Since 601.
+  var YTS = { n: 0, at: '', lines: [], timer: 0 };
+  function setupSearchRecord() {
+    function soon(e) {
+      if (!ytsInput(e.target)) return;
+      clearTimeout(YTS.timer);
+      YTS.timer = setTimeout(function () { try { ytsRecord(); } catch (err) { noteError('searchList', err); } }, 600);
+    }
+    document.addEventListener('focusin', soon, true);
+    document.addEventListener('input', soon, true);
+  }
+  function ytsInput(el) {
+    return !!el && el.tagName === 'INPUT' && /^(search|text)?$/i.test(el.getAttribute('type') || '');
+  }
+  function ytsBox(el) {
+    var r = el.getBoundingClientRect();
+    return Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height);
+  }
+  function ytsCss(el, props) {
+    var cs = getComputedStyle(el);
+    return props.map(function (p) { return p + ':' + String(cs.getPropertyValue(p) || '').slice(0, 48); }).join('; ');
+  }
+  function ytsText(el) {
+    var t = '';
+    for (var c = el.firstChild; c; c = c.nextSibling) if (c.nodeType === 3) t += c.nodeValue;
+    t = norm(t);
+    return t ? ' (text ' + t.length + ')' : '';
+  }
+  var YTS_ROW = ['font-size', 'font-family', 'font-weight', 'line-height', 'color', 'background-color', 'padding', 'margin',
+    'border-bottom', 'border-radius', 'display', 'align-items', 'height'];
+  function ytsRecord() {
+    var input = document.activeElement;
+    if (!ytsInput(input)) return;
+    var out = [], vw = window.innerWidth || 390, vh = window.innerHeight || 800;
+    out.push('input ' + sig(input) + ' ' + ytsBox(input) + ', typed ' + (input.value || '').length + ' chars | ' +
+      ytsCss(input, ['font-size', 'font-family', 'color', 'background-color', 'border-radius', 'padding', 'height']));
+    for (var a = input.parentElement, d = 0; a && a !== document.documentElement && d < 10; a = a.parentElement, d++) {
+      out.push('  up ' + d + ': ' + sig(a) + ' ' + ytsBox(a) + ' | ' + ytsCss(a, ['position', 'display', 'background-color', 'z-index']));
+    }
+    // the first five points under the box that land on something (the list's top rows) decide
+    // which box is outlined
+    var ir = input.getBoundingClientRect(), hits = [], points = 0;
+    for (var y = Math.round(ir.bottom) + 24; y < vh - 20 && points < 9; y += 52, points++) {
+      var el = null;
+      try { el = document.elementFromPoint(vw / 2, y); } catch (err) { el = null; }
+      if (!el) continue;
+      if (el !== document.body && el !== document.documentElement && hits.length < 5) hits.push(el);
+      out.push('point y ' + y + ': ' + sig(el) + ytsText(el) + ' ' + ytsBox(el) + ' | ' + ytsCss(el, YTS_ROW));
+      for (var b = el.parentElement, k = 0; b && b !== document.body && k < 4; b = b.parentElement, k++) {
+        out.push('    up ' + k + ': ' + sig(b) + ' ' + ytsBox(b) + ' | ' + ytsCss(b, YTS_ROW));
+      }
+    }
+    // the box holding every point (not the body): its outline, with the row parts' sizes
+    var box = hits[0] || null;
+    while (box && box !== document.body && !hits.every(function (h) { return box.contains(h); })) box = box.parentElement;
+    if (box && box !== document.body && box !== document.documentElement) {
+      out.push('the box holding them: ' + sig(box) + ' ' + ytsBox(box) + ' | ' + ytsCss(box, ['position', 'top', 'background-color', 'overflow', 'z-index']));
+      var n = 0;
+      (function walk(el, depth) {
+        if (n >= 80) return;
+        n++;
+        out.push(new Array(depth + 2).join('  ') + sig(el) + ytsText(el) + ' ' + ytsBox(el));
+        if (el.tagName.toLowerCase() === 'svg' || depth > 12) return;
+        var kids = el.children;
+        for (var i = 0; i < kids.length; i++) {
+          if (i === 3 && kids.length > 4) { out.push(new Array(depth + 3).join('  ') + '… ' + (kids.length - 3) + ' more'); break; }
+          walk(kids[i], depth + 1);
+        }
+      })(box, 0);
+    } else {
+      out.push('no box holds the first points (' + hits.length + ' of them)');
+    }
+    YTS.n++;
+    YTS.at = new Date().toTimeString().slice(0, 8) + ' on ' + location.pathname;
+    YTS.lines = out;
+  }
+  function ytsDescribe() {
+    if (!YTS) return ['search list: not set up on this page'];
+    return YTS.n ? ['search list: recorded ' + YTS.n + 'x, last at ' + YTS.at].concat(YTS.lines.map(function (l) { return '  ' + l; }))
+      : ['search list: not recorded yet (tap YouTube\'s search first)'];
+  }
+
   // ------------------------------------------------------------ wiring
   if (redirect(location.href, true)) return;
+  if (!cfg.mini) { try { siteStyle(); } catch (e) { noteError('style', e); } }
 
   ['pushState', 'replaceState'].forEach(function (name) {
     var orig = history[name];
@@ -6952,6 +7059,7 @@
   if (S.site === 'instagram' && cfg.sheet && cfg.share) setupShareSheetPage();
   if (S.site === 'instagram' && !cfg.mini) setupExpandCaption();
   if (S.site === 'youtube' && !cfg.mini) setupCommentTranslate();
+  if (S.site === 'youtube' && !cfg.mini) setupSearchRecord();
   if (R().skipStoryAds) {
     setInterval(function () { if (S.lastPage === 'stories' && !document.hidden) runStoryAds('stories'); }, 1000);
   }
