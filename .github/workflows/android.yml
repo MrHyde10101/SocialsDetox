@@ -38,11 +38,15 @@ jobs:
       - name: Signing key
         env:
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          if [ -n "$ANDROID_KEYSTORE_B64" ]; then
-            echo "$ANDROID_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/socials.p12"
+          PASS=$(printf '%s' "$ANDROID_KEYSTORE_PASSWORD" | tr -d ' \r\n')
+          if [ -n "$ANDROID_KEYSTORE_B64" ] && printf '%s' "$ANDROID_KEYSTORE_B64" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/socials.p12" 2>/dev/null \
+             && keytool -list -keystore "$RUNNER_TEMP/socials.p12" -storetype PKCS12 -storepass "$PASS" -alias socials >/dev/null 2>&1; then
             echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/socials.p12" >> "$GITHUB_ENV"
             echo "Signing with the Socials key"
+          elif [ -n "$ANDROID_KEYSTORE_B64" ]; then
+            echo "::warning::The ANDROID_KEYSTORE_B64 / ANDROID_KEYSTORE_PASSWORD secrets don't open: signed with a one-off debug key"
           else
             echo "::warning::No ANDROID_KEYSTORE_B64 secret: signed with a one-off debug key (the next APK won't install over this one)"
           fi

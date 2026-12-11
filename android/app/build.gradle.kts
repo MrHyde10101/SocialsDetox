@@ -14,7 +14,7 @@ val copySharedAssets by tasks.registering(Copy::class) {
 
 // CI passes these; a local build without them is signed with the debug key.
 val keystorePath: String? = System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlank() && file(it).exists() }
-val keystorePassword: String? = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+val keystorePassword: String? = System.getenv("ANDROID_KEYSTORE_PASSWORD")?.filterNot { it.isWhitespace() }
 val buildNumber = (System.getenv("BUILD_NUMBER") ?: "1").toIntOrNull() ?: 1
 
 android {
