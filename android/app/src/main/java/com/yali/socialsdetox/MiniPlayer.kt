@@ -51,6 +51,8 @@ object MiniPlayer {
                 state?.started = true
                 cover?.visibility = View.GONE
             }
+            // its video ended and stays there (autoplay next video off): the button shows "play"
+            if (type == "miniState") showPaused(body.optBoolean("paused"))
             return true
         }
         if (h === parked) {
@@ -202,9 +204,13 @@ object MiniPlayer {
 
     private fun toggle(a: MainActivity) {
         a.evaluate(holder?.web, "window.__detox ? window.__detox.miniToggle() : 'none'") { result ->
-            state?.paused = result == "paused"
-            playIcon?.setImageResource(if (state?.paused == true) R.drawable.ic_play_arrow else R.drawable.ic_pause)
+            showPaused(result == "paused")
         }
+    }
+
+    private fun showPaused(paused: Boolean) {
+        state?.paused = paused
+        playIcon?.setImageResource(if (state?.paused == true) R.drawable.ic_play_arrow else R.drawable.ic_pause)
     }
 
     // MARK: - The floating box

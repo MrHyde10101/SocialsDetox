@@ -17,6 +17,8 @@ data class Prefs(
     val blockAds: Boolean = true,
     /** Keep a playing YouTube video's sound going when you leave the app (the iPhone app's old name). */
     val pip: Boolean = true,
+    /** YouTube goes on to the next video by itself when one ends. */
+    val autoplayNext: Boolean = false,
     /** Instagram's home feed: at most this many posts (0 = no limit). */
     val feedMax: Int = 0,
     /** Facebook's home feed: at most this many posts (0 = no limit). */
@@ -30,6 +32,7 @@ data class Prefs(
         .put("subscriptionShorts", subscriptionShorts)
         .put("blockAds", blockAds)
         .put("pip", pip)
+        .put("autoplayNext", autoplayNext)
         .put("miniPlayer", true)
         .put("edgeToEdge", false)
         .put("feedMax", feedMax)
@@ -44,6 +47,7 @@ data class Prefs(
         "subscriptionShorts" -> subscriptionShorts
         "blockAds" -> blockAds
         "pip" -> pip
+        "autoplayNext" -> autoplayNext
         "miniPlayer" -> true
         else -> false
     }
@@ -66,6 +70,7 @@ data class Prefs(
                     subscriptionShorts = o.optBoolean("subscriptionShorts", d.subscriptionShorts),
                     blockAds = o.optBoolean("blockAds", d.blockAds),
                     pip = o.optBoolean("pip", d.pip),
+                    autoplayNext = o.optBoolean("autoplayNext", d.autoplayNext),
                     feedMax = o.optInt("feedMax", d.feedMax),
                     fbFeedMax = o.optInt("fbFeedMax", d.fbFeedMax)
                 )

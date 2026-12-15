@@ -90,6 +90,7 @@ object SettingsDialog {
         toggle("Reels from people I follow", p.followedReels) { x, on -> x.copy(followedReels = on) }
         toggle("Explore grid", p.exploreGrid) { x, on -> x.copy(exploreGrid = on) }
         section("YouTube")
+        toggle("Autoplay next video", p.autoplayNext) { x, on -> x.copy(autoplayNext = on) }
         toggle("Shorts from my subscriptions", p.subscriptionShorts) { x, on -> x.copy(subscriptionShorts = on) }
         toggle("Keep the sound playing when I leave the app", p.pip) { x, on -> x.copy(pip = on) }
         section("Facebook")

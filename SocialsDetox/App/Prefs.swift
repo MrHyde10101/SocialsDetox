@@ -17,6 +17,9 @@ struct Prefs: Codable, Equatable {
     /// Keep a playing YouTube video's sound going when you leave the app (no Picture in Picture
     /// since build 231; the old name keeps the stored choice).
     var pip = true
+    /// YouTube goes on to the next video by itself when one ends. Off: it stops there and shows the
+    /// other videos to pick from (Yali, Dec 15).
+    var autoplayNext = false
     /// Shrink YouTube videos into the floating in-app mini player. Always on since build 331 (Yali
     /// removed the setting); still sent to the page script, and an old stored "off" is ignored.
     let miniPlayer = true
@@ -42,6 +45,7 @@ struct Prefs: Codable, Equatable {
         subscriptionShorts = try c.decodeIfPresent(Bool.self, forKey: .subscriptionShorts) ?? d.subscriptionShorts
         blockAds = try c.decodeIfPresent(Bool.self, forKey: .blockAds) ?? d.blockAds
         pip = try c.decodeIfPresent(Bool.self, forKey: .pip) ?? d.pip
+        autoplayNext = try c.decodeIfPresent(Bool.self, forKey: .autoplayNext) ?? d.autoplayNext
         edgeToEdge = try c.decodeIfPresent(Bool.self, forKey: .edgeToEdge) ?? d.edgeToEdge
         feedMax = try c.decodeIfPresent(Int.self, forKey: .feedMax) ?? d.feedMax
         fbFeedMax = try c.decodeIfPresent(Int.self, forKey: .fbFeedMax) ?? d.fbFeedMax
@@ -68,6 +72,6 @@ struct Prefs: Codable, Equatable {
     var dict: [String: Bool] {
         ["followedReels": followedReels, "exploreGrid": exploreGrid, "followingOnly": followingOnly,
          "subscriptionShorts": subscriptionShorts,
-         "blockAds": blockAds, "pip": pip, "miniPlayer": miniPlayer, "edgeToEdge": edgeToEdge]
+         "blockAds": blockAds, "pip": pip, "autoplayNext": autoplayNext, "miniPlayer": miniPlayer, "edgeToEdge": edgeToEdge]
     }
 }

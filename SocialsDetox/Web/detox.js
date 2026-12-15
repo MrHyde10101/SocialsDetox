@@ -1350,6 +1350,260 @@
   }
   if (S.site === 'youtube' && !cfg.mini) setupNoFeedPlayback();
 
+  // ---- YouTube: autoplay next video, on or off (Settings; off unless you turn it on)
+  // Off (Yali, Dec 15: "when a video ends, it should just show the next video options"): the video
+  // stops at its end and the page stays as it is, with YouTube's own list of other videos. On:
+  // YouTube carries on with the next video by itself, as it does everywhere else. Four layers:
+  //  1. YouTube's data for a video page says whether its own autoplay switch starts on ("enabled"):
+  //     it's set to match Settings before YouTube reads it.
+  //  2. The switch in YouTube's player, if it still stands the other way, is tapped (YouTube is known
+  //     to turn it back on by itself). If you tap it yourself, Settings follows.
+  //  3. A countdown to the next video that appears anyway is cancelled.
+  //  4. Whatever YouTube does, a video that comes up by itself after one has ended doesn't play until
+  //     you tap it. This is the one that doesn't depend on YouTube's markup. It's also what stops
+  //     a playlist, which YouTube moves along whatever its switch says: the next one opens, paused.
+  // In fullscreen the video leaves it at the end, so the list can be seen.
+  // Filters: "youtube": {"autoplayNext": {"toggle": [selectors], "cancel": [texts]}}; absent = the
+  // ones below, false = left to YouTube.
+  var AP = { id: null, src: '', endedAt: 0, tapUntil: 0, pickAt: 0, pickOn: null, touch: null, touchAt: 0, own: false, timer: 0,
+             taps: 0, tappedAt: 0, tapFor: '', userAt: 0, ends: 0, held: 0, cancelled: 0, seen: 0, set: 0, log: [] };
+  var AP_TOGGLE = ['.ytm-autonav-toggle-button-container', '[class*="autonav-toggle"]', '[class*="autonav"][aria-pressed]', '[class*="autonav"][aria-checked]'];
+  var AP_CANCEL = ['Cancel', 'ביטול', 'בטל'];
+  var AP_PLAYER = '#player-container-id, .player-container, ytm-player, #player, .html5-video-player';
+  function apNote(msg) {
+    AP.log.push(new Date().toTimeString().slice(0, 8) + ' ' + msg);
+    if (AP.log.length > 8) AP.log.shift();
+    vl('autoplay next: ' + msg);
+  }
+  function apRule() {
+    var rule = R().autoplayNext;
+    return rule === false ? null : (rule && typeof rule === 'object' ? rule : {});
+  }
+  // true: on, false: off, null: not the app's business
+  function apWant() {
+    return typeof S.prefs.autoplayNext === 'boolean' && apRule() ? S.prefs.autoplayNext : null;
+  }
+  function apDisarm() { AP.id = null; clearInterval(AP.timer); }
+  function apBox(v) { return ((v && v.closest(AP_PLAYER)) || v); }
+  function apInside(el, box, slack) {
+    if (!el || !box) return false;
+    var r = el.getBoundingClientRect(), b = box.getBoundingClientRect(), y = r.top + r.height / 2;
+    return r.width > 0 && r.height > 0 && y >= b.top - slack && y <= b.bottom + slack;
+  }
+
+  // a video ended and YouTube brought up another one, with nothing from you in between
+  function apHolds() {
+    if (!AP.id || apWant() !== false) return false;
+    var id = watchId();
+    if (!id || id === AP.id) return false;
+    // a tap since the end (YouTube's "next" button), or the lock screen's
+    if (Date.now() < AP.tapUntil || (S.remoteAt || 0) > AP.endedAt) { apDisarm(); return false; }
+    return true;
+  }
+  function apHold(v, how) {
+    if (++AP.held <= 3 || AP.held % 20 === 0) apNote('next video ' + how + ' by itself: held (' + AP.held + ')');
+    if (v && !v.paused) asApp('pause', function () { try { v.pause(); } catch (e) { /* ignore */ } });
+  }
+
+  // YouTube's own switch: the element that carries its state, and the state (null = can't tell)
+  function apToggle() {
+    var rule = apRule(), sels = (rule && list(rule.toggle).length) ? rule.toggle : AP_TOGGLE;
+    var STATE = '[aria-pressed], [aria-checked]';
+    for (var i = 0; i < sels.length; i++) {
+      var els = qsa(sels[i]);
+      for (var j = 0; j < els.length; j++) {
+        var el = els[j], st = el.matches(STATE) ? el : (el.querySelector(STATE) || el.closest(STATE));
+        if (!st) continue;
+        var a = st.getAttribute('aria-pressed') || st.getAttribute('aria-checked');
+        var said = /\bis (on|off)\b/i.exec(st.getAttribute('aria-label') || '');
+        return { el: st, on: said ? said[1].toLowerCase() === 'on' : a === 'true' ? true : a === 'false' ? false : null };
+      }
+    }
+    return null;
+  }
+  function apSync() {
+    var want = apWant();
+    if (want === null || !/^\/watch/.test(location.pathname)) return;
+    var now = Date.now(), t = apToggle(), id = watchId() || '';
+    if (!t || t.on === null || t.on === want || now - AP.userAt < 1500) return;
+    if (AP.tapFor !== id) { AP.tapFor = id; AP.taps = 0; }
+    if (AP.taps >= 4 || now - AP.tappedAt < 1000) return;   // it doesn't listen: no endless tapping
+    AP.taps++;
+    AP.tappedAt = now;
+    apNote('YouTube\'s own switch was ' + (t.on ? 'on' : 'off') + ': turned ' + (want ? 'on' : 'off'));
+    AP.own = true;
+    try { t.el.click(); } catch (e) { noteError('autoplayNext', e); } finally { AP.own = false; }
+  }
+
+  // YouTube's data for a video page: its switch starts the way Settings has it
+  function apData(r) {
+    var want = apWant();
+    if (want === null || !r || typeof r !== 'object') return;
+    var parts = Array.isArray(r) ? r.slice(0, 8) : [r];
+    for (var i = 0; i < parts.length; i++) {
+      var both = [parts[i], parts[i] && parts[i].response];
+      for (var j = 0; j < 2; j++) {
+        var o = both[j] && both[j].playerOverlays;
+        o = o && o.playerOverlayRenderer;
+        o = o && o.autonavToggle;
+        o = o && o.autoplaySwitchButtonRenderer;
+        if (!o || typeof o.enabled !== 'boolean') continue;
+        AP.seen++;
+        if (o.enabled !== want) { o.enabled = want; AP.set++; }
+      }
+    }
+  }
+
+  function apEnded(e) {
+    var v = e.target, id = watchId(), main = mainVideo();
+    if (!v || v.tagName !== 'VIDEO' || v.loop || !id || apWant() !== false || !/^\/watch/.test(location.pathname)) return;
+    if (main && main !== v && !v.closest(AP_PLAYER)) return;   // not the player's video
+    if (document.querySelector('.ad-showing, .ad-interrupting')) return;
+    AP.ends++;
+    // (still on the page the pick was made on: a picked video can itself be over within seconds)
+    if (Date.now() - AP.pickAt < 15000 && id === AP.pickOn) { apNote('video ended, another one already picked'); return; }
+    apDisarm();
+    AP.id = id;
+    AP.src = v.currentSrc || '';
+    AP.endedAt = Date.now();
+    AP.tapUntil = 0;
+    apNote('video ended: stopped there');
+    apSync();
+    if (miniMode || cfg.mini) {
+      S.miniPaused = true;   // the mini player's button turns to "play" (again)
+      post({ type: 'miniState', paused: true });
+    }
+    setTimeout(function () { if (AP.id === id && exitFullscreen() !== 'none') apNote('left fullscreen'); }, 600);
+    var tries = 0;
+    AP.timer = setInterval(function () {
+      if (AP.id !== id || watchId() !== id || ++tries > 30) { clearInterval(AP.timer); return; }
+      var rule = apRule() || {}, texts = list(rule.cancel).length ? rule.cancel : AP_CANCEL, box = apBox(v);
+      var bs = qsa('button, [role="button"], a');
+      for (var i = 0; i < bs.length; i++) {
+        var b = bs[i];
+        if (texts.indexOf(norm(b.textContent)) < 0 && texts.indexOf(norm(b.getAttribute('aria-label'))) < 0) continue;
+        if (!apInside(b, box, 4)) continue;
+        clearInterval(AP.timer);
+        AP.cancelled++;
+        apNote('countdown to the next video: cancelled');
+        AP.own = true;
+        try { b.click(); } finally { AP.own = false; }
+        return;
+      }
+    }, 400);
+  }
+
+  // Your own taps. A video you pick (its link, anywhere) plays; a tap on the player plays what's in
+  // it, or goes on if it was "next" (10 s, for a slow connection); any other tap only counts for a
+  // moment, so it doesn't let a countdown through later.
+  function apTapped(target) {
+    if (!target || !target.closest) return;
+    var now = Date.now(), a = target.closest('a[href]'), href = a ? a.getAttribute('href') || '' : '';
+    if (/\/watch\?|\/shorts\/|[?&]list=/.test(href) && !sameVideo(href, watchId())) { AP.pickAt = now; AP.pickOn = watchId(); apDisarm(); return; }
+    if (!AP.id) return;
+    var onPlayer = apInside(target, apBox(mainVideo()), 0);
+    if (watchId() !== AP.id) { if (onPlayer) apDisarm(); return; }
+    AP.tapUntil = now + (onPlayer ? 10000 : 3000);
+  }
+  function setupAutoplayNext() {
+    try {
+      var MP = HTMLMediaElement.prototype, play = MP.play;
+      MP.play = function () {
+        if (this && this.tagName === 'VIDEO' && apHolds()) {
+          apHold(null, 'started');
+          var err;
+          try { err = new DOMException('Autoplay is off', 'NotAllowedError'); } catch (e) { err = new Error('NotAllowedError'); }
+          return Promise.reject(err);
+        }
+        return play.apply(this, arguments);
+      };
+    } catch (e) { noteError('autoplayNext', e); }
+    ['play', 'playing'].forEach(function (name) {
+      document.addEventListener(name, function (e) {
+        var v = e.target;
+        if (!AP.id || !v || v.tagName !== 'VIDEO') return;
+        if (apHolds()) apHold(v, 'started');
+        // the same video again (a replay): it has no end to stay at any more. Only with the same
+        // source: the next video can start a moment before the page's address changes.
+        else if (AP.id && AP.id === watchId() && !v.ended && AP.src && v.currentSrc === AP.src) apDisarm();
+      }, true);
+    });
+    document.addEventListener('ended', function (e) { try { apEnded(e); } catch (err) { noteError('autoplayNext', err); } }, true);
+    try {
+      var parse = JSON.parse;
+      JSON.parse = function () {
+        var r = parse.apply(this, arguments);
+        try { apData(r); } catch (e) { /* ignore */ }
+        return r;
+      };
+      var rjson = Response.prototype.json;
+      Response.prototype.json = function () {
+        return rjson.apply(this, arguments).then(function (r) {
+          try { apData(r); } catch (e) { /* ignore */ }
+          return r;
+        });
+      };
+    } catch (e) { /* ignore */ }
+    window.addEventListener('touchstart', function (e) {
+      var t = e.touches && e.touches.length === 1 ? e.touches[0] : null;
+      AP.touchAt = Date.now();
+      AP.touch = t ? { x: t.clientX, y: t.clientY, at: AP.touchAt } : null;
+    }, { passive: true, capture: true });
+    window.addEventListener('touchend', function (e) {
+      var s = AP.touch, t = e.changedTouches && e.changedTouches[0];
+      AP.touch = null;
+      AP.touchAt = Date.now();
+      // a tap, not a scroll; and not one that began before the video ended (a tap on the progress bar)
+      if (!s || !t || Date.now() - s.at > 700 || Math.abs(t.clientX - s.x) > 10 || Math.abs(t.clientY - s.y) > 10) return;
+      if (AP.id && s.at <= AP.endedAt) return;
+      apTapped(e.target);
+    }, { passive: true, capture: true });
+    window.addEventListener('click', function (e) {
+      if (AP.own) return;
+      if (Date.now() - AP.touchAt > 1000) apTapped(e.target);   // no finger: VoiceOver, a keyboard
+      // YouTube's own switch, tapped by you: Settings follows
+      var t = apWant() === null ? null : apToggle();
+      if (!t || !e.target || !(t.el.contains(e.target) || e.target.contains(t.el) && e.target.closest('button'))) return;
+      AP.userAt = Date.now();
+      setTimeout(function () {
+        var now = apToggle();
+        if (!now || now.on === null || now.on === apWant()) return;
+        apNote('you turned YouTube\'s own switch ' + (now.on ? 'on' : 'off') + ': Settings follows');
+        S.prefs.autoplayNext = now.on;
+        if (now.on) apDisarm();
+        post({ type: 'setPref', name: 'autoplayNext', on: now.on });
+      }, 400);
+    }, true);
+    window.addEventListener('popstate', apDisarm);   // back to an earlier video: that one plays
+    setInterval(function () { try { apSync(); } catch (e) { noteError('autoplayNext', e); } }, 1500);
+  }
+  // the page's address changed (called from changed())
+  function apMoved() {
+    if (!AP.id) return;
+    if (!/^\/watch/.test(location.pathname)) { apDisarm(); return; }
+    var v = mainVideo();
+    if (v && !v.paused && apHolds()) apHold(v, 'started');
+  }
+  // the settings changed
+  function apSettings() {
+    AP.taps = 0;
+    if (apWant() !== false) apDisarm();
+    try { apSync(); } catch (e) { noteError('autoplayNext', e); }
+  }
+  function apDescribe() {
+    var want = apWant(), t = apToggle();
+    var near = t ? [] : [].slice.call(qsa('[class*="autonav"], [class*="autoplay"]'), 0, 4).map(function (el) {
+      return sig(el).slice(0, 90) + ['aria-pressed', 'aria-checked', 'aria-label'].map(function (a) {
+        var v = el.getAttribute(a); return v === null ? '' : ' ' + a + '=' + v.slice(0, 30);
+      }).join('');
+    });
+    return (want === null ? 'left to YouTube' : want ? 'on' : 'off') + '; YouTube\'s switch: ' +
+      (t ? sig(t.el).slice(0, 90) + ' ' + (t.on === null ? 'state unknown' : t.on ? 'on' : 'off') : 'not found' + (near.length ? ' (near: ' + near.join(' ; ') + ')' : '')) +
+      ', in its data ' + AP.seen + 'x (changed ' + AP.set + 'x); videos ended ' + AP.ends + ', countdowns cancelled ' + AP.cancelled + ', held ' + AP.held +
+      (AP.id ? ' (waiting for you now)' : '') + (AP.log.length ? '; latest: ' + AP.log.join(' | ') : '');
+  }
+  if (S.site === 'youtube') setupAutoplayNext();
+
   // Leaving the app with a video playing: iOS and YouTube's page both try to pause it. Pauses from
   // the page are ignored while you're outside the app (and for a moment while leaving), so the
   // sound carries on. The app's own pauses still work, and so do the lock screen's buttons: when
@@ -1540,7 +1794,7 @@
     var mv = mainVideo();
     vl('app in background: ' + (mv ? (mv.paused ? 'paused' : 'playing') : 'no video'));
     bgState.until = Math.max(bgState.until, Date.now() + 2500);
-    resume(bgState.video);
+    if (bgState.video && !bgState.video.ended) resume(bgState.video);
     return bgState.video ? 'resumed' : 'none';
   }
 
@@ -1596,11 +1850,12 @@
   }
 
   document.addEventListener('pause', function (e) {
-    if (e.target === bgState.video && Date.now() < bgState.until && Date.now() - (S.remoteAt || 0) > 1500) {
+    // (a video that pauses because it reached its end stays there: playing it would start it over)
+    if (e.target === bgState.video && !e.target.ended && Date.now() < bgState.until && Date.now() - (S.remoteAt || 0) > 1500) {
       vl('paused while leaving: started again');
       resume(bgState.video);
       // (if iOS refuses while the app is still on its way out, once more a moment later)
-      setTimeout(function () { resume(bgState.video); }, 120);
+      setTimeout(function () { if (bgState.video && !bgState.video.ended) resume(bgState.video); }, 120);
     }
   }, true);
 
@@ -1639,7 +1894,7 @@
       if (v.parentNode !== document.body) document.body.appendChild(v);
       if (!v.hasAttribute('data-detox-mini')) v.setAttribute('data-detox-mini', '1');
       fitMiniVideo(v);
-      if (v.paused && !S.miniPaused && v.readyState >= 2) { try { v.play(); } catch (e) { /* ignore */ } }
+      if (v.paused && !v.ended && !S.miniPaused && v.readyState >= 2) resume(v);
       // YouTube sometimes autoplays silently; the mini player should have sound (except during an ad)
       if (v.muted && !document.querySelector('.ad-showing, .ad-interrupting')) v.muted = false;
       if (!reported && !v.paused && v.currentTime > 0) { reported = true; post({ type: 'miniPlaying' }); }
@@ -1653,7 +1908,7 @@
   function miniToggle() {
     var v = miniVideo();
     if (!v) return 'none';
-    if (v.paused) { S.miniPaused = false; resume(v); return 'playing'; }
+    if (v.paused) { S.miniPaused = false; apDisarm(); resume(v); return 'playing'; }
     S.miniPaused = true;
     asApp('pause', function () { v.pause(); });
     return 'paused';
@@ -1768,6 +2023,7 @@
         }
         line('comment translation: ' + trDescribe());
         line('playback in feeds: ' + nfpDescribe());
+        line('autoplay next video: ' + safe(apDescribe));
         var sst = document.getElementById('detox-site-style');
         line('site style from the filters: ' + (sst ? (sst.isConnected ? 'in page, ' : 'detached, ') + sst.textContent.length + ' chars' : 'none'));
         ytsDescribe().forEach(line);
@@ -1870,9 +2126,17 @@
     return out.join('\n');
   }
 
+  // new settings for a page in the mini player (it gets no update(): nothing to hide there)
+  function setPrefs(prefs) {
+    if (prefs) S.prefs = prefs;
+    apSettings();
+    return 'ok';
+  }
+
   function miniApi() {
     return {
       diagnose: diagnose,
+      setPrefs: setPrefs,
       cameBack: cameBack,
       audReassert: audReassert,
       videoLog: videoLog,
@@ -5244,6 +5508,7 @@
       var id = watchId();
       if (id && id !== S.watchId) { S.watchId = id; post({ type: 'watching', id: id }); }
     }
+    if (S.site === 'youtube') apMoved();
     if (location.pathname === S.path) { schedule(); return; }
     S.path = location.pathname;
     S.pathAt = Date.now();
@@ -7455,7 +7720,9 @@
       S.path = null;
       changed();
       if (S.site === 'youtube' && !cfg.mini) setupCommentTranslate();   // filters that just turned it on
+      if (S.site === 'youtube') apSettings();
     },
+    setPrefs: setPrefs,
     // YouTube comments: which get "Translate to English", and the translations (from the app)
     trOffer: trOffer,
     trDone: trDone,

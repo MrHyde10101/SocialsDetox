@@ -190,6 +190,7 @@ struct SettingsSheet: View {
                 }
 
                 Section {
+                    Toggle("Autoplay next video", isOn: $store.prefs.autoplayNext)
                     Toggle("Shorts from my subscriptions", isOn: $store.prefs.subscriptionShorts)
                     Toggle("Keep the sound playing when I leave the app", isOn: $store.prefs.pip)
                 } header: {

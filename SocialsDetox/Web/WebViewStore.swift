@@ -1304,6 +1304,9 @@ final class WebViewStore: NSObject, ObservableObject {
             }
             if !entry.mini && entry.view !== miniView {
                 run("window.__detox && window.__detox.update && window.__detox.update(\(filters.rulesJSON), \(prefs.json));", in: entry.view)
+            } else {
+                // the mini player's page: just the settings (autoplay next video, since 621)
+                run("window.__detox && window.__detox.setPrefs && window.__detox.setPrefs(\(prefs.json));", in: entry.view)
             }
         }
     }
@@ -1517,6 +1520,8 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
         if type == "audioQuiet" { reassertQuietAudio(); return }
         if webView === miniView {
             if type == "miniPlaying", mini != nil { mini?.started = true }
+            // its video ended and stays there (autoplay next video off): the button shows "play"
+            if type == "miniState", mini != nil { mini?.paused = body["paused"] as? Bool ?? false }
             return
         }
         if webView === parkedView {
@@ -1593,6 +1598,9 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
                       let json = String(data: data, encoding: .utf8) else { return }
                 self.run("window.__detox && __detox.trDone && __detox.trDone.apply(null, \(json));", in: webView)
             }
+        case "setPref":
+            // YouTube's own autoplay switch, tapped in its player: Settings follows
+            if site == .youtube, body["name"] as? String == "autoplayNext", let on = body["on"] as? Bool { prefs.autoplayNext = on }
         case "haptic":
             // a profile picture opened big (press and hold, like Instagram's app)
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()

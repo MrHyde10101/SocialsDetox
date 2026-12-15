@@ -247,6 +247,7 @@ class MainActivity : AppCompatActivity() {
         for (h in allHolders()) {
             installScript(h)
             if (h.role != Role.MINI) run(h.web, "window.__detox && window.__detox.update && window.__detox.update($rules, $p);")
+            else run(h.web, "window.__detox && window.__detox.setPrefs && window.__detox.setPrefs($p);")
         }
     }
 
@@ -436,6 +437,10 @@ class MainActivity : AppCompatActivity() {
                 val watch = site == Site.YOUTUBE && h.page == "watch"
                 val viewer = site != Site.YOUTUBE && h.page == "stories"
                 h.refresh.isEnabled = !(watch || viewer)
+            }
+            // YouTube's own autoplay switch, tapped in its player: Settings follows
+            "setPref" -> if (site == Site.YOUTUBE && body.optString("name") == "autoplayNext") {
+                updatePrefs(prefs.copy(autoplayNext = body.optBoolean("on")))
             }
             "haptic" -> h.web.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             "unread" -> if (site == Site.INSTAGRAM) {
