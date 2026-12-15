@@ -2034,6 +2034,7 @@
         line('');
         line('comments sheet: ' + safe(csDescribe) + (cfg.sheet ? ' [this is the sheet]' : ''));
         line('share sheet: ' + safe(shareDescribe));
+        line('double tap to like: ' + safe(dtDescribe));
         line('caption tap: ' + (R().expandCaption ? 'on, opened ' + EC.opened + ', no "more" found ' + EC.missed +
           (EC.log.length ? '; latest: ' + EC.log.join(' | ') : '') : 'off'));
         line('');
@@ -4677,44 +4678,201 @@
   }
 
   // ---- Instagram: double-tap a photo or video to like it (never un-likes, like the app)
+  // On a video, one tap pauses or plays it, so a double tap used to pause it and start it again on
+  // the way to the like (Yali, Dec 15). As in Instagram's own app, a tap on a video now waits a
+  // moment (`wait`, 250 ms from the finger lifting) to see whether a second one follows:
+  //   no second tap: the click is handed to Instagram (dtRelease), which pauses or plays as before;
+  //   a second tap:  neither click reaches Instagram; the post is liked, the video isn't touched.
+  // More quick taps after a double tap do nothing. Photos are as before (no click is held there).
+  // "doubleTapLike": {"wait": 250}; 0 = clicks go straight through. Since 631.
+  var DT = { last: null, held: null, expect: null, burst: null, seen: null, own: false, log: [],
+             holds: 0, passed: 0, liked: 0, dropped: 0, anyway: 0 };
+  var DT_NEAR = 40;
+
+  function dtNote(msg) {
+    DT.log.push(new Date().toTimeString().slice(0, 8) + ' ' + msg);
+    if (DT.log.length > 6) DT.log.shift();
+  }
+  function dtNear(a, b) { return Math.abs(a.x - b.x) < DT_NEAR && Math.abs(a.y - b.y) < DT_NEAR; }
+  function dtWait(rule) { return rule.wait == null ? 250 : Math.max(0, +rule.wait || 0); }
+
   function setupDoubleTap() {
-    var start = null, last = null;
+    var start = null;
     document.addEventListener('touchstart', function (e) {
       start = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() } : null;
+      if (!DT.held) return;
+      // a second finger-down in time: wait for it to lift (a tap is over within 350 ms)
+      if (start && dtNear(start, DT.held.tap)) dtArm(400);
+      else dtRelease();
     }, { passive: true, capture: true });
+    document.addEventListener('touchcancel', function () { start = null; DT.last = null; dtRelease(); }, { passive: true, capture: true });
     document.addEventListener('touchend', function (e) {
-      var rule = R().doubleTapLike;
       var begun = start;
       start = null;
-      // a tap that closed a comments/share sheet (and the next one right after) likes nothing
-      if (!rule || !active(rule) || !onPage(rule, S.lastPage) || !begun || e.touches.length || e.changedTouches.length !== 1 ||
-          Date.now() < CS.swallowUntil) {
-        last = null;
+      DT.expect = null;
+      try { dtTouchEnd(e, begun); } catch (err) { noteError('doubleTapLike', err); DT.last = null; dtRelease(); }
+    }, { passive: true, capture: true });
+    // the click that follows a tap on a video: held, or (a double tap's) dropped
+    window.addEventListener('click', function (e) {
+      var ex = DT.expect, now = Date.now();
+      if (DT.own || !ex) return;
+      if (now > ex.until) { DT.expect = null; return; }
+      if (!dtNear({ x: e.clientX, y: e.clientY }, ex.tap)) return;
+      // iOS gives a tap just beside a button to the button: that's no tap on the video
+      if (!ex.tap.post.contains(e.target) || !mediaAt(ex.tap.post, e.target, ex.tap.x, ex.tap.y)) {
+        DT.expect = null;
+        DT.last = null;
         return;
       }
-      var t = e.changedTouches[0];
-      var tap = Math.abs(t.clientX - begun.x) < 12 && Math.abs(t.clientY - begun.y) < 12 && Date.now() - begun.t < 350;
-      var target = tap ? document.elementFromPoint(t.clientX, t.clientY) : null;
-      var postEl = target && target.closest(rule.container || 'article');
-      var media = postEl && mediaAt(postEl, target, t.clientX, t.clientY);
-      if (!media) { last = null; return; }
-      var now = Date.now();
-      if (last && last.post === postEl && now - last.t < 350 &&
-          Math.abs(t.clientX - last.x) < 40 && Math.abs(t.clientY - last.y) < 40) {
-        last = null;
-        likePost(postEl, media, rule);
+      if (ex.hold) {
+        DT.expect = null;
+        var left = ex.tap.t + ex.wait - now;
+        // (a click that came late, with no second finger down: nothing left to wait for)
+        if (left <= 0 && !start) { ex.tap.spent = true; return; }
+        DT.held = { tap: ex.tap, target: e.target, event: e, path: location.pathname };
+        DT.holds++;
+        dtArm(start ? 400 : left);
       } else {
-        last = { post: postEl, t: now, x: t.clientX, y: t.clientY };
+        DT.dropped++;
       }
-    }, { passive: true, capture: true });
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+    }, true);
+    // for the diagnostics: a video that pauses or plays although its click was held or dropped
+    ['pause', 'play'].forEach(function (name) {
+      document.addEventListener(name, function (e) {
+        if (DT.own || !e.target || e.target.tagName !== 'VIDEO' || e.target.ended) return;
+        DT.seen = { video: e.target, name: name, at: Date.now() };
+        var tap = DT.burst || DT.last;
+        if (tap && !tap.spent && DT.seen.at - tap.t < 600) dtAnyway(tap, tap.t);
+      }, true);
+    });
   }
 
-  // the post's photo/video under the tap (not a button on it, such as mute or a carousel arrow)
+  function dtAnyway(tap, since) {
+    if (!tap.video || !DT.seen || DT.seen.video !== tap.video || DT.seen.at < since) return;
+    DT.anyway++;
+    dtNote('"' + DT.seen.name + '" although Instagram got no click');
+    DT.seen = null;
+  }
+
+  function dtTouchEnd(e, begun) {
+    var rule = R().doubleTapLike, last = DT.last, burst = DT.burst, t = e.changedTouches[0], now = Date.now();
+    DT.last = null;
+    DT.burst = null;
+    // a tap that closed a comments/share sheet (and the next one right after) likes nothing
+    if (!rule || !active(rule) || !onPage(rule, S.lastPage) || !begun || e.touches.length || e.changedTouches.length !== 1 ||
+        now < CS.swallowUntil) {
+      dtRelease();
+      return;
+    }
+    var tap = { x: t.clientX, y: t.clientY, t: now, post: null, video: null, spent: false };
+    var isTap = Math.abs(tap.x - begun.x) < 12 && Math.abs(tap.y - begun.y) < 12 && now - begun.t < 350;
+    var target = isTap ? document.elementFromPoint(tap.x, tap.y) : null;
+    var postEl = target && dtPost(target, rule);
+    var media = postEl && mediaAt(postEl, target, tap.x, tap.y);
+    if (!media) { dtRelease(); return; }
+    var wait = dtWait(rule);
+    tap.post = postEl;
+    tap.video = wait ? dtVideo(postEl, tap.x, tap.y) : null;
+    dtAnyway(tap, begun.t);
+    // still tapping after a double tap: part of it
+    if (burst && burst.post === postEl && dtNear(burst, tap) && begun.t - burst.t < wait) {
+      DT.burst = tap;
+      DT.expect = { tap: tap, hold: false, until: now + 500 };
+      return;
+    }
+    var twice = last && last.post === postEl && dtNear(last, tap) &&
+      (last.video ? !last.spent && begun.t - last.t < wait : now - last.t < 350);
+    if (twice) {
+      if (DT.held) { clearTimeout(DT.held.timer); DT.held = null; DT.dropped++; }
+      if (tap.video || last.video) {
+        DT.burst = tap;
+        DT.expect = { tap: tap, hold: false, until: now + 500 };
+      }
+      DT.liked++;
+      likePost(postEl, media, rule);
+      return;
+    }
+    dtRelease();   // (a first tap somewhere else, still waiting)
+    DT.last = tap;
+    if (tap.video) DT.expect = { tap: tap, hold: true, wait: wait, until: now + 700 };
+  }
+
+  function dtArm(ms) {
+    clearTimeout(DT.held.timer);
+    DT.held.timer = setTimeout(dtRelease, ms);
+  }
+
+  // one tap after all: Instagram gets the click it would have had
+  function dtRelease() {
+    var h = DT.held;
+    if (!h) return;
+    clearTimeout(h.timer);
+    DT.held = null;
+    h.tap.spent = true;
+    var el = h.target;
+    if (!el || !el.isConnected) {   // drawn anew meanwhile: what's there now, in the same post
+      el = document.elementFromPoint(h.tap.x, h.tap.y);
+      if (!el || !h.tap.post.contains(el)) el = null;
+    }
+    if (!el || location.pathname !== h.path) { dtNote('one tap: what it was on is gone'); return; }
+    DT.passed++;
+    DT.own = true;
+    try { el.dispatchEvent(dtClick(h.event)); } catch (err) { noteError('doubleTapLike', err); } finally { DT.own = false; }
+  }
+
+  function dtClick(e) {
+    var init = { bubbles: true, cancelable: true, composed: true, view: window, detail: 1, button: 0,
+      clientX: e.clientX, clientY: e.clientY, screenX: e.screenX, screenY: e.screenY };
+    if (typeof PointerEvent === 'function' && e instanceof PointerEvent) {
+      try {
+        return new PointerEvent('click', Object.assign({ pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: e.isPrimary }, init));
+      } catch (err) { /* a plain click, then */ }
+    }
+    return new MouseEvent('click', init);
+  }
+
+  // the post a tap is on: the article; on a post's own page, which may be drawn without one, the
+  // smallest box around the tap that also holds the post's like icon (never for the pictures of
+  // other posts below it, which are links)
+  function dtPost(target, rule) {
+    var box = target.closest(rule.container || 'article');
+    if (box || S.lastPage !== 'post' || target.closest('a[href*="/p/"], a[href*="/reel/"]')) return box;
+    for (var a = target, i = 0; a && a !== document.documentElement && i < 25; a = a.parentElement, i++) {
+      if (sizedMatch(a, rule.like) || sizedMatch(a, rule.liked)) return a;
+    }
+    return null;
+  }
+
+  // the post's video under a point (not its neighbours in a carousel)
+  function dtVideo(postEl, x, y) {
+    var els = postEl.querySelectorAll('video');
+    for (var i = 0; i < els.length; i++) {
+      var r = els[i].getBoundingClientRect();
+      if (r.width >= 120 && r.height >= 120 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return els[i];
+    }
+    return null;
+  }
+
+  function dtDescribe() {
+    var rule = R().doubleTapLike;
+    if (!rule) return 'off';
+    var wait = dtWait(rule);
+    return 'liked ' + DT.liked + 'x; taps on videos ' + (wait ? 'wait ' + wait + ' ms' : 'not held') + ': held ' + DT.holds +
+      ', passed on ' + DT.passed + ', dropped (double taps) ' + DT.dropped + ', paused or played anyway ' + DT.anyway +
+      (DT.log.length ? '; latest: ' + DT.log.join(' | ') : '');
+  }
+
+  // the post's photo/video under the tap (not a button on it, such as mute or a carousel arrow;
+  // the play icon in the middle of a paused video counts as the video)
   function mediaAt(postEl, target, x, y) {
     var ctl = target.closest('button, input, textarea, select, a[href], [role="button"], [role="link"]');
     if (ctl) {
       var c = ctl.getBoundingClientRect();
-      if (ctl.tagName === 'BUTTON' || ctl.tagName === 'INPUT' || c.width < 100 || c.height < 100) return null;
+      if ((ctl.tagName === 'BUTTON' || ctl.tagName === 'INPUT' || c.width < 100 || c.height < 100) &&
+          !dtPlayIcon(postEl, ctl, c, x, y)) return null;
     }
     var best = null, area = 0, els = postEl.querySelectorAll('img, video');
     for (var i = 0; i < els.length; i++) {
@@ -4725,6 +4883,19 @@
     return best;
   }
 
+  // a button or icon with no words on it, right in the middle of a video
+  function dtPlayIcon(postEl, ctl, c, x, y) {
+    if (/^(INPUT|TEXTAREA|SELECT|A)$/.test(ctl.tagName) || !c.width) return false;
+    var v = dtVideo(postEl, x, y);
+    if (!v) return false;
+    var r = v.getBoundingClientRect();
+    if (Math.abs(c.left + c.width / 2 - r.left - r.width / 2) > r.width * 0.1 ||
+        Math.abs(c.top + c.height / 2 - r.top - r.height / 2) > r.height * 0.1) return false;
+    var words = ctl.textContent || '';
+    qsa('title, desc', ctl).forEach(function (n) { words = words.replace(n.textContent, ''); });
+    return !norm(words);
+  }
+
   function likePost(postEl, rect, rule) {
     heartBurst(rect);
     if (sizedMatch(postEl, rule.liked)) return;          // already liked
@@ -4732,7 +4903,9 @@
       if (!postEl.isConnected || sizedMatch(postEl, rule.liked)) return;   // Instagram liked it itself
       var icon = sizedMatch(postEl, rule.like);
       var btn = icon && (icon.closest('button, [role="button"]') || icon.parentElement);
-      if (btn) btn.click();
+      if (!btn) return;
+      DT.own = true;
+      try { btn.click(); } finally { DT.own = false; }
     }, 300);
   }
 

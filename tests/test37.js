@@ -128,6 +128,7 @@ function igHandlers(win, ig) {
     ok(/closed by scrolling 0 \(under 35% of the post showing\), by a tap outside 1, page "home"/.test(d), 'diagnostics: ' + (d.match(/closed by scrolling[^;]*/) || [''])[0]);
     await sleep(750);
     await t.tap(200, 300, t.$('v'));
+    await sleep(350);   // (since 631 a tap on a video waits to see whether a second one follows)
     ok(t.ig.indexOf('video tap') >= 0 && t.of('closeComments').length === 1, 'with no sheet open, a tap on the video is Instagram\'s again');
   }
   {
@@ -175,6 +176,7 @@ function igHandlers(win, ig) {
     t.click(t.$('cbtn'));
     await sleep(50);
     await t.tap(200, 300, t.$('v'));
+    await sleep(350);   // (since 631 a tap on a video waits to see whether a second one follows)
     ok(t.of('closeComments').length === 0 && t.ig.indexOf('video tap') >= 0, '"tapOutside": false: the tap is the page\'s, the sheet stays');
   }
   {
