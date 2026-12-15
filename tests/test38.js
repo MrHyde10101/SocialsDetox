@@ -97,6 +97,26 @@ function setup(filters) {
     row.className = 'ytSuggestionComponentSuggestion ytSuggestionComponentMweb';
     t.doc.body.appendChild(row);
     ok(t.win.getComputedStyle(row).minHeight === '52px', '… and jsdom applies it to a row of YouTube\'s markup');
+    ok(/@media \(prefers-color-scheme: dark\)\{[^]*\.ytSuggestionComponentSuggestion\.ytSuggestionComponentMweb\{color:#f1f1f1!important\}/.test(css),
+      'v35: in dark mode the list\'s text is light (YouTube\'s colour variable gave black)');
+  }
+
+  {
+    // a filter update reaches an open page: the style is put again, changed or taken away (since 611)
+    const t = setup();
+    await sleep(200);
+    const f2 = clone(FILTERS);
+    f2.youtube.style = '.x{color:red}';
+    t.win.__detox.update(f2, null);
+    const all = t.doc.querySelectorAll('#detox-site-style');
+    ok(all.length === 1 && all[0].textContent === '.x{color:red}', 'update(): the new style replaces the old one, one style element');
+    const f3 = clone(FILTERS);
+    delete f3.youtube.style;
+    t.win.__detox.update(f3, null);
+    ok(!t.doc.getElementById('detox-site-style'), 'update() with no "style": the style goes');
+    t.win.__detox.update(clone(FILTERS), null);
+    const back = t.doc.getElementById('detox-site-style');
+    ok(back && back.parentElement === t.doc.documentElement && /min-height:52px/.test(back.textContent), 'update() with it again: back on the page');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

@@ -40,15 +40,17 @@ struct ContentView: View {
                     StatusBarStrip(color: Color(uiColor: top))
                 }
 
+                // the loading cover until a site's first page is in, and over any page that's
+                // loading with nothing drawn yet; the loading bar under the clock (since 611)
+                if let s = current {
+                    PageLoadingView(loading: store.loading, site: s, ready: store.ready.contains(s))
+                }
+
                 if current == .youtube, store.mini != nil {
                     MiniPlayerView()
                         .transition(.scale(scale: 0.6, anchor: .bottomTrailing).combined(with: .opacity))
                 }
 
-                if let s = current, !store.ready.contains(s) {
-                    LoadingCover(site: s)
-                        .transition(.opacity)
-                }
                 if current == nil {
                     ChooserView(lastSite: lastSite, onChoose: open, onSettings: { showSettings = true })
                         .transition(.opacity)
@@ -206,6 +208,49 @@ struct CommentsSheetView: View {
         .presentationDragIndicator(.visible)
         .presentationBackgroundInteraction(.enabled(upThrough: .fraction(sheet.fraction)))
         .presentationCornerRadius(18)
+    }
+}
+
+/// While a page has nothing to show: the loading cover (the site's symbol and a spinner) instead of
+/// a white page, until a site's first page is in and whenever a page loads with nothing drawn yet
+/// (Yali on 601: on a slow connection a page was "just white"). A thin bar in the site's colours
+/// under the clock shows how far a page load has got, like Safari's. Over a page that's already up,
+/// neither takes touches (pull to refresh and the dock still work). Since 611.
+struct PageLoadingView: View {
+    @ObservedObject var loading: PageLoading
+    let site: Site
+    let ready: Bool
+
+    var body: some View {
+        let covered = !ready || loading.blank.contains(site)
+        ZStack(alignment: .top) {
+            if covered {
+                LoadingCover(site: site)
+                    .transition(.opacity)
+            }
+            if let progress = loading.progress[site] {
+                LoadingBar(site: site, progress: progress)
+                    .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .allowsHitTesting(!ready)
+        .animation(.easeOut(duration: 0.22), value: covered)
+        .animation(.easeOut(duration: 0.25), value: loading.progress[site])
+    }
+}
+
+private struct LoadingBar: View {
+    let site: Site
+    let progress: Double
+
+    var body: some View {
+        GeometryReader { geo in
+            LinearGradient(colors: site.gradient, startPoint: .leading, endPoint: .trailing)
+                .frame(width: max(0, geo.size.width * progress), height: 2.5)
+                .clipShape(Capsule())
+        }
+        .frame(height: 2.5)
     }
 }
 

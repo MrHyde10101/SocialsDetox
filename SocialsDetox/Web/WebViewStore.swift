@@ -6,6 +6,33 @@ final class DockEdgePan: UIScreenEdgePanGestureRecognizer {}
 /// Swipe in from the left edge on a YouTube video → shrink it into the mini player (or go back).
 final class MinimizeEdgePan: UIScreenEdgePanGestureRecognizer {}
 
+/// Page loads, for the loading bar under the clock and the loading cover over a page with nothing
+/// drawn yet (ContentView's PageLoadingView; Yali on 601: "instead of it just being white"). Its
+/// own object, so a load's progress redraws only those, not the whole screen. Since 611.
+@MainActor
+final class PageLoading: ObservableObject {
+    /// how far a site's page load has got (0–1), while a load that has taken more than a moment runs
+    @Published private(set) var progress: [Site: Double] = [:]
+    /// sites whose page is loading (or has just loaded) with nothing drawn on it yet
+    @Published private(set) var blank: Set<Site> = []
+
+    /// The bar only moves forward within a load.
+    func show(_ site: Site, _ value: Double) {
+        let v = min(1, max(0.1, value))
+        if let old = progress[site], old >= v { return }
+        progress[site] = v
+    }
+
+    func hide(_ site: Site) {
+        if progress[site] != nil { progress[site] = nil }
+    }
+
+    func setBlank(_ site: Site, _ on: Bool) {
+        if on, !blank.contains(site) { blank.insert(site) }
+        if !on, blank.contains(site) { blank.remove(site) }
+    }
+}
+
 /// Owns one long-lived web view per site (so each keeps its place), plus the YouTube mini player.
 @MainActor
 final class WebViewStore: NSObject, ObservableObject {
@@ -35,6 +62,18 @@ final class WebViewStore: NSObject, ObservableObject {
     @Published var mini: MiniPlayer?
     @Published private(set) var edges: [Site: EdgeColors] = [:]
     @Published private(set) var ready: Set<Site> = []
+    /// Page loads: the bar under the clock and the cover over a blank page (since 611).
+    let loading = PageLoading()
+    /// when each site's latest page load started (kept after it ends), and which are loading now
+    private var loadStart: [Site: Date] = [:]
+    private var loadEnd: [Site: Date] = [:]
+    private var loadRunning: Set<Site> = []
+    /// bumped to call off a bar's delayed show or hide, and a blank-page watch on its way
+    private var loadToken: [Site: Int] = [:]
+    private var blankToken: [Site: Int] = [:]
+    /// for the diagnostics: loads that showed the bar, and that showed the cover
+    private var loadsShown = 0
+    private var coversShown = 0
     @Published private(set) var backgrounds: [Site: UIColor] = [:]
     /// Each site's own home-screen icon, loaded from the site.
     @Published private(set) var icons: [Site: UIImage] = [:]
@@ -227,6 +266,9 @@ final class WebViewStore: NSObject, ObservableObject {
             },
             webView.observe(\.estimatedProgress, options: [.new]) { [weak self] _, _ in
                 Task { @MainActor in self?.progressChanged(site) }
+            },
+            webView.observe(\.isLoading, options: [.new]) { [weak self] _, _ in
+                Task { @MainActor in self?.loadingChanged(site) }
             }
         ]
         return webView
@@ -365,7 +407,142 @@ final class WebViewStore: NSObject, ObservableObject {
     private func progressChanged(_ site: Site) {
         guard let webView = views[site] else { return }
         if webView.estimatedProgress >= 0.7 { markReady(site) }
+        loadingChanged(site)
     }
+
+    // MARK: - Loading bar and cover (since 611)
+
+    /// A site's page started or stopped loading, or its load moved on. Always read from the view
+    /// now shown for the site (YouTube's views trade places: `loadViewSwapped`). The bar shows once
+    /// a load has taken 0.3 s (a quick one shows nothing) and goes 0.35 s after it's done.
+    private func loadingChanged(_ site: Site) {
+        guard let webView = views[site] else { return }
+        if webView.isLoading {
+            if !loadRunning.contains(site) {
+                loadRunning.insert(site)
+                loadStart[site] = Date()
+                loadToken[site, default: 0] += 1
+                let token = loadToken[site, default: 0]
+                loading.hide(site)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                    guard let self, self.loadToken[site, default: 0] == token,
+                          let view = self.views[site], view.isLoading else { return }
+                    self.loadsShown += 1
+                    self.loading.show(site, view.estimatedProgress)
+                }
+                watchBlank(site)
+            } else if loading.progress[site] != nil {
+                loading.show(site, webView.estimatedProgress)
+            }
+        } else if loadRunning.contains(site) {
+            loadRunning.remove(site)
+            loadEnd[site] = Date()
+            loadToken[site, default: 0] += 1
+            let token = loadToken[site, default: 0]
+            guard loading.progress[site] != nil else { return }
+            loading.show(site, 1)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                guard let self, self.loadToken[site, default: 0] == token else { return }
+                self.loading.hide(site)
+            }
+        }
+    }
+
+    /// YouTube's views traded places (video ↔ mini player, the parked page): the bar and the cover
+    /// follow the page now shown.
+    private func loadViewSwapped(_ site: Site) {
+        loadRunning.remove(site)
+        loadToken[site, default: 0] += 1
+        blankToken[site, default: 0] += 1
+        loading.hide(site)
+        loading.setBlank(site, false)
+        loadingChanged(site)
+    }
+
+    /// While a page loads, and for a while after, every 0.35 s: is anything drawn on it? Once the
+    /// load has taken 0.6 s with nothing drawn, the loading cover (the site's symbol and a spinner)
+    /// goes over it instead of a white page; it lifts as soon as the page shows something, or 6 s
+    /// after the load ended (a page that stays blank is `checkAlive`'s to deal with).
+    private func watchBlank(_ site: Site) {
+        blankToken[site, default: 0] += 1
+        let token = blankToken[site, default: 0]
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.checkBlank(site, token: token) }
+    }
+
+    private func checkBlank(_ site: Site, token: Int) {
+        guard blankToken[site, default: 0] == token, let webView = views[site] else { return }
+        evaluate(Self.drawnProbe, in: webView) { [weak self] state in
+            guard let self, self.blankToken[site, default: 0] == token else { return }
+            guard self.views[site] === webView else { self.loading.setBlank(site, false); return }
+            let now = Date()
+            let sinceStart = self.loadStart[site].map { now.timeIntervalSince($0) } ?? 0
+            // an end from before this load started: this one has only just ended (its end isn't in yet)
+            var sinceEnd: TimeInterval = 0
+            if let end = self.loadEnd[site], let start = self.loadStart[site], end >= start {
+                sinceEnd = now.timeIntervalSince(end)
+            }
+            if state == "drawn" {
+                self.loading.setBlank(site, false)
+                if !webView.isLoading { return }   // loaded and showing: done
+            } else if webView.isLoading || sinceEnd < 6 {
+                // nothing drawn (or the page can't answer yet: no document, a new process)
+                if sinceStart >= 0.6, !self.loading.blank.contains(site) {
+                    self.coversShown += 1
+                    self.loading.setBlank(site, true)
+                }
+            } else {
+                self.loading.setBlank(site, false)
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in self?.checkBlank(site, token: token) }
+        }
+    }
+
+    /// Is anything drawn on the page? "drawn": text, a loaded picture, an icon, a playing video or
+    /// a coloured box smaller than most of the screen (YouTube's grey loading shapes, a header) on
+    /// the screen; "empty": nothing but the page's plain background. Kept cheap: it stops at the
+    /// first thing it finds, and runs only while a page loads or is blank.
+    private static let drawnProbe = """
+    (function () {
+      var b = document.body, de = document.documentElement;
+      if (!b) return 'empty';
+      var w = innerWidth, h = innerHeight, area = w * h, hits = 0;
+      function plain(c) { return !c || c === 'transparent' || c === 'rgba(0, 0, 0, 0)'; }
+      var page = getComputedStyle(b).backgroundColor;
+      if (plain(page)) page = getComputedStyle(de).backgroundColor;
+      if (plain(page)) page = 'rgb(255, 255, 255)';
+      function onScreen(r, min) { return r.width > min && r.height > min && r.bottom > 0 && r.top < h && r.right > 0 && r.left < w; }
+      var pts = [[.5, .5], [.5, .3], [.5, .7], [.25, .5], [.75, .5]];
+      for (var i = 0; i < pts.length; i++) {
+        var el = document.elementFromPoint(w * pts[i][0], h * pts[i][1]);
+        if (!el || el === b || el === de) continue;
+        hits++;
+        for (var e = el, k = 0; e && e !== b && e !== de && k < 8; e = e.parentElement, k++) {
+          var r = e.getBoundingClientRect();
+          if (r.width * r.height > area * 0.6) break;
+          var bg = getComputedStyle(e).backgroundColor;
+          if (!plain(bg) && bg !== page) return 'drawn';
+        }
+      }
+      if (!hits) return 'empty';
+      var media = document.querySelectorAll('img, svg, video, canvas');
+      for (var j = 0; j < media.length && j < 120; j++) {
+        var m = media[j];
+        if (m.tagName === 'IMG' && !(m.complete && m.naturalWidth)) continue;
+        if (m.tagName === 'VIDEO' && m.readyState < 2 && !m.poster) continue;
+        if (onScreen(m.getBoundingClientRect(), 6)) return 'drawn';
+      }
+      var skip = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEMPLATE: 1 };
+      var walk = document.createTreeWalker(b, NodeFilter.SHOW_TEXT), n, count = 0;
+      while ((n = walk.nextNode()) && count++ < 3000) {
+        if (!n.data.trim()) continue;
+        var p = n.parentElement;
+        if (!p || skip[p.tagName]) continue;
+        if (onScreen(p.getBoundingClientRect(), 0)) return 'drawn';
+      }
+      return 'empty';
+    })()
+    """
 
     private func markReady(_ site: Site) {
         if !ready.contains(site) { ready.insert(site) }
@@ -429,7 +606,8 @@ final class WebViewStore: NSObject, ObservableObject {
         guard !loaded.contains(site), let webView = views[site] else { return }
         loaded.insert(site)
         webView.load(URLRequest(url: site.homeURL))
-        // Never leave the loading cover up for long, even on a slow connection.
+        // The page is shown after 4 s at most, even on a slow connection; while nothing is drawn on
+        // it yet, the same cover stays over it (`watchBlank`, since 611).
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.markReady(site) }
     }
 
@@ -772,6 +950,7 @@ final class WebViewStore: NSObject, ObservableObject {
         miniView = player
         views[.youtube] = browse
         viewGeneration += 1
+        loadViewSwapped(.youtube)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         note("video moved into the mini player")
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
@@ -836,6 +1015,7 @@ final class WebViewStore: NSObject, ObservableObject {
             views[.youtube] = player
             miniView = nil
             viewGeneration += 1
+            loadViewSwapped(.youtube)
             withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) { mini = nil }
             // once it's full size again: out of mini mode for sure, re-measured, video fitted; and
             // really on screen (if it isn't, the site views are laid out again so it's put back)
@@ -1181,6 +1361,10 @@ final class WebViewStore: NSObject, ObservableObject {
         if let site = current {
             let e = edges[site]
             lines.append("showing: \(site.title), ready \(ready.contains(site)), inside the safe area \(fitSafeArea.contains(site)), edge-to-edge \(prefs.edgeToEdge), page top \(Self.text(e?.top)), page bottom \(Self.text(e?.bottom)), background \(Self.text(backgrounds[site]))")
+            if let view = views[site] {
+                let now = view.isLoading ? "loading, \(Int((view.estimatedProgress * 100).rounded()))%" : "not loading"
+                lines.append("page load: \(now), bar \(loading.progress[site] == nil ? "off" : "on"), loading cover \(loading.blank.contains(site) ? "on" : "off"); bar shown on \(loadsShown) loads, cover on \(coversShown)")
+            }
         } else {
             lines.append("showing: the app chooser")
         }

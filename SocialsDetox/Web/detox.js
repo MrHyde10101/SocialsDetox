@@ -6924,15 +6924,21 @@
   // "style" in a site's filters (a CSS string, or a list of rules): added to its pages as it is,
   // so a part of a site can be restyled with a filter update, without a new build (first for
   // YouTube's search list, Yali, Dec 11). A child of <html>, so a site replacing <head> keeps it.
-  // Since 601.
+  // Since 601. Put again by update() (new filters reach an open page without a reload, since 611).
   function siteStyle() {
     var css = R().style;
     if (Array.isArray(css)) css = css.join('\n');
-    if (!css || typeof css !== 'string') return;
-    var st = document.createElement('style');
-    st.id = 'detox-site-style';
-    st.textContent = css;
-    document.documentElement.appendChild(st);
+    var st = document.getElementById('detox-site-style');
+    if (!css || typeof css !== 'string') {
+      if (st) st.remove();
+      return;
+    }
+    if (!st) {
+      st = document.createElement('style');
+      st.id = 'detox-site-style';
+    }
+    if (st.textContent !== css) st.textContent = css;
+    if (st.parentNode !== document.documentElement) document.documentElement.appendChild(st);
   }
 
   // ------------------------------------------------------------ YouTube: the search list, recorded for the diagnostics
@@ -7445,6 +7451,7 @@
       rtlClear();   // looked at again with the new filters
       if (S.site === 'facebook') flClear();   // the post limit counts again with the new settings
       installStyle();
+      if (!cfg.mini) { try { siteStyle(); } catch (e) { noteError('style', e); } }   // since 611
       S.path = null;
       changed();
       if (S.site === 'youtube' && !cfg.mini) setupCommentTranslate();   // filters that just turned it on
