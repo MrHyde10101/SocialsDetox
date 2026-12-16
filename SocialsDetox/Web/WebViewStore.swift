@@ -140,6 +140,11 @@ final class WebViewStore: NSObject, ObservableObject {
     private let selection = UISelectionFeedbackGenerator()
     private(set) var activeSite: Site?
     private var videoFullscreen = false
+    /// the page whose video is fullscreen, and the window WebKit shows it in, once it's been seen
+    private weak var fullscreenView: WKWebView?
+    private weak var fullscreenWindow: UIWindow?
+    private var fullscreenWindowSeen = false
+    private var fullscreenToken = 0
     private var adRules: WKContentRuleList?
     private var adSetupDone = false
     private var preloadRequested = false
@@ -1129,6 +1134,13 @@ final class WebViewStore: NSObject, ObservableObject {
         let awayFor = backgroundedAt.map { Date().timeIntervalSince($0) } ?? 0
         backgroundedAt = nil
         note(returning ? "back in the app after \(Int(awayFor)) s" : "active again (Control Center / Notification Center)")
+        // a fullscreen video may have closed while you were away (twice: it can be closing right now)
+        for delay in [0.3, 1.2] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, !self.appInactive else { return }
+                self.checkFullscreen("back in the app") { [weak self] _ in self?.uprightIfNeeded() }
+            }
+        }
         guard returning else { return }
         if awayFor >= Self.freshAfter {
             // a moment's wait: a link or quick action that opened the app arrives just after this
@@ -1240,24 +1252,99 @@ final class WebViewStore: NSObject, ObservableObject {
         let orientation = UIDevice.current.orientation
         guard let site = activeSite, let webView = views[site] else { return }
         if orientation.isLandscape {
-            if videoFullscreen {
-                OrientationLock.set(.allButUpsideDown, prefer: OrientationLock.interfaceMask(for: orientation))
-            } else if site == .youtube {
-                run("window.__detox && window.__detox.autoFullscreen();", in: webView)
+            guard videoFullscreen else {
+                if site == .youtube { goFullscreen(webView) }
+                return
+            }
+            // Asked first whether it still is: a fullscreen that had ended without the app hearing of
+            // it left the page itself turning sideways (Yali, Dec 16, after listening in the background).
+            checkFullscreen("turned sideways") { [weak self] on in
+                guard let self, UIDevice.current.orientation.isLandscape else { return }
+                if on {
+                    OrientationLock.set(.allButUpsideDown, prefer: OrientationLock.interfaceMask(for: UIDevice.current.orientation))
+                } else if site == .youtube, self.activeSite == site, let current = self.views[site] {
+                    self.goFullscreen(current)
+                }
             }
         } else if orientation == .portrait, videoFullscreen {
             run("window.__detox && window.__detox.exitFullscreen();", in: webView)
         }
     }
 
-    private func setVideoFullscreen(_ on: Bool) {
-        guard on != videoFullscreen else { return }
-        videoFullscreen = on
+    /// Opens the page's video fullscreen. `again`: the page asked for another try (WebKit hadn't
+    /// finished leaving fullscreen); `tap`: that began with a tap, not with turning the phone.
+    private func goFullscreen(_ webView: WKWebView, again: Bool = false, tap: Bool = false) {
+        let js = "window.__detox && window.__detox.autoFullscreen ? String(window.__detox.autoFullscreen(\(again), \(tap))) : 'engine not running'"
+        evaluate(js, in: webView) { [weak self] result in
+            guard let self, result != "not a video page" else { return }
+            self.note("\(again ? "fullscreen again" : "turned sideways"): \(result)")
+        }
+    }
+
+    private func setVideoFullscreen(_ on: Bool, in webView: WKWebView? = nil) {
         if on {
+            if !videoFullscreen || fullscreenView !== webView {
+                fullscreenWindow = nil
+                fullscreenWindowSeen = false
+            }
+            videoFullscreen = true
+            fullscreenView = webView
             OrientationLock.set(.allButUpsideDown, prefer: OrientationLock.interfaceMask(for: UIDevice.current.orientation))
+            fullscreenToken += 1
+            let token = fullscreenToken
+            for delay in [0.4, 1.2, 3.0] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    guard let self, self.fullscreenToken == token else { return }
+                    self.findFullscreenWindow()
+                }
+            }
         } else {
+            guard videoFullscreen else { return }
+            videoFullscreen = false
+            fullscreenView = nil
+            fullscreenWindow = nil
+            fullscreenWindowSeen = false
+            fullscreenToken += 1
             OrientationLock.set(.portrait)
         }
+    }
+
+    /// WebKit shows a fullscreen video in a plain window of its own over the app's. Remembered once
+    /// seen: when that window goes, the video isn't fullscreen any more, whatever the page says.
+    private func findFullscreenWindow() {
+        guard videoFullscreen, !fullscreenWindowSeen,
+              let main = fullscreenView?.window, let scene = main.windowScene else { return }
+        let found = scene.windows.last { window in
+            window !== main && !window.isHidden && type(of: window) == UIWindow.self && window.bounds.size == main.bounds.size
+        }
+        guard let found else { return }
+        fullscreenWindow = found
+        fullscreenWindowSeen = true
+    }
+
+    /// Is the video still fullscreen? Asks its page; if it isn't, the app is upright again.
+    private func checkFullscreen(_ why: String, then: ((Bool) -> Void)? = nil) {
+        guard videoFullscreen else { then?(false); return }
+        let gone = fullscreenWindowSeen && (fullscreenWindow?.isHidden ?? true)
+        let token = fullscreenToken
+        let js = "window.__detox && window.__detox.fullscreenState ? String(window.__detox.fullscreenState(\(gone))) : 'engine not running'"
+        evaluate(js, in: fullscreenView) { [weak self] state in
+            guard let self else { return }
+            // (a page that just told the app itself has been heard by now: nothing left to do)
+            if state != "on", self.videoFullscreen, self.fullscreenToken == token {
+                self.note("video no longer fullscreen (\(why)\(gone ? ", its window had closed" : "")): \(state.isEmpty ? "its page is gone" : state)")
+                self.setVideoFullscreen(false)
+            }
+            then?(self.videoFullscreen)
+        }
+    }
+
+    /// Upright again, if the app was left sideways without a fullscreen video.
+    private func uprightIfNeeded() {
+        guard !videoFullscreen,
+              let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
+              scene.effectiveGeometry.interfaceOrientation.isLandscape else { return }
+        OrientationLock.set(.portrait)
     }
 
     // MARK: - Site icons
@@ -1371,6 +1458,7 @@ final class WebViewStore: NSObject, ObservableObject {
         } else {
             lines.append("showing: the app chooser")
         }
+        lines.append(fullscreenInfo())
         if let mini {
             lines.append("mini player: video \(mini.videoID), \(mini.swapped ? "the video page itself" : "a separate page"), started \(mini.started), paused \(mini.paused)")
         }
@@ -1401,6 +1489,17 @@ final class WebViewStore: NSObject, ObservableObject {
         UIPasteboard.general.string = report
         let count = report.split(separator: "\n", omittingEmptySubsequences: false).count
         return "Diagnostics copied (\(count) lines)"
+    }
+
+    /// What the app believes about fullscreen, and the windows on the screen.
+    private func fullscreenInfo() -> String {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let sideways = scene?.effectiveGeometry.interfaceOrientation.isLandscape == true
+        let windows = (scene?.windows ?? []).map { window -> String in
+            "\(type(of: window))\(window.isHidden ? " hidden" : "") \(Self.text(window.bounds.size)) level \(Self.num(window.windowLevel.rawValue))"
+        }
+        let player = !fullscreenWindowSeen ? "not seen" : (fullscreenWindow?.isHidden ?? true) ? "closed" : "open"
+        return "video fullscreen: \(videoFullscreen), its window \(player), app \(sideways ? "sideways" : "upright"), windows: \(windows.joined(separator: " | "))"
     }
 
     private static func nativeInfo(_ view: WKWebView) -> [String] {
@@ -1518,6 +1617,13 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
               let webView = message.webView else { return }
         // a page's sound stopped (from any page, the mini player's and the sheet's too; since 571)
         if type == "audioQuiet" { reassertQuietAudio(); return }
+        // a fullscreen video closed, in whichever place its page is now
+        if type == "fullscreen", body["on"] as? Bool != true, videoFullscreen,
+           webView === fullscreenView || fullscreenView == nil {
+            note("page video fullscreen: false")
+            setVideoFullscreen(false)
+            return
+        }
         if webView === miniView {
             if type == "miniPlaying", mini != nil { mini?.started = true }
             // its video ended and stays there (autoplay next video off): the button shows "play"
@@ -1555,8 +1661,15 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
                 applyBottomColour(site, webView: webView)
             }
         case "fullscreen":
-            note("page video fullscreen: \(body["on"] as? Bool ?? false)")
-            setVideoFullscreen(body["on"] as? Bool ?? false)
+            // (closing is handled above)
+            guard body["on"] as? Bool == true else { break }
+            note("page video fullscreen: true")
+            setVideoFullscreen(true, in: webView)
+        case "fullscreenAgain":
+            let tap = body["tap"] as? Bool ?? false
+            if site == activeSite, !videoFullscreen, tap || UIDevice.current.orientation.isLandscape {
+                goFullscreen(webView, again: true, tap: tap)
+            }
         case "minimize":
             let id = body["id"] as? String ?? ""
             if body["swap"] as? Bool == true, webView === views[.youtube] {
@@ -1688,6 +1801,7 @@ extension WebViewStore: WKNavigationDelegate, WKUIDelegate {
             webView.setAllMediaPlaybackSuspended(true, completionHandler: nil)   // the video plays in the feed, not twice
             return
         }
+        if webView === fullscreenView { checkFullscreen("a new page loaded") }
         if webView !== miniView, webView !== parkedView, let site = site(of: webView) {
             markReady(site)
             if site != activeSite { restLater(site) }   // loaded behind the chooser or another site
@@ -1716,6 +1830,7 @@ extension WebViewStore: WKNavigationDelegate, WKUIDelegate {
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        if webView === fullscreenView { setVideoFullscreen(false) }
         if webView === commentsView { closeComments(); return }
         if webView === miniView { closeMini(); return }          // the video went with its page
         if webView === parkedView { releaseParked(); return }

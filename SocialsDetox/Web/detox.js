@@ -43,6 +43,9 @@
   // A short log of what YouTube's video did (Settings → Copy YouTube video log), for fixing
   // playback without a phone to test on.
   var vlog = [];
+  // Video fullscreen, as last told to the app (see "video fullscreen" below). Declared here because
+  // foregrounded() reads it in the separate mini page too, which never gets that far.
+  var FS = { on: false, at: 0, seen: false, video: null, resetAt: 0, tries: 0, own: false, timer: null, wait: null, log: [] };
   function vl(msg) {
     if (S.site !== 'youtube') return;
     vlog.push(new Date().toISOString().slice(11, 23) + ' ' + msg);
@@ -1805,6 +1808,7 @@
     bgState.until = 0;
     audSoon();
     refitSoon();
+    fsCheck('seen on coming back to the app');
     return 'ok';
   }
 
@@ -1981,6 +1985,7 @@
       line('at the bottom: ' + chain(efp(vw / 2, vh - 2), 5) + ' | ' + rr(efp(vw / 2, vh - 2) || document.body));
       if (errLog.length) { line('engine errors:'); errLog.forEach(function (e) { line('  ' + e); }); }
       line('sound and other apps: ' + safe(audDescribe));
+      line('video fullscreen: ' + safe(fsDescribe));
       if ((S.site === 'instagram' || S.site === 'facebook') && !cfg.mini) line('videos off the screen: ' + safe(ofsDescribe));
       if (S.site !== 'youtube' && !cfg.mini) {
         line('Hebrew/Arabic text on the right: ' + safe(rtlDescribe));
@@ -5719,22 +5724,146 @@
     return best;
   }
 
-  function enterFullscreen() {
+  // The app allows landscape only while a video is fullscreen, and turning the phone sideways then
+  // just turns the picture. It used to go by the begin and end events alone, so one missed end event
+  // left it thinking a video was still fullscreen: turning the phone showed the page sideways
+  // instead of the video fullscreen (Yali, Dec 16, after listening in the background: "on" at
+  // 09:02:40, never "off"). An end event is missed, for one, when the video has left the page by
+  // then: WebKit sends it to the video, and it no longer passes through the document. So while
+  // fullscreen is on, WebKit is also asked every second, and on coming back to the app.
+  function fsNote(text) {
+    vl('fullscreen: ' + text);
+    FS.log.push(new Date().toISOString().slice(11, 19) + ' ' + text);
+    if (FS.log.length > 8) FS.log.shift();
+  }
+  function fsElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+  function fsNative(v) {
+    try { return !!v && !!v.webkitDisplayingFullscreen && modeOf(v) !== 'picture-in-picture'; } catch (e) { return false; }
+  }
+  // the video WebKit shows fullscreen, also when it's no longer in the page
+  function fsVideo() {
+    var vids = qsa('video');
+    for (var i = 0; i < vids.length; i++) { if (fsNative(vids[i])) return vids[i]; }
+    return fsNative(FS.video) ? FS.video : null;
+  }
+  function fsShowing() { return !!(fsElement() || fsVideo()); }
+  function fsTell(on, why) {
+    if (on !== FS.on) fsNote((on ? 'on' : 'off') + ' (' + why + ')');
+    FS.on = on;
+    clearInterval(FS.timer);
+    if (on) {
+      FS.at = Date.now();
+      FS.tries = 0;
+      FS.timer = setInterval(function () { fsCheck('no end event'); }, 1000);
+    } else {
+      FS.video = null;
+    }
+    post({ type: 'fullscreen', on: on });
+  }
+  // Is it still on? Tells the app if it isn't. (If this WebKit never said a video was fullscreen
+  // while one was, its answer means nothing and the events are all there is.)
+  function fsCheck(why) {
+    if (!FS.on) return false;
+    if (fsShowing()) { FS.seen = true; return true; }
+    if (!FS.seen) return true;
+    fsTell(false, why);
+    refitSoon();
+    return false;
+  }
+  // WebKit still counts the video as fullscreen, but nothing covers the page: make it let go, or
+  // the next "go fullscreen" does nothing (WebKit ignores it for a video that "is" fullscreen).
+  function fsLetGo(why) {
+    var v = fsVideo();
+    FS.resetAt = Date.now();
+    if (v) { try { v.webkitExitFullscreen(); } catch (e) { /* ignore */ } }
+    if (FS.on) fsTell(false, why);
+    refitSoon();
+  }
+  // Right after leaving, WebKit refuses to go fullscreen until it has finished leaving: if it
+  // hasn't opened in a moment, the app asks again (three times at most; a page can't by itself,
+  // WebKit wants a tap or the app behind it).
+  function fsExpect(tap) {
+    var asked = Date.now();
+    clearTimeout(FS.wait);
+    FS.wait = setTimeout(function () {
+      if (FS.on || FS.at >= asked) return;
+      if (FS.tries >= 3) { fsNote('did not open'); return; }
+      FS.tries++;
+      fsNote('did not open yet, trying again');
+      post({ type: 'fullscreenAgain', tap: !!tap });
+    }, 600);
+  }
+
+  function enterFullscreen(tap) {
+    if (fsCheck('seen on turning sideways')) return 'already';
     var v = mainVideo();
     if (!v || v.readyState < 1) return 'no video';
+    if (fsNative(v)) fsLetGo('left over');
     try {
-      if (v.webkitEnterFullscreen) { v.webkitEnterFullscreen(); return 'native'; }
+      if (v.webkitEnterFullscreen) {
+        fsExpect(tap);
+        FS.own = true;
+        try { v.webkitEnterFullscreen(); } finally { FS.own = false; }
+        return 'native';
+      }
       if (v.requestFullscreen) { v.requestFullscreen(); return 'element'; }
     } catch (e) { return 'error: ' + e; }
     return 'unsupported';
   }
 
   function exitFullscreen() {
-    var v = mainVideo();
+    var v = fsVideo() || mainVideo();
     try { if (v && v.webkitDisplayingFullscreen && v.webkitExitFullscreen) { v.webkitExitFullscreen(); return 'native'; } } catch (e) { /* */ }
     try { if (document.fullscreenElement && document.exitFullscreen) { document.exitFullscreen(); return 'element'; } } catch (e) { /* */ }
     try { if (document.webkitFullscreenElement && document.webkitExitFullscreen) { document.webkitExitFullscreen(); return 'element'; } } catch (e) { /* */ }
+    fsCheck('nothing to leave');
     return 'none';
+  }
+
+  function setupFullscreen() {
+    document.addEventListener('webkitbeginfullscreen', function (e) {
+      var v = e.target;
+      FS.video = v && v.tagName === 'VIDEO' ? v : null;
+      if (fsShowing()) FS.seen = true;
+      fsTell(true, 'opened');
+      if (FS.video && !v.__detoxFsEnd) {
+        // the end event of a video that has left the page doesn't reach the document
+        v.__detoxFsEnd = true;
+        v.addEventListener('webkitendfullscreen', function () { if (!v.isConnected && FS.on && !fsShowing()) fsTell(false, 'closed, the video had left the page'); });
+      }
+    }, true);
+    document.addEventListener('webkitendfullscreen', function () { fsTell(false, 'closed'); }, true);
+    ['fullscreenchange', 'webkitfullscreenchange'].forEach(function (name) {
+      document.addEventListener(name, function () {
+        var on = fsShowing();
+        if (on) FS.seen = true;
+        fsTell(on, name);
+      }, true);
+    });
+    // A finger on the page while a video is said to cover the whole screen: it doesn't (iOS shows a
+    // fullscreen video in a window of its own, over the page). Not for element fullscreen, which is
+    // the page itself.
+    window.addEventListener('touchstart', function () {
+      if (!FS.on || fsElement() || Date.now() - FS.at < 2000) return;
+      if (fsCheck('the page was touched')) fsLetGo('the page was touched, nothing covers it');
+    }, { passive: true, capture: true });
+    // That finger may well be on YouTube's own fullscreen button.
+    try {
+      var VP = HTMLVideoElement.prototype, enter = VP.webkitEnterFullscreen;
+      if (S.site === 'youtube' && typeof enter === 'function') {
+        VP.webkitEnterFullscreen = function () {
+          if (FS.own || !FS.resetAt || Date.now() - FS.resetAt > 3000) return enter.apply(this, arguments);
+          FS.tries = 0;
+          fsExpect(true);
+          try { return enter.apply(this, arguments); } catch (e) { /* not done leaving: asked again in a moment */ }
+        };
+      }
+    } catch (e) { noteError('fullscreen', e); }
+  }
+  function fsDescribe() {
+    var v = fsVideo();
+    return 'told the app ' + (FS.on ? 'on' : 'off') + ', WebKit says ' + (fsElement() ? 'on (element)' : v ? 'on' + (v.isConnected ? '' : ' (a video no longer in the page)') : 'off') +
+      (FS.on && !FS.seen ? ' (never said on)' : '') + (FS.log.length ? '; latest: ' + FS.log.join(' | ') : '');
   }
 
   // ------------------------------------------------------------ debug outline
@@ -7872,13 +8001,7 @@
   } catch (e) { /* older engines */ }
 
   // Tell the app when a video goes fullscreen, so it can allow landscape just for that.
-  document.addEventListener('webkitbeginfullscreen', function () { post({ type: 'fullscreen', on: true }); }, true);
-  document.addEventListener('webkitendfullscreen', function () { post({ type: 'fullscreen', on: false }); }, true);
-  ['fullscreenchange', 'webkitfullscreenchange'].forEach(function (name) {
-    document.addEventListener(name, function () {
-      post({ type: 'fullscreen', on: !!(document.fullscreenElement || document.webkitFullscreenElement) });
-    }, true);
-  });
+  setupFullscreen();
   setInterval(function () { if (location.pathname !== S.path) changed(); }, 800);
 
   window.__detox = {
@@ -7906,11 +8029,18 @@
     outline: outline,
     diagnose: diagnose,
     // called by the app when the phone is turned sideways / upright
-    autoFullscreen: function () {
+    // (again: the app's answer to "fullscreenAgain"; tap: that began with a tap, not a turn)
+    autoFullscreen: function (again, tap) {
       if (!/^\/watch/.test(location.pathname)) return 'not a video page';
-      return enterFullscreen();
+      if (!again) FS.tries = 0;
+      return enterFullscreen(tap);
     },
     exitFullscreen: exitFullscreen,
+    // the app asks whether a video is still fullscreen (gone: WebKit's window for it has closed)
+    fullscreenState: function (gone) {
+      if (gone && FS.on) fsLetGo('its window has closed');
+      return fsCheck('seen when the app asked') ? 'on' : 'off';
+    },
     leave: leaveNow,
     cameBack: cameBack,
     backgrounding: backgrounding,
