@@ -182,6 +182,9 @@ final class WebViewStore: NSObject, ObservableObject {
         center.addObserver(self, selector: #selector(appWillResignActive), name: UIApplication.willResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(appDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(appDidEnterBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        for name in [UIResponder.keyboardWillShowNotification, UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardWillHideNotification] {
+            center.addObserver(self, selector: #selector(keyboardMoves(_:)), name: name, object: nil)
+        }
         setUpAdBlocking()
         Task { await self.refreshFilters(force: true) }
     }
@@ -1102,6 +1105,24 @@ final class WebViewStore: NSObject, ObservableObject {
         }
     }
 
+    /// The keyboard is about to come up, change or go: Instagram's page is told how much of it
+    /// will be covered, in its own CSS px (a page only hears once the keyboard is there), so the
+    /// reply bar of a story comes up with the keyboard and the story stays in view (detox.js,
+    /// "replying to a story"; Yali, Dec 16). Since 651.
+    @objc private func keyboardMoves(_ notification: Notification) {
+        guard activeSite == .instagram, let page = views[.instagram], let window = page.window,
+              let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+        let area = page.convert(page.bounds, to: window)
+        var covered: CGFloat = 0
+        if notification.name != UIResponder.keyboardWillHideNotification {
+            let keys = window.convert(frame, from: window.screen.coordinateSpace)
+            covered = keys.height > 0 ? min(area.height, max(0, area.maxY - keys.minY)) : 0
+        }
+        let zoom = page.pageZoom > 0 ? page.pageZoom : 1
+        let up = Double(covered / zoom), height = Double(area.height / zoom)
+        run("window.__detox && __detox.keyboard && __detox.keyboard(\(up), \(height));", in: page)
+    }
+
     @objc private func appWillResignActive() {
         appInactive = true
         updateMediaHold()
@@ -1722,6 +1743,14 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
             guard site == .instagram, let link = body["url"] as? String, let url = URL(string: link) else { break }
             openComments(url, mediaBottom: (body["mediaBottom"] as? Double).map { CGFloat($0) }, from: webView,
                          share: (body["kind"] as? String) == "share")
+        case "revealField":
+            // a story's reply bar couldn't be moved above the keyboard: the page goes to its end,
+            // where the bar is, as you'd drag it (since 651)
+            let scroll = webView.scrollView
+            let end = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
+            if end > scroll.contentOffset.y {
+                scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: end), animated: true)
+            }
         case "closeComments":
             // the feed scrolled on past the post whose comments are open (since 561)
             guard webView === commentsPage else { break }

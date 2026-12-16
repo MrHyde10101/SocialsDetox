@@ -74,7 +74,10 @@
     'html{-webkit-tap-highlight-color:rgba(0,0,0,0)!important;-webkit-text-size-adjust:100%;touch-action:manipulation}',
     'a,img,video{-webkit-touch-callout:none!important;-webkit-user-drag:none!important}',
     'body{-webkit-user-select:none;user-select:none}',
-    'input,textarea,[contenteditable],[contenteditable] *{-webkit-user-select:text;user-select:text}'
+    'input,textarea,[contenteditable],[contenteditable] *{-webkit-user-select:text;user-select:text}',
+    // while you write a reply to a story the page stays put (see "replying to a story")
+    'html[data-detox-story-reply],html[data-detox-story-reply] *{touch-action:pan-x!important}',
+    'html[data-detox-story-reply] textarea,html[data-detox-story-reply] [contenteditable]{touch-action:pan-y!important}'
   ].join('\n');
 
   // (Zoom is blocked natively by the app. Rewriting the page's viewport tag fought with
@@ -2040,6 +2043,7 @@
         line('comments sheet: ' + safe(csDescribe) + (cfg.sheet ? ' [this is the sheet]' : ''));
         line('share sheet: ' + safe(shareDescribe));
         line('double tap to like: ' + safe(dtDescribe));
+        part(function () { srDescribe().forEach(line); });
         line('caption tap: ' + (R().expandCaption ? 'on, opened ' + EC.opened + ', no "more" found ' + EC.missed +
           (EC.log.length ? '; latest: ' + EC.log.join(' | ') : '') : 'off'));
         line('');
@@ -7392,6 +7396,343 @@
       (CS.log.length ? '; latest: ' + CS.log.join(' | ') : '');
   }
 
+  // ------------------------------------------------------------ Instagram: replying to a story
+  // Tapping a story's reply box left it behind the keyboard: the page had to be dragged up to see
+  // the message and Send, and the story went off the top (Yali, Dec 16: "just the message would come
+  // up above the keyboard and I would still see the story"). Now the story stays where it is and
+  // only the bar with the message (srPick: the box around the field that's no taller than a bar)
+  // moves up, to just above the keyboard; the quick reactions go up with it if it would cover them.
+  // - How tall the keyboard is: from the app (`__detox.keyboard`), as it starts to come up; before
+  //   that, what it was last time (SR_KEY), so the bar is in place in the frame the field is focused
+  //   in: WebKit reads where the field and its cursor are then, and doesn't follow them later.
+  //   Never inside the focus event itself: the tap's mouseup and click are still to come, and would
+  //   land on the story behind the bar (next story).
+  // - The page can't be dragged meanwhile (touch-action, APP_CSS); a swipe down on the story puts
+  //   the keyboard away. If iOS scrolls the page to the field, it's put back.
+  // - If the bar can't be seen where it was put (cut off, or under something), the page is as before
+  //   and the app scrolls it to its end instead (`revealField`).
+  // Filters: "storyReply": {"onlyPages": ["stories"], "fields": [...], "gap": 8}; absent = off.
+  // Android: the page is made shorter by the keyboard there, so nothing is covered and this rests.
+  var SR = { field: null, box: null, lift: 0, moved: [], kb: 0, h: 0, at: 0, baseY: 0, timer: null, drop: null, raf: false,
+             fallback: false, checked: 0, n: 0, scrolled: 0, put: 0, start: null, shape: [], log: [] };
+  var SR_KEY = 'detox-keyboard';
+  var SR_FIELDS = 'textarea, input, [contenteditable="true"], [contenteditable=""], [role="textbox"]';
+
+  function srNote(msg) {
+    SR.log.push(new Date().toTimeString().slice(0, 8) + ' ' + msg);
+    if (SR.log.length > 8) SR.log.shift();
+  }
+  function srRule() {
+    var rule = R().storyReply;
+    return rule && active(rule) && onPage(rule, pageOf(location.pathname)) ? rule : null;
+  }
+  function srIsField(el) {
+    var rule = srRule();
+    if (!rule || !el || !el.matches) return false;
+    if (el.tagName === 'INPUT' && /^(button|submit|checkbox|radio|file|range|hidden)$/i.test(el.type || '')) return false;
+    try { return el.matches(list(rule.fields).join(', ') || SR_FIELDS); } catch (e) { return el.matches(SR_FIELDS); }
+  }
+  // the height of the app's page view (the page's own can be a little less: the home bar's room)
+  function srHeight() { return SR.h || document.documentElement.clientHeight || window.innerHeight || 800; }
+
+  // where the keyboard starts, in the page (as getBoundingClientRect counts), or null: no keyboard
+  function srKeyboardTop() {
+    var vv = window.visualViewport, top = vv ? vv.offsetTop || 0 : 0;
+    if (SR.kb > 0) return top + srHeight() - SR.kb;
+    if (vv && (vv.scale || 1) < 1.05 && document.documentElement.clientHeight - vv.height > 120) return top + vv.height;
+    // just tapped, the keyboard is on its way: as tall as last time
+    if (Date.now() - SR.at < 900) {
+      var last = null;
+      try { last = JSON.parse(localStorage.getItem(SR_KEY) || 'null'); } catch (e) { last = null; }
+      if (last && last.kb > 120 && last.page === document.documentElement.clientHeight) return top + last.h - last.kb;
+    }
+    return null;
+  }
+
+  // how far up the app has moved this element (it moves things with `translate`, which Instagram's
+  // own transforms don't touch; 0 when Instagram has drawn the element's style again)
+  function srShift(el) {
+    var m = /^0(?:px)?\s+(-?[\d.]+)px/.exec(el.style.getPropertyValue('translate') || '');
+    return m ? -parseFloat(m[1]) || 0 : 0;
+  }
+  function srMove(el, up) {
+    var known = SR.moved.some(function (m) { return m.el === el; });
+    if (!known) {
+      if (up < 1) return;
+      SR.moved.push({ el: el, old: el.style.getPropertyValue('translate'), z: null });
+    }
+    if (Math.abs(srShift(el) - up) < 0.5) return;
+    if (up < 1) el.style.removeProperty('translate');
+    else el.style.setProperty('translate', '0px ' + (-Math.round(up * 10) / 10) + 'px', 'important');
+  }
+
+  // the bar the field is in: the biggest box around it that's still no taller than a bar (or a
+  // somewhat taller one that would cut the bar off, without the story in it)
+  function srPick(field) {
+    var H = srHeight(), max = Math.max(170, H * 0.28), box = field;
+    for (var a = field.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+      var r = a.getBoundingClientRect(), cs = getComputedStyle(a);
+      if (r.height > H * 0.6) break;
+      if (r.height <= 0 || cs.display === 'inline' || cs.display === 'contents') continue;
+      if (r.height <= max || (/hidden|clip|auto|scroll/.test(cs.overflowY || cs.overflow) && !a.querySelector('video'))) box = a;
+    }
+    return box;
+  }
+
+  // the part of the bar that has to be seen: the field, the pill drawn around it, and the buttons
+  // beside it (what's under them, room for the home bar, can go behind the keyboard)
+  function srRow(box, field) {
+    var f = field.getBoundingClientRect(), top = f.top, bottom = f.bottom;
+    for (var a = field.parentElement; a && box.contains(a); a = a.parentElement) {
+      var r = a.getBoundingClientRect();
+      if (r.height > f.height + 40) break;
+      var cs = null;
+      try { cs = getComputedStyle(a); } catch (e) { cs = null; }
+      var drawn = cs && (parseFloat(cs.borderTopWidth) > 0 || (cs.backgroundColor && !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(cs.backgroundColor)));
+      if (drawn && r.height > 0) { top = Math.min(top, r.top); bottom = Math.max(bottom, r.bottom); }
+    }
+    var buttons = qsa('button, [role="button"]', box);
+    for (var i = 0; i < buttons.length && i < 20; i++) {
+      var b = buttons[i].getBoundingClientRect();
+      if (b.height <= 0 || b.height > 70 || b.bottom < f.top || b.top > f.bottom) continue;
+      top = Math.min(top, b.top);
+      bottom = Math.max(bottom, b.bottom);
+    }
+    return { top: top, bottom: bottom };
+  }
+
+  // the quick reactions over the story (a few buttons with nothing but an emoji), as the boxes to move
+  function srReactions(box, field) {
+    var emoji = null, out = [], found = 0;
+    try { emoji = new RegExp('^(?:\\p{Extended_Pictographic}|\\p{Emoji_Modifier}|\\u200d|\\ufe0f)+$', 'u'); } catch (e) { return out; }
+    var buttons = qsa('button, [role="button"]'), H = srHeight();
+    for (var i = 0; i < buttons.length && i < 80; i++) {
+      var b = buttons[i];
+      if (box.contains(b)) continue;
+      var text = norm(b.textContent).replace(/\s/g, '');
+      if (!text) { var img = b.querySelector('img[alt]'); text = img ? norm(img.getAttribute('alt')) : ''; }
+      if (!text || text.length > 14 || !emoji.test(text) || b.getBoundingClientRect().height <= 0) continue;
+      found++;
+      var top = b;
+      for (var a = b.parentElement; a && a !== document.body && !a.contains(field); a = a.parentElement) {
+        var h = a.getBoundingClientRect().height;
+        if (h > H * 0.6) break;
+        if (h > 0) top = a;
+      }
+      if (out.indexOf(top) < 0) out.push(top);
+    }
+    return found >= 3 ? out : [];
+  }
+
+  // puts the bar just above the keyboard (again and again while the field is in use: Instagram draws
+  // the bar again, the message grows by a line, another keyboard is taller)
+  function srPlace() {
+    var f = SR.field, rule = srRule();
+    if (!f || SR.fallback) return;
+    if (!rule || !f.isConnected) { srEnd(rule ? 'the field went' : 'not on a story'); return; }
+    var kbTop = srKeyboardTop();
+    if (kbTop === null) {
+      if (!SR.drop && Date.now() - SR.at > 900) srEnd('no keyboard');
+      return;
+    }
+    var box = SR.box;
+    if (!box || !box.isConnected || !box.contains(f)) {
+      if (box) srRestore();
+      box = SR.box = srPick(f);
+    }
+    var gap = rule.gap == null ? 8 : +rule.gap || 0;
+    var row = srRow(box, f), now = srShift(box);
+    var up = Math.min(row.bottom + now - (kbTop - gap), row.top + now - 8);   // (never off the top)
+    if (up < 1) { if (now) srMove(box, 0); SR.lift = 0; srMark(false); return; }
+    var first = !SR.lift;
+    srMove(box, up);
+    SR.lift = up;
+    srMark(true);
+    // the reactions, if the bar is over them now
+    var rs = srReactions(box, f), under = 0, high = Infinity;
+    rs.forEach(function (el) {
+      var r = el.getBoundingClientRect(), s = srShift(el);
+      under = Math.max(under, r.bottom + s);
+      high = Math.min(high, r.top + s);
+    });
+    var over = rs.length ? Math.max(0, Math.min(under - (row.top + now - up - 14), high - 8)) : 0;
+    rs.forEach(function (el) { srMove(el, over); });
+    if (first) {
+      SR.n++;
+      // (no sliding: the cursor would stay where the bar started)
+      try { if (box.animate) box.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' }); } catch (e) { /* no animations */ }
+    }
+    srStay();
+  }
+
+  function srMark(on) {
+    var root = document.documentElement;
+    if (on === root.hasAttribute('data-detox-story-reply')) return;
+    if (on) root.setAttribute('data-detox-story-reply', ''); else root.removeAttribute('data-detox-story-reply');
+  }
+
+  // iOS scrolled the page to the field it had behind the keyboard: the story goes back
+  function srStay() {
+    if (!SR.lift || SR.fallback) return;
+    var vv = window.visualViewport, y = Math.max(window.scrollY || 0, vv ? vv.pageTop || 0 : 0);
+    if (Math.abs(y - SR.baseY) < 1 || SR.put > 40) return;
+    SR.put++;
+    ownScroll('story reply: the story stays', function () { window.scrollTo(0, SR.baseY); });
+  }
+
+  // can the field be seen and tapped where it was put?
+  function srSeen() {
+    var f = SR.field, r = f.getBoundingClientRect(), kbTop = srKeyboardTop();
+    if (kbTop !== null && (r.bottom > kbTop + 2 || r.top < -2)) return 'behind the keyboard';
+    var hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return hit && SR.box.contains(hit) ? '' : 'under ' + (hit ? nameOf(hit) : 'nothing');
+  }
+  function srCheck() {
+    if (!SR.field || !SR.lift || SR.fallback) return;
+    var why = srSeen();
+    if (why && /^under /.test(why)) {
+      // something of the story's is drawn over it there: the bar goes on top
+      var m = SR.moved.filter(function (x) { return x.el === SR.box; })[0];
+      if (m && !m.z) {
+        var cs = getComputedStyle(SR.box);
+        m.z = { z: SR.box.style.getPropertyValue('z-index'), pos: SR.box.style.getPropertyValue('position') };
+        SR.box.style.setProperty('z-index', '2147483000', 'important');
+        if (cs.position === 'static') SR.box.style.setProperty('position', 'relative', 'important');
+        srNote('the bar was ' + why + ': put on top');
+        why = srSeen();
+      }
+    }
+    if (!why) return;
+    // it can't be shown there: scroll the page to its end instead, as you'd do by hand
+    srNote('the bar couldn\'t be shown above the keyboard (' + why + '): scrolled instead');
+    SR.scrolled++;
+    srShape();
+    srRestore();
+    SR.fallback = true;
+    post({ type: 'revealField' });
+  }
+
+  function srRestore() {
+    SR.moved.forEach(function (m) {
+      if (m.old) m.el.style.setProperty('translate', m.old); else m.el.style.removeProperty('translate');
+      if (m.z) {
+        if (m.z.z) m.el.style.setProperty('z-index', m.z.z); else m.el.style.removeProperty('z-index');
+        if (m.z.pos) m.el.style.setProperty('position', m.z.pos); else m.el.style.removeProperty('position');
+      }
+    });
+    SR.moved = [];
+    SR.box = null;
+    SR.lift = 0;
+    srMark(false);
+  }
+
+  function srEnd(why) {
+    clearInterval(SR.timer);
+    clearTimeout(SR.drop);
+    SR.timer = SR.drop = null;
+    if (SR.field && (SR.lift || SR.fallback || why === 'no keyboard')) srNote(why);
+    srRestore();
+    SR.field = null;
+    SR.fallback = false;
+  }
+  // a moment later: the tap that took the field's focus away (Send) still has its click to come
+  function srEndSoon(why) {
+    clearTimeout(SR.drop);
+    SR.drop = setTimeout(function () {
+      SR.drop = null;
+      if (SR.field && document.activeElement === SR.field && (SR.kb > 0 || why !== 'keyboard away')) return;
+      srEnd(why);
+    }, 120);
+  }
+
+  function srSafe() { try { srPlace(); } catch (e) { noteError('storyReply', e); srEnd('an error'); } }
+
+  function srBegin(field) {
+    clearTimeout(SR.drop);
+    SR.drop = null;
+    if (SR.field === field && SR.timer) return;
+    if (!SR.field) {
+      var se = document.scrollingElement || document.documentElement;
+      SR.baseY = Math.max(0, Math.min(window.scrollY || 0, (se ? se.scrollHeight : 0) - document.documentElement.clientHeight));
+      SR.put = 0;
+      SR.fallback = false;
+    }
+    SR.field = field;
+    SR.at = Date.now();
+    SR.checked = 0;
+    clearInterval(SR.timer);
+    SR.timer = setInterval(function () {
+      srSafe();
+      // once the keyboard is up and Instagram has drawn what it draws
+      if (SR.field && SR.lift && SR.checked < 2 && Date.now() - SR.at > (SR.checked ? 1400 : 250)) {
+        SR.checked++;
+        try { srCheck(); if (SR.field && !SR.fallback) srShape(); } catch (e) { noteError('storyReply', e); }
+      }
+    }, 150);
+    var raf = window.requestAnimationFrame || function (f) { return setTimeout(f, 16); };
+    raf(srSafe);
+    raf(function () { raf(srSafe); });
+  }
+
+  // the app: the keyboard is coming up or going (kb: how much of the page it covers; h: the page's
+  // whole height; both in CSS px)
+  function srKeyboard(kb, h) {
+    SR.kb = Math.max(0, +kb || 0);
+    SR.h = +h || 0;
+    if (SR.kb > 120) { try { localStorage.setItem(SR_KEY, JSON.stringify({ kb: SR.kb, h: SR.h, page: document.documentElement.clientHeight })); } catch (e) { /* no storage */ } }
+    if (SR.field) { if (SR.kb) { clearTimeout(SR.drop); SR.drop = null; srSafe(); } else srEndSoon('keyboard away'); }
+    else if (SR.kb && srIsField(document.activeElement)) srBegin(document.activeElement);   // back in the app
+    return 'ok';
+  }
+
+  function setupStoryReply() {
+    document.addEventListener('focusin', function (e) {
+      try { if (srIsField(e.target)) srBegin(e.target); } catch (err) { noteError('storyReply', err); }
+    }, true);
+    document.addEventListener('focusout', function (e) { if (SR.field && e.target === SR.field) srEndSoon('done'); }, true);
+    document.addEventListener('input', function () { if (SR.field) srSafe(); }, true);
+    window.addEventListener('scroll', srStay, { passive: true });
+    if (window.visualViewport && window.visualViewport.addEventListener) {
+      window.visualViewport.addEventListener('scroll', function () { if (SR.field) srStay(); });
+      window.visualViewport.addEventListener('resize', function () { if (SR.field) srSafe(); });
+    }
+    // a swipe down on the story puts the keyboard away
+    window.addEventListener('touchstart', function (e) {
+      var t = e.touches && e.touches.length === 1 ? e.touches[0] : null;
+      SR.start = t && SR.lift && SR.box && !SR.box.contains(e.target) ? { x: t.clientX, y: t.clientY } : null;
+    }, { passive: true, capture: true });
+    window.addEventListener('touchmove', function (e) {
+      var s = SR.start, t = e.touches && e.touches[0];
+      if (!s || !t || !SR.field) return;
+      var dy = t.clientY - s.y;
+      if (dy < 60 || Math.abs(t.clientX - s.x) > dy * 0.6) return;
+      SR.start = null;
+      SR.field.blur();
+    }, { passive: true, capture: true });
+  }
+
+  // for the diagnostics: the boxes around the field as they were (no texts)
+  function srShape() {
+    var out = [], f = SR.field, vv = window.visualViewport;
+    out.push('page ' + Math.round(srHeight()) + ' tall, keyboard ' + Math.round(SR.kb) + ', its top at ' + Math.round(srKeyboardTop() || 0) +
+      ', visual ' + (vv ? Math.round(vv.height) + ' at ' + Math.round(vv.offsetTop) : '?') + ', scroll ' + Math.round(window.scrollY || 0) +
+      ' (kept at ' + Math.round(SR.baseY) + '), moved up ' + Math.round(SR.lift) + ', boxes moved ' + SR.moved.length);
+    for (var a = f, d = 0; a && a !== document.documentElement && d < 16; a = a.parentElement, d++) {
+      var r = a.getBoundingClientRect(), cs = getComputedStyle(a);
+      out.push((a === SR.box ? '* ' : '  ') + nameOf(a).replace(/\[label=[^\]]*\]/, '') + ' ' + [r.left, r.top, r.width, r.height].map(Math.round).join(',') +
+        ' ' + cs.position + ' ' + cs.display + ' overflow ' + cs.overflowY + ' z ' + cs.zIndex + (cs.transform && cs.transform !== 'none' ? ' transform' : ''));
+    }
+    SR.shape = out;
+  }
+  function srDescribe() {
+    if (!R().storyReply) return ['story reply: off (no "storyReply" in the filters)'];
+    var last = '';
+    try { last = localStorage.getItem(SR_KEY) || 'none'; } catch (e) { last = '?'; }
+    return ['story reply: on, bar moved above the keyboard ' + SR.n + 'x, scrolled instead ' + SR.scrolled + 'x, page put back ' + SR.put +
+      'x last time; keyboard now ' + Math.round(SR.kb) + ', last ' + last + (SR.log.length ? '; latest: ' + SR.log.join(' | ') : '')]
+      .concat(SR.shape.map(function (l) { return '  ' + l; }));
+  }
+
   // ------------------------------------------------------------ Instagram: a tap on a cut caption opens it
   // A caption cut with "… more" opens only from "more" on the site; in the app a tap anywhere on
   // its text does (Yali, Dec 10). Links in it (the name, @mentions, #tags) and buttons keep their
@@ -7631,6 +7972,7 @@
   if (S.site === 'instagram' && cfg.sheet) setupSheetPage();
   if (S.site === 'instagram' && cfg.sheet && cfg.share) setupShareSheetPage();
   if (S.site === 'instagram' && !cfg.mini) setupExpandCaption();
+  if (S.site === 'instagram' && !cfg.mini && !cfg.sheet) setupStoryReply();
   if (S.site === 'youtube' && !cfg.mini) setupCommentTranslate();
   if (S.site === 'youtube' && !cfg.mini) setupSearchRecord();
   if (R().skipStoryAds) {
@@ -8023,6 +8365,8 @@
     trOffer: trOffer,
     trDone: trDone,
     audReassert: audReassert,
+    // the keyboard: how much of the page it covers, and the page's height (replying to a story)
+    keyboard: srKeyboard,
     // Instagram's comments sheet: where its top is in this page (CSS px), and that it closed
     csSheet: function (top) { CS.sheetTop = +top; if (CS.open) CS.open.sheetTop = +top; return 'ok'; },
     csClosed: function () { if (CS.open) csNote('sheet closed'); CS.open = null; return 'ok'; },
