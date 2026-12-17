@@ -1610,6 +1610,192 @@
   }
   if (S.site === 'youtube') setupAutoplayNext();
 
+  // ---- YouTube: a player whose video has ended goes up with the page
+  // YouTube pins its player (position: fixed) and the page scrolls under it. Good while something
+  // plays; once the video has ended and stays there (above), it only covers a third of the list you
+  // came to choose from (Yali, Dec 17: "It should like go up, you know, not sit in front"). From then
+  // on it lies at the top of the page and scrolls away with it, under YouTube's top bar, as YouTube's
+  // own page does when it has no video to pin. Playing it again, or another video, pins it again.
+  //  - If you had already scrolled when it ended, it slides up out of the way.
+  //  - What YouTube holds right under the pinned player (the row "All / From the series / ...") would
+  //    stay hanging in the middle of the list: it moves up under the top bar.
+  //  - While something tall is open right under the player (the comments, the description), the
+  //    player is pinned as before.
+  //  - A finger on the player scrolls the page too (it never did: PLAYER_TOUCH_CSS).
+  // With "Autoplay next video" on, only if nothing came up within 12 s of the end.
+  // Filters: "youtube": {"endedPlayer": {"box": selector, "header": selector}}; absent = off.
+  var PE = { id: null, video: null, on: false, top: 48, height: 221, off: 0, z: 0, notBefore: 0, timer: 0, style: null,
+             lifted: 0, panels: 0, under: [], log: [] };
+  function peNote(msg) {
+    PE.log.push(new Date().toTimeString().slice(0, 8) + ' ' + msg);
+    if (PE.log.length > 6) PE.log.shift();
+    vl('ended player: ' + msg);
+  }
+  function peRule() {
+    var r = R().endedPlayer;
+    return r ? (typeof r === 'object' ? r : {}) : null;
+  }
+  function peSel() { return (peRule() || {}).box || '#player-container-id.sticky-player'; }
+  function peHeader() { return (peRule() || {}).header || '#header-bar'; }
+  function peCss() {
+    var on = 'html[data-detox-ended] ', box = on + ':is(' + peSel() + ')';
+    return [
+      box + '{position:absolute!important;top:' + (PE.top + PE.off) + 'px!important}',
+      box + ',' + box + ' *{touch-action:pan-y!important}',
+      on + '[data-detox-ended-under="top"]{top:' + PE.top + 'px!important}',
+      on + '[data-detox-ended-under="shift"]{translate:0 -' + PE.height + 'px!important}'
+    ].concat(PE.z ? [on + ':is(' + peHeader() + '){z-index:' + PE.z + '!important}'] : []).join('\n');
+  }
+  function peStyle() {
+    var st = PE.style || (PE.style = document.createElement('style'));
+    st.id = 'detox-ended-player';
+    st.textContent = peCss();
+    if (!st.isConnected) document.documentElement.appendChild(st);
+  }
+  function peMark(el, how) {
+    if (el.getAttribute('data-detox-ended-under')) return;
+    el.setAttribute('data-detox-ended-under', how);
+    PE.under.push(sig(el).slice(0, 80) + (how === 'top' ? '' : ' (' + how + ')'));
+    if (PE.under.length > 4) PE.under.shift();
+  }
+  // the bars held with their top right at the player's bottom edge (one look through the page)
+  function peUnders(box, line) {
+    var out = [], els = document.body ? document.body.getElementsByTagName('*') : [];
+    for (var i = 0; i < els.length; i++) {
+      var cs = getComputedStyle(els[i]);
+      if (!/sticky|fixed/.test(cs.position) || !(Math.abs(parseFloat(cs.top) - line) <= 3) || box.contains(els[i])) continue;
+      var h = els[i].getBoundingClientRect().height;
+      if (h > 0 && h <= 120) out.push(els[i]);
+    }
+    return out;
+  }
+  // What's right under the player's place now: 'panel' = something tall held there. A bar that came
+  // later than the look above is moved up too.
+  function peUnderNow() {
+    var line = PE.top + PE.height, el = null;
+    try { el = document.elementFromPoint((window.innerWidth || 390) / 2, line + 6); } catch (e) { /* ignore */ }
+    for (; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+      var cs = getComputedStyle(el);
+      if (!/sticky|fixed/.test(cs.position)) continue;
+      var r = el.getBoundingClientRect();
+      if (Math.abs(r.top - line) > 4) continue;
+      if (r.height > 200) return cs.position === 'fixed' ? 'panel' : '';
+      if (!PE.on || r.height > 120) continue;
+      if (Math.abs(parseFloat(cs.top) - line) <= 4) peMark(el, 'top');
+      else if (cs.position === 'fixed') peMark(el, 'shift');
+    }
+    return '';
+  }
+  function peSlide(el, from, to) {
+    if (!el.animate || Math.abs(from - to) < 2) return;
+    try {
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      el.animate([{ transform: 'translateY(' + from + 'px)' }, { transform: 'translateY(' + to + 'px)' }], { duration: 260, easing: 'ease-out' });
+    } catch (e) { /* it just goes */ }
+  }
+  function peLift(box, r) {
+    var y = window.scrollY || 0, line = PE.top + PE.height, bars = peUnders(box, line);
+    var was = bars.map(function (el) { return el.getBoundingClientRect().top; });
+    var hd = document.querySelector(peHeader()), bz = parseInt(getComputedStyle(box).zIndex, 10) || 0;
+    PE.z = hd && (parseInt(getComputedStyle(hd).zIndex, 10) || 0) <= bz ? bz + 1 : 0;   // it goes under the top bar
+    PE.off = 0;
+    peStyle();
+    document.documentElement.setAttribute('data-detox-ended', '1');
+    bars.forEach(function (el) { peMark(el, 'top'); });
+    PE.on = true;
+    PE.lifted++;
+    // at the same spot as before with the page at its top (if something moves it, that's made up for)
+    var off = box.getBoundingClientRect().top + y - PE.top;
+    if (Math.abs(off) > 1) { PE.off = -Math.round(off); peStyle(); }
+    peNote('goes with the page now (page at ' + Math.round(y) + ', ' + bars.length + ' bar(s) under it)');
+    if (y > 0) peSlide(box, y, Math.max(0, y - line));
+    bars.forEach(function (el, i) { peSlide(el, was[i] - el.getBoundingClientRect().top, 0); });
+  }
+  function peDrop() {
+    if (!PE.on) return;
+    PE.on = false;
+    document.documentElement.removeAttribute('data-detox-ended');
+    [].forEach.call(qsa('[data-detox-ended-under]'), function (el) { el.removeAttribute('data-detox-ended-under'); });
+  }
+  function peClear(why) {
+    if (!PE.id) return;
+    if (PE.on) peNote('pinned again: ' + why);
+    peDrop();
+    clearTimeout(PE.timer);
+    PE.timer = 0;
+    PE.id = PE.video = null;
+  }
+  function peAgain(ms) {
+    if (!PE.timer) PE.timer = setTimeout(function () { PE.timer = 0; peTick(); }, ms);
+  }
+  function peTick() {
+    try {
+      if (!PE.id) return;
+      if (!peRule() || !PE.video.isConnected || !/^\/watch/.test(location.pathname) || watchId() !== PE.id) { peClear('another page'); return; }
+      // in the mini player or fullscreen the page isn't what's on the screen: after that
+      if (miniMode || FS.on || fsElement()) { if (!PE.on) peAgain(miniMode ? 1000 : 250); return; }
+      var wait = PE.notBefore - Date.now();
+      if (wait > 0) { peAgain(wait + 20); return; }
+      var box = PE.video.closest(peSel());
+      if (!box) return;                      // YouTube doesn't pin it now: nothing to do
+      if (PE.on) {
+        if (peUnderNow() === 'panel') { PE.panels++; peNote('pinned while something is open under it'); peDrop(); }
+        return;
+      }
+      if (!PE.video.ended) { peClear('not at its end'); return; }
+      var r = box.getBoundingClientRect();
+      if (getComputedStyle(box).position !== 'fixed' || r.height < 80 || r.top < 0 || r.top > 120) return;
+      PE.top = Math.round(r.top);
+      PE.height = Math.round(r.height);
+      if (peUnderNow() !== 'panel') peLift(box, r);
+    } catch (e) { noteError('endedPlayer', e); }
+  }
+  function peEnded(e) {
+    var v = e.target, id = watchId();
+    if (!peRule() || !v || v.tagName !== 'VIDEO' || v.loop || !id || !/^\/watch/.test(location.pathname)) return;
+    if (!v.closest(AP_PLAYER) || document.querySelector('.ad-showing, .ad-interrupting')) return;
+    peClear('ended again');
+    PE.id = id;
+    PE.video = v;
+    PE.notBefore = apWant() === true ? Date.now() + 12000 : 0;   // YouTube's countdown to the next one
+    peTick();
+  }
+  // A finger on the player while it goes with the page: up and down scrolls the page (YouTube is told
+  // the touch is over, so it isn't taken for a tap), except pulling down at the very top, which is
+  // still the mini player. Sideways: as before. true = nothing else to do with this move.
+  function peTouch(c, e, dx, dy) {
+    if (Math.abs(dy) <= Math.abs(dx)) return false;
+    if (dy > 0 && (window.scrollY || 0) <= 0) { if (e.cancelable) e.preventDefault(); return false; }
+    if (Math.abs(dy) >= 8) { cancelForPage(e); c.passed = true; PG.lastTap = null; }
+    e.stopImmediatePropagation();
+    return true;
+  }
+  function peDescribe() {
+    if (!peRule()) return 'stays where it is (no "endedPlayer" in the filters)';
+    var hd = document.querySelector(peHeader()), cs = hd && getComputedStyle(hd);
+    return (PE.on ? 'goes with the page now' : PE.id ? 'ended, still pinned' : 'pinned by YouTube') + ' (top ' + PE.top + ', ' + PE.height + ' high' +
+      (PE.off ? ', moved ' + PE.off : '') + '); went up ' + PE.lifted + 'x, pinned for something under it ' + PE.panels + 'x; bars moved up: ' +
+      (PE.under.length ? PE.under.join(' ; ') : 'none') + '; top bar: ' +
+      (hd ? sig(hd).slice(0, 60) + ' ' + [cs.position, cs.top, 'z ' + cs.zIndex, cs.backgroundColor, 'touches ' + cs.pointerEvents].join(', ') : 'not found') +
+      (PE.log.length ? '; latest: ' + PE.log.join(' | ') : '');
+  }
+  function setupEndedPlayer() {
+    document.addEventListener('ended', function (e) { try { peEnded(e); } catch (err) { noteError('endedPlayer', err); } }, true);
+    ['play', 'playing'].forEach(function (name) {
+      document.addEventListener(name, function (e) {
+        var v = e.target;
+        if (PE.id && v && v.tagName === 'VIDEO' && (v === PE.video || v.closest(AP_PLAYER))) peClear('playing');
+      }, true);
+    });
+    window.addEventListener('scroll', function () { if (PE.id) peAgain(120); }, { passive: true });
+    window.addEventListener('resize', function () { if (PE.id) peAgain(200); });
+    // something may have opened or closed under the player (the comments, the description)
+    window.addEventListener('click', function () {
+      if (PE.id) [350, 900].forEach(function (ms) { setTimeout(peTick, ms); });
+    }, true);
+  }
+  if (S.site === 'youtube' && !cfg.mini) setupEndedPlayer();
+
   // Leaving the app with a video playing: iOS and YouTube's page both try to pause it. Pauses from
   // the page are ignored while you're outside the app (and for a moment while leaving), so the
   // sound carries on. The app's own pauses still work, and so do the lock screen's buttons: when
@@ -2032,6 +2218,7 @@
         line('comment translation: ' + trDescribe());
         line('playback in feeds: ' + nfpDescribe());
         line('autoplay next video: ' + safe(apDescribe));
+        line('player once its video has ended: ' + safe(peDescribe));
         var sst = document.getElementById('detox-site-style');
         line('site style from the filters: ' + (sst ? (sst.isConnected ? 'in page, ' : 'detached, ') + sst.textContent.length + ' chars' : 'none'));
         ytsDescribe().forEach(line);
@@ -2337,6 +2524,7 @@
     document.addEventListener('touchstart', function (e) {
       start = null;
       if (!S.prefs.miniPlayer || !/^\/watch/.test(location.pathname) || e.touches.length !== 1) return;
+      if (PE.on && (window.scrollY || 0) > 0) return;   // the player goes with the page: pulling down scrolls back up
       var v = mainVideo();
       if (!v) return;
       var box = (v.closest('#player-container-id, .player-container, ytm-player, #player') || v).getBoundingClientRect();
@@ -2541,8 +2729,10 @@
     if (!c || !e.touches.length) return;
     c.moves++;
     if (c.mine) { keepTouch(e); return; }
+    if (c.passed) { e.stopImmediatePropagation(); return; }   // the page is scrolling (peTouch)
     if (c.dead) return;
     var t = e.touches[0], dx = t.clientX - c.x, dy = t.clientY - c.y;
+    if (PE.on && !c.scrub && !c.ownBar && peTouch(c, e, dx, dy)) return;
     if (!c.scrub) {
       if (c.ownBar) {
         if (Math.abs(dx) < 4 && Math.abs(dy) < 4) { keepTouch(e); return; }
@@ -2568,6 +2758,7 @@
     if (!c || e.touches.length) return;
     PG.touch = null;
     var now = Date.now();
+    if (c.passed) { e.stopImmediatePropagation(); return; }
     if (c.scrub) {
       keepTouch(e);
       seekVideo(c.v, c.scrub.to);
@@ -5690,7 +5881,7 @@
       var id = watchId();
       if (id && id !== S.watchId) { S.watchId = id; post({ type: 'watching', id: id }); }
     }
-    if (S.site === 'youtube') apMoved();
+    if (S.site === 'youtube') { apMoved(); peTick(); }
     if (location.pathname === S.path) { schedule(); return; }
     S.path = location.pathname;
     S.pathAt = Date.now();
