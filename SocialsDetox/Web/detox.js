@@ -1823,6 +1823,7 @@
             var self = this, args = arguments;
             S.remoteAt = Date.now();
             vl('lock screen: ' + action);
+            remoteMini(action);
             return asApp('pause', function () { return handler.apply(self, args); });
           });
         };
@@ -1918,6 +1919,12 @@
     });
     S.awayVideo = keep;
     S.awayAt = Date.now();
+    // The mini player starts a paused video again by itself (YouTube pauses it when its page moves):
+    // not this pause. Up to build 651 it did, half a second later, with the sound on.
+    if ((miniMode || cfg.mini) && !keep && !S.miniPaused) {
+      S.miniPaused = true;
+      post({ type: 'miniState', paused: true });
+    }
     if (S.site === 'instagram') ppClose(true);
     // Instagram and Facebook: nothing plays again until you're back (their own autoplay restarted
     // a paused video in the hidden page, with sound since 381, over YouTube's; Yali, Dec 9). The app
@@ -1936,6 +1943,38 @@
     }
     return keep ? 'kept' : 'paused';
   }
+
+  // Paused from the lock screen or Control Center while in the mini player: that counts like its own
+  // button (it used to start again half a second later, like any pause that isn't yours).
+  function remoteMini(action) {
+    var paused = action === 'pause' || action === 'stop';
+    if (!(miniMode || cfg.mini) || !(paused || action === 'play')) return;
+    S.miniPaused = paused;
+    post({ type: 'miniState', paused: paused });
+  }
+
+  // The app is done with this page (the mini player was thrown down or closed). It's emptied right
+  // after, but nothing may play here in the meantime, or if that doesn't go through: once, a closed
+  // mini player's sound went on with nothing left on the screen to stop it (Yali, Dec 17). Since 661.
+  function closeForGood() {
+    S.closed = true;
+    if (miniMode) clearInterval(miniMode.timer);
+    bgState.video = null;
+    leaveNow(false);
+    clearInterval(S.awayTimer);
+    [].forEach.call(qsa('video,audio'), hush);
+    vl('closed for good');
+    return 'closed';
+  }
+  function hush(m) {
+    try { m.muted = true; } catch (e) { /* ignore */ }
+    asApp('pause', function () { try { m.pause(); } catch (e) { /* ignore */ } });
+  }
+  ['play', 'playing'].forEach(function (name) {
+    document.addEventListener(name, function (e) {
+      if (S.closed && e.target && typeof e.target.pause === 'function') hush(e.target);
+    }, true);
+  });
 
   // back on this site
   function cameBack() {
@@ -1977,7 +2016,7 @@
   }
 
   function resume(v) {
-    if (!v || !v.paused) return;
+    if (!v || !v.paused || S.closed) return;
     try { var p = v.play(); if (p && p.catch) p.catch(function () { /* ignore */ }); } catch (e) { /* ignore */ }
   }
 
@@ -2080,6 +2119,7 @@
     st.textContent = css;
     var reported = false;
     setInterval(function () {
+      if (S.closed) return;
       var parent = document.head || document.documentElement;
       if (parent && !st.isConnected) parent.appendChild(st);
       var v = mainVideo();
@@ -2341,6 +2381,7 @@
       miniToggle: miniToggle,
       isPlaying: isPlaying,
       leave: leaveNow,
+      close: closeForGood,
       backgrounding: backgrounding,
       enteredBackground: enteredBackground,
       foregrounded: foregrounded
@@ -8577,6 +8618,7 @@
       return fsCheck('seen when the app asked') ? 'on' : 'off';
     },
     leave: leaveNow,
+    close: closeForGood,
     cameBack: cameBack,
     backgrounding: backgrounding,
     enteredBackground: enteredBackground,

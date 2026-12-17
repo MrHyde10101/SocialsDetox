@@ -285,7 +285,11 @@ final class WebViewStore: NSObject, ObservableObject {
     /// Lets go of a web view for good (a closed mini player, a parked page no longer needed).
     private func discard(_ webView: WKWebView) {
         let id = ObjectIdentifier(webView)
-        run("window.__detox && window.__detox.leave && window.__detox.leave(false);", in: webView)
+        run("window.__detox && (window.__detox.close ? window.__detox.close() : window.__detox.leave(false));", in: webView)
+        // WebKit's own hold too: nothing in this web view plays again, whatever its page does. Once, a
+        // mini player thrown down went on sounding with nothing left to stop it (Yali, Dec 17): the
+        // page was only paused and emptied, and until it was empty it could start its video again.
+        webView.setAllMediaPlaybackSuspended(true, completionHandler: nil)
         observations[id]?.forEach { $0.invalidate() }
         observations[id] = nil
         refreshControls[id] = nil
@@ -295,7 +299,19 @@ final class WebViewStore: NSObject, ObservableObject {
         webView.uiDelegate = nil
         webView.removeFromSuperview()
         webView.load(URLRequest(url: URL(string: "about:blank")!))   // stops any video right away
+        discarded.add(webView)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self, weak webView] in
+            guard let self, let webView else { return }              // gone, as it should be
+            self.evaluate("location.protocol", in: webView) { [weak self, weak webView] answer in
+                guard answer.hasPrefix("http"), let webView else { return }
+                self?.note("a closed video page was still there 2 s later: emptied again")
+                webView.load(URLRequest(url: URL(string: "about:blank")!))
+            }
+        }
     }
+
+    /// Web views let go of that something still holds on to (none, normally). For the diagnostics.
+    private let discarded = NSHashTable<WKWebView>.weakObjects()
 
     // MARK: - Comments sheet
 
@@ -1055,18 +1071,20 @@ final class WebViewStore: NSObject, ObservableObject {
         }
     }
 
-    func closeMini() {
-        guard let current = mini else { return }
+    func closeMini(_ why: String = "by the app") {
+        guard mini != nil else { return }
+        note("mini player closed (\(why))")
         run("window.__detox && window.__detox.setMiniVideo && window.__detox.setMiniVideo(null);", in: views[.youtube])
-        if current.swapped, let player = miniView {
+        if let player = miniView {
             miniView = nil
             discard(player)
             viewGeneration += 1
-        } else {
-            miniView?.load(URLRequest(url: URL(string: "about:blank")!))
         }
         withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) { mini = nil }
     }
+
+    /// iOS took the finger away in the middle of dragging the mini player: it went back to its place.
+    func miniDragCut() { note("mini player: a drag was cut short by iOS, put back") }
 
     private func releaseParked() {
         guard let parked = parkedView else { return }
@@ -1483,6 +1501,8 @@ final class WebViewStore: NSObject, ObservableObject {
         if let mini {
             lines.append("mini player: video \(mini.videoID), \(mini.swapped ? "the video page itself" : "a separate page"), started \(mini.started), paused \(mini.paused)")
         }
+        let lingering = discarded.allObjects.count
+        if lingering > 0 { lines.append("closed video pages still in memory: \(lingering)") }
         var targets: [(String, WKWebView)] = []
         if let site = current, let view = views[site] { targets.append(("\(site.title) page", view)) }
         if let view = miniView { targets.append(("Mini player page", view)) }

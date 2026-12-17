@@ -348,6 +348,20 @@ struct MiniPlayerView: View {
     @AppStorage("miniOnLeft") private var onLeft = false
     @AppStorage("miniY") private var savedY: Double = -1
     @State private var drag: CGSize = .zero
+    /// A finger is dragging the player. SwiftUI puts this back when the drag is over, also when iOS
+    /// took the touch away: then onEnded isn't called (dragOpen is still true), and up to build 651
+    /// the player stayed where the finger had got to, maybe off the screen, still playing.
+    @GestureState private var dragging = false
+    @State private var dragOpen = false
+
+    /// Off the bottom of the screen, then closed.
+    private func throwOut(to end: CGSize, _ why: String) {
+        withAnimation(.easeIn(duration: 0.18)) { drag = end }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+            store.closeMini(why)
+            drag = .zero
+        }
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -380,7 +394,7 @@ struct MiniPlayerView: View {
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(alignment: .topTrailing) {
-                    MiniButton(symbol: "xmark") { store.closeMini() }
+                    MiniButton(symbol: "xmark") { store.closeMini("its X") }
                 }
                 .overlay(alignment: .bottomLeading) {
                     MiniButton(symbol: store.mini?.paused == true ? "play.fill" : "pause.fill") {
@@ -394,8 +408,13 @@ struct MiniPlayerView: View {
                     // measured on the screen, not on the player itself (which moves with the finger:
                     // that made it jump around)
                     DragGesture(minimumDistance: 6, coordinateSpace: .global)
-                        .onChanged { drag = $0.translation }
+                        .updating($dragging) { _, state, _ in state = true }
+                        .onChanged { value in
+                            if !dragOpen { dragOpen = true }
+                            drag = value.translation
+                        }
                         .onEnded { value in
+                            dragOpen = false
                             // Thrown down from the bottom third of the screen, or dragged past the bottom
                             // edge: the mini player closes. Thrown down from higher up, it lands at the
                             // bottom (Yali, Dec 8).
@@ -409,13 +428,7 @@ struct MiniPlayerView: View {
                             let pastEdge = down > 20 && down > across * 0.6 &&
                                 (fromLow ? landing - height / 2 > geo.size.height - 24 : baseY + down > geo.size.height - 40)
                             if (flicked && fromLow) || pastEdge {
-                                withAnimation(.easeIn(duration: 0.18)) {
-                                    drag = CGSize(width: value.translation.width, height: geo.size.height - baseY + height)
-                                }
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
-                                    store.closeMini()
-                                    drag = .zero
-                                }
+                                throwOut(to: CGSize(width: value.translation.width, height: geo.size.height - baseY + height), "thrown down")
                                 return
                             }
                             if flicked {
@@ -434,6 +447,21 @@ struct MiniPlayerView: View {
                             withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { drag = .zero }
                         }
                 )
+                .onChange(of: dragging) { _, now in
+                    guard !now else { return }
+                    // after onEnded, if there is one
+                    DispatchQueue.main.async {
+                        guard dragOpen else { return }
+                        dragOpen = false
+                        if drag.height > 20, baseY + drag.height > geo.size.height - 40 {
+                            // it had got to the bottom edge: closed, as when let go there
+                            throwOut(to: CGSize(width: drag.width, height: geo.size.height - baseY + height), "thrown down, the touch was cut short")
+                        } else {
+                            store.miniDragCut()
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { drag = .zero }
+                        }
+                    }
+                }
                 .position(x: baseX + drag.width, y: baseY + drag.height)
         }
     }
