@@ -3,7 +3,8 @@
 # the video got to after drags just below the line, on it and above it, a tap below on the comment
 # button (passed on: "click cmt", the video stays at 1) and on nothing (moves the video), a
 # vertical drag from below (the page moves), and the strip stopping at the bottom bar.
-# Run: python3 tests/chrome_vbar.py SocialsDetox/Web/detox.js filters/filters.json new
+# Run: python3 tests/chrome_vbar.py SocialsDetox/Web/detox.js filters/filters.json new [--overlay]
+# (--overlay: a see-through layer of Instagram's over the video, above a z-index 10 bar: build 681)
 # (needs /usr/bin/google-chrome, Python Playwright and ffmpeg; writes /tmp/chk/vbar_<name>.png)
 import json, sys, os, subprocess
 os.makedirs('/tmp/chk', exist_ok=True)
@@ -23,13 +24,15 @@ HTML = ('<!DOCTYPE html><html><head><meta name="viewport" content="width=device-
   '<script>window.webkit={messageHandlers:{detox:{postMessage:function(m){(window.__posts=window.__posts||[]).push(m)}}}};'
   'window.__detoxConfig=' + json.dumps({'site': 'instagram', 'rules': FILTERS, 'prefs': {}}) + ';window.__log=[];</script>'
   '<script src="/__engine.js"></script></head><body><div id="top">Instagram</div><main>'
-  '<div style="height:400px">spacer</div><article><header>someone</header><div id="media"><video id="v" muted playsinline preload="auto"></video></div>'
+  '<div style="height:400px">spacer</div><article><header>someone</header><div id="media" style="position:relative"><video id="v" muted playsinline preload="auto"></video>'
+  + ('<div id="ovl" role="button" style="position:absolute;left:0;top:0;right:0;bottom:0;z-index:20"></div>' if '--overlay' in sys.argv else '')
+  + '<div id="mute" role="button" style="position:absolute;right:12px;bottom:12px;width:28px;height:28px;border-radius:14px;background:rgba(0,0,0,.6);z-index:30"></div></div>'
   '<section><div role="button" id="like"><svg aria-label="Like"><circle cx=12 cy=12 r=9 fill=#fff /></svg></div>'
   '<div role="button" id="cmt"><svg aria-label="Comment"><circle cx=12 cy=12 r=9 fill=#fff /></svg></div>'
   '<div role="button" id="shr"><svg aria-label="Share"><circle cx=12 cy=12 r=9 fill=#fff /></svg></div><div class="sp"></div>'
   '<div role="button" id="save"><svg aria-label="Save"><circle cx=12 cy=12 r=9 fill=#fff /></svg></div></section>'
   '<div style="height:900px">caption</div></article></main><div id="tabs"></div>'
-  '<script>fetch("/v.webm").then(function(r){return r.blob()}).then(function(b){document.getElementById("v").src=URL.createObjectURL(b)});["like","cmt","shr","save"].forEach(function(id){document.getElementById(id).addEventListener("click",function(){__log.push("click "+id)})});</script>'
+  '<script>["ovl","mute"].forEach(function(id){var e=document.getElementById(id);if(e)e.addEventListener("click",function(){__log.push("click "+id)})});fetch("/v.webm").then(function(r){return r.blob()}).then(function(b){document.getElementById("v").src=URL.createObjectURL(b)});["like","cmt","shr","save"].forEach(function(id){document.getElementById(id).addEventListener("click",function(){__log.push("click "+id)})});</script>'
   '</body></html>')
 res = {}
 with sync_playwright() as p:
@@ -50,10 +53,10 @@ with sync_playwright() as p:
         cdp.send('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': pts})
     def drag(x0, y0, x1, steps=8):
         touch('touchStart', x0, y0)
-        pg.wait_for_timeout(30)
+        pg.wait_for_timeout(30 if steps > 4 else 5)
         for i in range(1, steps + 1):
             touch('touchMove', x0 + (x1 - x0) * i / steps, y0)
-            pg.wait_for_timeout(20)
+            pg.wait_for_timeout(20 if steps > 4 else 8)
         touch('touchEnd', x1, y0)
         pg.wait_for_timeout(300)
     def tap(x, y):
@@ -86,6 +89,18 @@ with sync_playwright() as p:
     pg.evaluate('document.getElementById("v").currentTime = 1; __log.length = 0'); pg.wait_for_timeout(200)
     tap(250, L + 6)
     s5 = state(); res['tap below on nothing at x 250'] = [s5['t'], s5['log']]; print('tap nothing', s5)
+    # 5b: a quick slide (4 moves, 8 ms apart) 10 px over the line
+    pg.evaluate('document.getElementById("v").currentTime = 1; __log.length = 0'); pg.wait_for_timeout(200)
+    drag(150, L - 10, 300, steps=4)
+    res['quick slide over the line'] = [state()['t'], state()['log']]
+    # 5c: a slide that starts 30 px from the left edge of the screen
+    pg.evaluate('document.getElementById("v").currentTime = 10'); pg.wait_for_timeout(200)
+    drag(30, L - 5, 120)
+    res['slide from x 30'] = state()['t']
+    # 5d: a tap on the mute button in the video's corner
+    pg.evaluate('document.getElementById("v").currentTime = 1; __log.length = 0'); pg.wait_for_timeout(200)
+    tap(367, L - 20)
+    res['tap on the mute button'] = [state()['t'], state()['log']]
     # 6: a vertical drag starting below the line scrolls the page
     y0 = pg.evaluate('scrollY')
     touch('touchStart', 200, L + 8); pg.wait_for_timeout(30)

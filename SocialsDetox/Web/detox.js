@@ -1999,33 +1999,66 @@
   // background, iOS pauses web video; if a video you were watching was playing, it's started again
   // so the sound carries on (music and the like). A muted preview in a feed is left alone.
   var bgState = { video: null, until: 0 };
+  // Build 681 (Yali, Dec 20: "sometimes video sound still pauses when I get out of the YouTube
+  // window"). Ways it could stay paused, all covered now: iOS's pause reaching the page before the
+  // app's "leaving" call (the video read as paused, so nothing was remembered: a video paused in
+  // the last 2 s with no touch in the page just before it and no lock-screen button counts as
+  // playing); a pause after the 2.5 s window that followed "in the background" (now 6 s); a play()
+  // refused while the app was still on its way out (tried again at 0.12, 0.6, 1.5 s after each
+  // pause, and looked at 1, 2.5 and 4.5 s after "in the background"). Refusals go in the video log.
+  var BGP = { v: null, at: 0, touchAt: 0 };
+  function bgJustPaused(v) {
+    var now = Date.now();
+    return !!v && v === BGP.v && v.paused && !v.ended && !S.closed && now - BGP.at < 2000 && BGP.at - BGP.touchAt > 800 &&
+      now - (S.remoteAt || 0) > 1500 && !((miniMode || cfg.mini) && S.miniPaused);
+  }
 
   function backgrounding() {
     var v = mainVideo();
     var watching = !!miniMode || !!cfg.mini || /^\/watch/.test(location.pathname);
-    bgState.video = (v && !v.paused && !v.ended && watching) ? v : null;
+    var playing = !!v && !v.paused && !v.ended, just = !playing && watching && bgJustPaused(v);
+    bgState.video = (playing || just) && watching ? v : null;
     if (bgState.video && S.prefs.pip) {
       S.leavingUntil = Date.now() + 4000;
       // armed already now: iOS pauses the video as the app goes to the background, often before
       // the app's "in the background" call reaches the page; the pause itself restarts it at once
       // (the split-second gap in the sound, Yali Dec 8)
       bgState.until = Date.now() + 6000;
+      if (just) { vl('leaving the app: paused just before (by iOS), started again'); resume(v, 'leaving'); }
     }
-    vl('leaving the app: ' + (bgState.video ? 'video playing' : 'nothing playing'));
+    if (!just) vl('leaving the app: ' + (bgState.video ? 'video playing' : 'nothing playing'));
     return bgState.video ? 'remembered' : 'idle';
   }
 
-  function resume(v) {
+  function resume(v, why) {
     if (!v || !v.paused || S.closed) return;
-    try { var p = v.play(); if (p && p.catch) p.catch(function () { /* ignore */ }); } catch (e) { /* ignore */ }
+    try {
+      var p = v.play();
+      if (p && p.catch) p.catch(function (err) { vl('play refused' + (why ? ' (' + why + ')' : '') + ': ' + (err && err.name || err)); });
+    } catch (e) { vl('play failed: ' + e); }
   }
 
   function enteredBackground() {
     S.inBackground = true;
     var mv = mainVideo();
     vl('app in background: ' + (mv ? (mv.paused ? 'paused' : 'playing') : 'no video'));
-    bgState.until = Math.max(bgState.until, Date.now() + 2500);
-    if (bgState.video && !bgState.video.ended) resume(bgState.video);
+    if (!bgState.video && S.prefs.pip && (!!miniMode || !!cfg.mini || /^\/watch/.test(location.pathname)) && bgJustPaused(mv)) {
+      bgState.video = mv;
+      vl('it was paused by iOS a moment ago: started again');
+    }
+    if (!S.prefs.pip) return 'off';
+    bgState.until = Math.max(bgState.until, Date.now() + 6000);
+    if (bgState.video && !bgState.video.ended) resume(bgState.video, 'in the background');
+    var since = Date.now() - 1500;
+    [1000, 2500, 4500].forEach(function (ms) {
+      setTimeout(function () {
+        var v = bgState.video;
+        // (not after a pause from the lock screen or headphones since: that one stays)
+        if (!S.inBackground || !v || !v.paused || v.ended || Date.now() > bgState.until || (S.remoteAt || 0) > since) return;
+        vl('still paused ' + (ms / 1000) + ' s into the background: started again');
+        resume(v, ms / 1000 + ' s in');
+      }, ms);
+    });
     return bgState.video ? 'resumed' : 'none';
   }
 
@@ -2082,14 +2115,21 @@
   }
 
   document.addEventListener('pause', function (e) {
+    if (e.target && e.target.tagName === 'VIDEO') { BGP.v = e.target; BGP.at = Date.now(); }
     // (a video that pauses because it reached its end stays there: playing it would start it over)
     if (e.target === bgState.video && !e.target.ended && Date.now() < bgState.until && Date.now() - (S.remoteAt || 0) > 1500) {
       vl('paused while leaving: started again');
-      resume(bgState.video);
-      // (if iOS refuses while the app is still on its way out, once more a moment later)
-      setTimeout(function () { if (bgState.video && !bgState.video.ended) resume(bgState.video); }, 120);
+      resume(bgState.video, 'at once');
+      // (if iOS refuses while the app is still on its way out, again a moment later)
+      [120, 600, 1500].forEach(function (ms) {
+        setTimeout(function () {
+          var v = bgState.video;
+          if (v && v.paused && !v.ended && Date.now() - (S.remoteAt || 0) > 1500) resume(v, ms + ' ms after the pause');
+        }, ms);
+      });
     }
   }, true);
+  window.addEventListener('touchend', function () { BGP.touchAt = Date.now(); }, { capture: true, passive: true });
 
   // After the mini player is expanded back to full size, make sure the video isn't left muted.
   function unmuteSoon() {
@@ -5213,8 +5253,18 @@
   // Below the video a drag still moves through it, but a tap on something there (the comment or
   // share button's top edge) is handed to it as a click; a tap on nothing there moves the video.
   var VB = { root: null, track: null, fill: null, knob: null, label: null, grip: null, v: null, rect: null,
-             touch: null, raf: 0, limits: null, limitsAt: 0, log: [], idle: null, on: false, below: -1, passed: 0 };
-  var VB_H = 30, VB_SIDE = 52, VB_BELOW = 18;
+             touch: null, raf: 0, limits: null, limitsAt: 0, log: [], idle: null, on: false, below: -1, passed: 0,
+             drags: 0, missed: 0, missedAt: 0 };
+  // Build 681 (Yali on 671: "Whenever I try to just slide across, it doesn't work. I have to wait
+  // on it for a second and then start sliding it"): the bar sits above every layer of Instagram's
+  // (z-index 10 let a see-through layer of the post's sit over the strip: the line showed, the
+  // finger went to Instagram), it reaches across the video's whole width but for 20 px at each
+  // screen edge (iOS's back swipe and the app's dock), a tap on a button inside the strip (the
+  // mute and tags buttons in the video's corners) is passed on like one below it, and a slide
+  // counts as moving through the video unless it goes clearly more up or down than across. The
+  // video bar's diagnostics line notes touches that land on the strip's spot but reach something
+  // else, and what each touch was taken as.
+  var VB_H = 30, VB_SIDE = 20, VB_BELOW = 18;
 
   function videoBarRule() {
     var rule = R().videoBar;
@@ -5224,7 +5274,7 @@
 
   function vbLog(msg) {
     VB.log.push(sgTime() + ' ' + msg);
-    if (VB.log.length > 6) VB.log.shift();
+    if (VB.log.length > 10) VB.log.shift();
   }
 
   function vbBuild() {
@@ -5232,8 +5282,8 @@
     if (!VB.root) {
       var root = document.createElement('div');
       root.id = 'detox-vbar';
-      root.style.cssText = 'position:absolute;left:0;top:0;width:0;height:' + VB_H + 'px;margin:0;padding:0;z-index:10;' +
-        'pointer-events:none;display:none';
+      root.style.cssText = 'position:absolute;left:0;top:0;width:0;height:' + VB_H + 'px;margin:0;padding:0;z-index:2147482000;' +
+        'pointer-events:none;display:none;will-change:transform';
       var track = part(root, 'position:absolute;left:0;right:0;bottom:0;height:2px;background:rgba(255,255,255,0.35);' +
         'box-shadow:0 0 2px rgba(0,0,0,0.25);transition:height 0.15s');
       var fill = part(track, 'position:absolute;left:0;top:0;bottom:0;width:0;background:#fff');
@@ -5343,9 +5393,9 @@
       VB.track.style.bottom = below + 'px';
       VB.label.style.bottom = (below + 18) + 'px';
     }
-    var side = Math.min(VB_SIDE, r.width * 0.15);
-    VB.grip.style.left = side + 'px';
-    VB.grip.style.right = side + 'px';
+    var vw = window.innerWidth || 390;
+    VB.grip.style.left = Math.max(0, VB_SIDE - r.left) + 'px';
+    VB.grip.style.right = Math.max(0, r.right - (vw - VB_SIDE)) + 'px';
     // where it should be on screen, whatever box it ends up placed against
     var at = root.getBoundingClientRect();
     var L = parseFloat(root.style.left) || 0, T = parseFloat(root.style.top) || 0;
@@ -5428,7 +5478,10 @@
     VB.touch = null;
     if (e.cancelable) e.preventDefault();   // the bar's touch, from the start: iOS never starts a pan here
     e.stopPropagation();
-    if (e.touches.length !== 1 || !v || !VB.rect) return;
+    if (e.touches.length !== 1 || !v || !VB.rect) {
+      vbLog('touch on the strip not taken (' + (e.touches.length !== 1 ? e.touches.length + ' fingers' : !v ? 'no video' : 'not placed') + ')');
+      return;
+    }
     var t = e.touches[0];
     VB.touch = { v: v, x: t.clientX, y: t.clientY, t0: Date.now(), scrub: false, scrolling: false,
                  under: t.clientY > v.getBoundingClientRect().bottom,   // below the video
@@ -5445,12 +5498,13 @@
     c.moves++;
     var t = e.touches[0], dx = t.clientX - c.x, dy = t.clientY - c.y;
     if (!c.scrub && !c.scrolling) {
-      if (Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) {
-        // up or down: the feed scrolls (by the app's hand: the strip keeps iOS from doing it)
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx) * 1.5) {
+        // clearly up or down: the feed scrolls (by the app's hand: the strip keeps iOS from doing it)
         c.scrolling = true;
         c.lastY = c.y;
         vbActive(false);
-      } else if (Math.abs(dx) >= 4) {
+        vbLog('touch ' + (Date.now() - c.t0) + ' ms: scrolls the page (' + Math.round(dx) + ', ' + Math.round(dy) + ')');
+      } else if (Math.abs(dx) >= 3) {
         c.scrub = true;
       } else {
         return;
@@ -5483,9 +5537,10 @@
     }
     if (c.scrub) {
       vbSeek(c.v, c.to);
-      vbLog('drag ' + clock(c.from) + ' -> ' + clock(c.to));
+      VB.drags++;
+      vbLog('drag ' + clock(c.from) + ' -> ' + clock(c.to) + ' (' + c.moves + ' moves, ' + (Date.now() - c.t0) + ' ms)');
     } else if (ct && Math.abs(ct.clientX - c.x) < 12 && Math.abs(ct.clientY - c.y) < 12 && Date.now() - c.t0 < 600) {
-      if (c.under && vbPass(c.x, c.y, c.v)) { vbIdleSoon(0); vbSoon(); return; }
+      if (vbPass(c.x, c.y, c.v)) { vbIdleSoon(0); vbSoon(); return; }
       var to = vbTimeAt(c.v, ct.clientX);
       vbSeek(c.v, to);
       vbShow(to, c.v.duration);
@@ -5495,13 +5550,16 @@
     vbSoon();
   }
 
-  // a tap below the video on something that takes taps (a button, a link): it gets the click
+  // a tap on something in the strip that takes taps (a button or link under the video, the mute or
+  // tags button in its corners): it gets the click
   function vbPass(x, y, v) {
     var el = topmostAt(x, y);
     var hit = el && el.closest && el.closest('button, a, [role="button"], [role="link"]');
     if (!hit || hit.contains(v)) return false;   // nothing there, or a link around the video itself
+    var hr = hit.getBoundingClientRect(), vr = v.getBoundingClientRect();
+    if (hr.width > vr.width / 2 || hr.height > vr.height / 2) return false;   // a layer over the whole video: the tap is the bar's
     VB.passed++;
-    vbLog('tap below the video passed on to ' + hit.tagName.toLowerCase() + (hit.getAttribute('role') ? '[' + hit.getAttribute('role') + ']' : ''));
+    vbLog('tap passed on to ' + hit.tagName.toLowerCase() + (hit.getAttribute('role') ? '[' + hit.getAttribute('role') + ']' : ''));
     try {
       el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true, view: window, detail: 1,
         button: 0, clientX: x, clientY: y }));
@@ -5572,12 +5630,32 @@
     var s = !R().videoBar ? 'off' : !videoBarRule() ? 'not on this page' : !v ? 'no video in view' :
       'on the video at ' + Math.round(v.getBoundingClientRect().top) + ', ' + clock(v.currentTime) + ' of ' +
       (isFinite(v.duration) ? clock(v.duration) : '?') + (shown ? ', shown' : ', hidden') +
-      ', strip ' + VB_H + ' px over the line and ' + Math.max(VB.below, 0) + ' below it, taps passed on ' + VB.passed + 'x';
+      ', strip ' + VB_H + ' px over the line and ' + Math.max(VB.below, 0) + ' below it, drags ' + VB.drags + ', taps passed on ' + VB.passed +
+      'x, touches on the strip\'s spot that reached something else ' + VB.missed + 'x' + vbOnTop();
     return s + (VB.log.length ? ' | ' + VB.log.join(', ') : '');
+  }
+
+  // what a finger on the middle of the strip would reach now
+  function vbOnTop() {
+    if (!VB.grip || !VB.root || VB.root.style.display === 'none') return '';
+    var g = VB.grip.getBoundingClientRect(), el = null;
+    try { el = document.elementFromPoint(g.left + g.width / 2, g.top + g.height / 2); } catch (e) { el = null; }
+    return el && VB.root.contains(el) ? ', the strip is on top' : ', ON TOP OF THE STRIP: ' + (el ? sig(el) : 'nothing');
+  }
+
+  // a finger put down where the strip is that didn't reach it (something over it)
+  function vbMissed(e) {
+    if (!VB.grip || !VB.root || VB.root.style.display === 'none' || !e.touches || e.touches.length !== 1) return;
+    var t = e.touches[0], g = VB.grip.getBoundingClientRect();
+    if (t.clientX < g.left || t.clientX > g.right || t.clientY < g.top || t.clientY > g.bottom) return;
+    if (e.target && VB.root.contains(e.target)) return;
+    VB.missed++;
+    if (Date.now() - VB.missedAt > 3000) { VB.missedAt = Date.now(); vbLog('a touch on the strip reached ' + (e.target && e.target.tagName ? sig(e.target) : 'something else')); }
   }
 
   function setupVideoBar() {
     window.addEventListener('touchstart', vbStopFling, { passive: true, capture: true });   // a finger anywhere stops a fling
+    window.addEventListener('touchstart', vbMissed, { passive: true, capture: true });
     window.addEventListener('scroll', vbSoon, { passive: true });
     window.addEventListener('resize', function () { VB.limits = null; vbSoon(); });
     ['play', 'playing', 'pause', 'loadedmetadata'].forEach(function (name) { document.addEventListener(name, vbSoon, true); });
@@ -8211,8 +8289,9 @@
   // removing it. Removing is a long press on a past search, as in YouTube's app: a small dialog
   // asks first ("confirm": false = at once), then YouTube's own Remove link is clicked. A click on
   // the link with no finger behind it (VoiceOver) still removes. Old builds never mark the page, so
-  // the filters' arrow never shows on a link that would remove. Since 671. Filters:
-  // "searchFill": {"hold": 500, "confirm": true, "ask", "remove", "cancel"}; absent = off.
+  // the filters' arrow never shows on a link that would remove. Since 671. A past search can also
+  // be slid to the left to delete it (since 681, see "Swiping a past search"). Filters:
+  // "searchFill": {"hold": 500, "confirm": true, "ask", "remove", "cancel", "swipe": {…}}; absent = off.
   var YSF = { touch: null, swallowUntil: 0, swallowRow: null, own: false, filled: 0, held: 0, removed: 0, log: [], dlg: null };
   var YSF_ROW = '.ytSuggestionComponentSuggestion', YSF_LINK = 'a.ytSuggestionComponentRemoveLink';
 
@@ -8258,33 +8337,67 @@
     return ytsInput(i) ? i : null;
   }
 
-  // the search goes in the box, as YouTube's own arrow does it
+  // the search goes in the box, as YouTube's own arrow does it. On the phone (671) a value set
+  // from script with an "input" event didn't reach the box (Yali, Dec 20: "It doesn't like put
+  // the text in the search box"), so the text is typed in as the keyboard types (WebKit's own
+  // editing: insertText over the whole of what's there, the same trusted beforeinput and input
+  // events a key press makes); only if that does nothing is the value set by hand. 300 ms later the
+  // note says whether the box still holds it.
   function ysfFill(row) {
     var q = ysfQuery(row), input = ysfInput(row);
     if (!q || !input) { ysfNote('arrow: ' + (!q ? 'no search text found' : 'no search box found')); return; }
+    var how = '';
+    try { if (document.activeElement !== input) input.focus(); } catch (e) { /* ignore */ }
     try {
-      var desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
-      if (desc && desc.set) desc.set.call(input, q); else input.value = q;
-    } catch (e) { input.value = q; }
-    var ev;
-    try { ev = new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertReplacementText', data: q }); }
-    catch (e) { ev = document.createEvent('Event'); ev.initEvent('input', true, false); }
-    input.dispatchEvent(ev);
-    try { input.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: 'Unidentified' })); } catch (e) { /* ignore */ }
-    try { input.focus(); input.setSelectionRange(q.length, q.length); } catch (e) { /* ignore */ }
+      input.setSelectionRange(0, (input.value || '').length);
+      if (document.execCommand && document.execCommand('insertText', false, q) && input.value === q) how = 'typed';
+    } catch (e) { how = ''; }
+    if (!how) {
+      try {
+        var desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+        if (desc && desc.set) desc.set.call(input, q); else input.value = q;
+      } catch (e) { input.value = q; }
+      var ev;
+      try { ev = new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText', data: q }); }
+      catch (e) { ev = document.createEvent('Event'); ev.initEvent('input', true, false); }
+      input.dispatchEvent(ev);
+      try { input.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: 'Unidentified' })); } catch (e) { /* ignore */ }
+      how = 'set';
+    }
+    try { input.setSelectionRange(q.length, q.length); } catch (e) { /* ignore */ }
     YSF.filled++;
-    ysfNote('arrow: put a past search in the box (' + q.length + ' chars)');
+    var tag = how === 'typed' ? 'typed in' : 'set by hand (typing did nothing)';
+    setTimeout(function () {
+      var v = input.value || '';
+      ysfNote('arrow: ' + q.length + ' chars ' + tag + ', 300 ms later the box ' +
+        (v === q ? 'holds them' : 'has ' + v.length + ' chars' + (document.activeElement === input ? '' : ', not focused')));
+    }, 300);
   }
 
-  // YouTube's own Remove link, clicked for you (again with the full press if the row stays)
-  function ysfRemove(row) {
+  // YouTube's own Remove link, clicked for you (again with the full press if the row stays).
+  // done(gone) once YouTube has redrawn the row (or after 1 s). "Gone" = out of the page, or the
+  // same element now showing another search (a list that reuses its rows): then the full press is
+  // never tried, or it would remove that other one.
+  function ysfRemove(row, done) {
     var link = row && row.querySelector(YSF_LINK);
-    if (!link) { ysfNote('remove: no Remove link in the row'); return; }
+    if (!link) { ysfNote('remove: no Remove link in the row'); if (done) done(false); return; }
+    var q = ysfQuery(row), finished = false, mo = null;
+    function gone() { return !row.isConnected || !link.isConnected || ysfQuery(row) !== q; }
+    function finish(ok) {
+      if (finished) return;
+      finished = true;
+      if (mo) { try { mo.disconnect(); } catch (e) { /* ignore */ } }
+      if (done) done(ok);
+    }
     YSF.own = true;
     try { link.click(); } catch (e) { noteError('searchFill', e); } finally { YSF.own = false; }
     YSF.removed++;
+    try {
+      mo = new MutationObserver(function () { if (gone()) finish(true); });
+      mo.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+    } catch (e) { mo = null; }
     setTimeout(function () {
-      if (!row.isConnected || !link.isConnected) { ysfNote('remove: gone from the list'); return; }
+      if (gone()) { ysfNote('remove: gone from the list'); finish(true); return; }
       var r = link.getBoundingClientRect(), init = { bubbles: true, cancelable: true, composed: true, view: window,
         clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0, detail: 1 };
       YSF.own = true;
@@ -8295,9 +8408,132 @@
         });
       } catch (e) { noteError('searchFill', e); } finally { YSF.own = false; }
       setTimeout(function () {
-        ysfNote('remove: ' + (!row.isConnected || !link.isConnected ? 'gone after the full press' : 'still in the list'));
+        var g = gone();
+        ysfNote('remove: ' + (g ? 'gone after the full press' : 'still in the list'));
+        finish(g);
       }, 500);
     }, 500);
+  }
+
+  // ---- Swiping a past search to the left (Yali, Dec 20: "either hold it or like slide it to the
+  // left, like Apple works"). As in iOS lists: the row slides with the finger and a red Delete
+  // shows in the room it leaves (#detox-ysw, the app's own box over the list, never a node in
+  // YouTube's); let go past half the button and it stays open, a flick left opens it too; slide
+  // past "full" (0.6) of the row's width and letting go deletes at once (a haptic when it gets
+  // there). Open: a tap on Delete deletes, a tap anywhere else (the row included) only closes it,
+  // and scrolling or typing closes it. Only past searches; the row's own touch-action is pan-y (the
+  // filters' style), so a sideways slide never scrolls anything. Filters: searchFill.swipe
+  // {"width": 88, "full": 0.6, "text": "Delete"}; absent = no swiping. Since 681.
+  var YSW = { row: null, open: false, off: 0, rect: null, box: null, label: null, armed: false, timer: 0, check: 0,
+    opened: 0, deleted: 0 };
+  function yswRule() {
+    var r = ysfRule(), sw = r && r.swipe;
+    return sw ? (sw === true ? {} : sw) : null;
+  }
+  function yswWidth() { var sw = yswRule() || {}; return Math.max(60, +sw.width || 88); }
+  function yswBox() {
+    var sw = yswRule() || {};
+    if (!YSW.box) {
+      var dark = false;
+      try { dark = window.matchMedia('(prefers-color-scheme: dark)').matches; } catch (e) { dark = false; }
+      var b = document.createElement('div');
+      b.id = 'detox-ysw';
+      b.setAttribute('role', 'button');
+      b.style.cssText = 'position:fixed;z-index:2147482500;overflow:hidden;display:none;left:0;top:0;width:0;height:0;' +
+        'background:' + (dark ? '#ff453a' : '#ff3b30') + ';-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none';
+      YSW.label = part(b, 'position:absolute;left:0;top:0;bottom:0;display:flex;align-items:center;justify-content:center;' +
+        'color:#fff;font:500 16px -apple-system,system-ui,sans-serif;white-space:nowrap', '');
+      YSW.box = b;
+    }
+    YSW.label.textContent = sw.text || 'Delete';
+    YSW.label.style.width = yswWidth() + 'px';
+    var host = document.body || document.documentElement;
+    if (YSW.box.parentNode !== host) host.appendChild(YSW.box);
+    return YSW.box;
+  }
+  // the row where it sits when closed
+  function yswRect(row) {
+    var r = row.getBoundingClientRect(), off = YSW.row === row ? YSW.off : 0;
+    return { left: r.left - off, right: r.right - off, top: r.top, height: r.height, width: r.width };
+  }
+  function yswSet(row, off, ms) {
+    var rect = YSW.rect;
+    if (!row || !rect) return;
+    row.style.transition = ms ? 'transform ' + ms + 'ms ease' : 'none';
+    row.style.transform = off ? 'translateX(' + off + 'px)' : 'none';
+    var b = yswBox();
+    b.style.transition = ms ? 'left ' + ms + 'ms ease, width ' + ms + 'ms ease' : 'none';
+    b.style.top = rect.top + 'px';
+    b.style.height = rect.height + 'px';
+    b.style.left = (rect.right + off) + 'px';
+    b.style.width = Math.max(0, -off) + 'px';
+    if (off < 0) b.style.display = 'block';
+    YSW.off = off;
+  }
+  function yswStart(row) {
+    if (YSW.row && YSW.row !== row) yswReset();
+    clearTimeout(YSW.timer);
+    if (YSW.row !== row) { YSW.rect = yswRect(row); YSW.row = row; YSW.off = 0; }
+    YSW.armed = false;
+  }
+  function yswMove(row, off) {
+    var full = (+(yswRule() || {}).full || 0.6) * YSW.rect.width, armed = off <= -full;
+    if (armed !== YSW.armed) { YSW.armed = armed; if (armed) post({ type: 'haptic' }); }
+    yswSet(row, off, 0);
+  }
+  function yswEnd(row, v) {
+    var W = yswWidth(), off = YSW.off, full = (+(yswRule() || {}).full || 0.6) * YSW.rect.width;
+    if (off <= -full) { yswDelete('slid all the way'); return; }
+    if (v < 0.35 && (off < -W / 2 || (v < -0.35 && off < -12))) {
+      yswSet(row, -W, 220);
+      if (!YSW.open) { YSW.opened++; ysfNote('swipe: Delete shown'); }
+      YSW.open = true;
+      clearInterval(YSW.check);
+      YSW.check = setInterval(function () { if (!YSW.row || !YSW.row.isConnected || !ysfRule()) yswReset(); }, 400);
+      return;
+    }
+    yswClose(220);
+  }
+  function yswClose(ms) {
+    var row = YSW.row;
+    if (!row) return;
+    YSW.open = false;
+    clearInterval(YSW.check);
+    yswSet(row, 0, ms);
+    clearTimeout(YSW.timer);
+    YSW.timer = setTimeout(function () { if (YSW.row === row && !YSW.open && !YSW.off) yswReset(); }, ms + 30);
+  }
+  function yswReset(only) {
+    var row = YSW.row;
+    if (only && row !== only) { if (only.style) { only.style.transition = ''; only.style.transform = ''; } return; }
+    clearTimeout(YSW.timer);
+    clearInterval(YSW.check);
+    if (row) { row.style.transition = ''; row.style.transform = ''; }
+    if (YSW.box) { YSW.box.style.transition = 'none'; YSW.box.style.display = 'none'; YSW.box.style.width = '0px'; }
+    YSW.row = null;
+    YSW.open = false;
+    YSW.off = 0;
+    YSW.armed = false;
+  }
+  function yswDelete(why) {
+    var row = YSW.row;
+    if (!row) return;
+    YSW.open = false;
+    clearInterval(YSW.check);
+    yswSet(row, -YSW.rect.width, 200);
+    YSW.deleted++;
+    ysfNote('swipe: deleted (' + why + ')');
+    setTimeout(function () {
+      ysfRemove(row, function () { yswReset(row); });
+    }, 200);
+  }
+  function yswVelocity(c) {
+    var tr = c.trail, now = Date.now();
+    if (tr.length < 2 || now - tr[tr.length - 1].t > 80) return 0;
+    var first = tr[tr.length - 1];
+    for (var i = tr.length - 2; i >= 0 && now - tr[i].t <= 100; i--) first = tr[i];
+    var last = tr[tr.length - 1], dt = last.t - first.t;
+    return dt > 0 ? (last.x - first.x) / dt : 0;
   }
 
   function ysfHold() {
@@ -8379,40 +8615,89 @@
       var c = YSF.touch;
       if (c) { clearTimeout(c.timer); YSF.touch = null; }
       if (!ysfRule() || YSF.dlg) return;
-      var t = ysfEl(e.target), row = t && t.closest(YSF_ROW);
+      var t = ysfEl(e.target), p = e.touches[0];
+      if (!p) return;
+      if (t && YSW.open && YSW.box && YSW.box.contains(t)) {   // the red Delete
+        YSF.touch = { del: true, x: p.clientX, y: p.clientY, moved: false };
+        stop(e);
+        return;
+      }
+      var row = t && t.closest(YSF_ROW);
+      if (YSW.open && row !== YSW.row) {   // a touch anywhere else closes the open one, and a tap there does nothing else
+        yswClose(220);
+        YSF.touch = { closing: true, row: row, x: p.clientX, y: p.clientY, moved: false };
+        return;
+      }
       if (!row || e.touches.length !== 1) return;
-      var p = e.touches[0], link = t.closest(YSF_LINK), rule = ysfRule();
-      c = YSF.touch = { row: row, link: link, x: p.clientX, y: p.clientY, moved: false, fired: false, timer: 0 };
-      if (ysfPast(row)) c.timer = setTimeout(ysfHold, Math.max(250, +rule.hold || 500));
-      if (link) stop(e);   // the arrow: no blur, no click, and YouTube never hears of it
+      var link = t.closest(YSF_LINK), rule = ysfRule(), open = YSW.open && YSW.row === row;
+      c = YSF.touch = { row: row, link: link, x: p.clientX, y: p.clientY, moved: false, fired: false, timer: 0,
+        past: ysfPast(row), open: open, base: open ? YSW.off : 0, swipe: false, vertical: false, trail: [] };
+      if (c.past && !open) c.timer = setTimeout(ysfHold, Math.max(250, +rule.hold || 500));
+      if (link || open) stop(e);   // the arrow (no blur, no click, YouTube never hears of it), or an open row
     }, opts);
     window.addEventListener('touchmove', function (e) {
-      var c = YSF.touch;
-      if (!c) return;
-      var p = e.touches[0];
-      if (p && !c.moved && Math.abs(p.clientX - c.x) + Math.abs(p.clientY - c.y) > 10) {
+      var c = YSF.touch, p = e.touches[0];
+      if (!c || !p) return;
+      var dx = p.clientX - c.x, dy = p.clientY - c.y;
+      if (!c.moved && Math.abs(dx) + Math.abs(dy) > 10) {
         c.moved = true;
         clearTimeout(c.timer);
         c.timer = 0;
       }
-      if (c.link || c.fired) stop(e);
+      if (c.del) { stop(e); return; }
+      if (c.closing) return;
+      if (c.past && !c.swipe && !c.vertical && !c.fired && yswRule()) {
+        if (Math.abs(dx) >= 8 && Math.abs(dx) > Math.abs(dy) * 1.2 && (dx < 0 || c.open)) {
+          c.swipe = true;
+          clearTimeout(c.timer);
+          c.timer = 0;
+          yswStart(c.row);
+        } else if (Math.abs(dy) >= 8 && Math.abs(dy) >= Math.abs(dx)) c.vertical = true;
+      }
+      if (c.swipe) {
+        stop(e);
+        c.trail.push({ t: Date.now(), x: p.clientX });
+        if (c.trail.length > 8) c.trail.shift();
+        yswMove(c.row, Math.max(-YSW.rect.width, Math.min(0, c.base + dx)));
+        return;
+      }
+      if (c.link || c.fired || c.open) stop(e);
     }, opts);
     window.addEventListener('touchend', function (e) {
       var c = YSF.touch;
       if (!c) return;
       YSF.touch = null;
       clearTimeout(c.timer);
-      if (c.fired || c.link) {
+      if (c.del) {
+        stop(e);
+        if (!c.moved) yswDelete('Delete tapped');
+        return;
+      }
+      if (c.closing) {
+        if (!c.moved) { stop(e); YSF.swallowUntil = Date.now() + 800; YSF.swallowRow = c.row; }
+        return;
+      }
+      if (c.swipe || c.open || c.fired || c.link) {
         stop(e);
         YSF.swallowUntil = Date.now() + 800;
         YSF.swallowRow = c.row;
-        if (c.link && !c.fired && !c.moved && ysfRule()) ysfFill(c.row);
       }
+      if (c.swipe) { yswEnd(c.row, yswVelocity(c)); return; }
+      if (c.open) { yswClose(220); return; }   // a tap on the open row only closes it
+      if (c.link && !c.fired && !c.moved && ysfRule()) ysfFill(c.row);
     }, opts);
     window.addEventListener('touchcancel', function () {
       var c = YSF.touch;
       if (c) clearTimeout(c.timer);
       YSF.touch = null;
+      if (c && c.swipe) yswEnd(c.row, 0);
+    }, true);
+    // scrolling the list or typing closes an open row
+    window.addEventListener('scroll', function () { if (YSW.open && !YSF.touch) yswClose(220); }, { capture: true, passive: true });
+    document.addEventListener('input', function (e) { if (YSW.row && ytsInput(e.target)) yswReset(); }, true);
+    document.addEventListener('focusout', function (e) {
+      if (!YSW.row || !ytsInput(e.target)) return;
+      setTimeout(function () { if (!ytsInput(document.activeElement)) yswReset(); }, 300);
     }, true);
     // what the finger did here is the app's: YouTube's own pointer and mouse handlers never see it
     ['pointerdown', 'pointerup', 'mousedown', 'mouseup'].forEach(function (type) {
@@ -8421,7 +8706,8 @@
         var t = ysfEl(e.target);
         if (!t || !t.closest(YSF_ROW)) return;
         var c = YSF.touch, touch = e.pointerType === 'touch';
-        if ((touch && (t.closest(YSF_LINK) || c && c.fired)) || ysfSwallow(t)) stop(e);
+        if ((touch && (t.closest(YSF_LINK) || (c && (c.fired || c.swipe || c.open)) || (YSW.open && YSW.row && YSW.row.contains(t)))) ||
+            ysfSwallow(t)) stop(e);
       }, opts);
     });
     window.addEventListener('click', function (e) {
@@ -8429,7 +8715,7 @@
       var t = ysfEl(e.target);
       if (t && t.closest(YSF_ROW) && ysfSwallow(t)) stop(e);
     }, opts);
-    window.addEventListener('hashchange', ysfClose);
+    window.addEventListener('hashchange', function () { ysfClose(); yswReset(); });
   }
   // what follows a touch the app took (on the same row, within 0.8 s): not YouTube's
   function ysfSwallow(t) {
@@ -8439,7 +8725,8 @@
   function ysfDescribe() {
     var rule = R().searchFill;
     var s = !rule ? 'off' : !ysfRule() ? 'not on here' : 'on (' + (document.documentElement.hasAttribute('data-detox-ysfill') ? 'page marked' : 'page NOT marked') +
-      '), filled ' + YSF.filled + 'x, held ' + YSF.held + 'x, removed ' + YSF.removed + 'x';
+      '), filled ' + YSF.filled + 'x, held ' + YSF.held + 'x, removed ' + YSF.removed + 'x, swipe ' +
+      (yswRule() ? 'on (Delete shown ' + YSW.opened + 'x, deleted by swiping ' + YSW.deleted + 'x' + (YSW.open ? ', one open now' : '') + ')' : 'off');
     return s + (YSF.log.length ? ' | ' + YSF.log.join(', ') : '');
   }
 
