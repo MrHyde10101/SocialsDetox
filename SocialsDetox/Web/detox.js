@@ -2261,6 +2261,7 @@
         line('player once its video has ended: ' + safe(peDescribe));
         var sst = document.getElementById('detox-site-style');
         line('site style from the filters: ' + (sst ? (sst.isConnected ? 'in page, ' : 'detached, ') + sst.textContent.length + ' chars' : 'none'));
+        line('past searches\' arrow: ' + safe(ysfDescribe));
         ytsDescribe().forEach(line);
         if (vlog.length) { line('page video log (latest):'); vlog.slice(-25).forEach(function (e) { line('  ' + e); }); }
       });
@@ -5206,9 +5207,14 @@
   // 361 iOS took a quick sideways drag as a page pan and the bar only followed after a press and
   // hold (Yali). An up or down drag that starts there scrolls the feed by the app's hand, with a
   // fling at the end like iOS's own (deceleration 0.998 per ms).
+  // Since 671 the strip also reaches VB_BELOW px below the video (Yali, Dec 20: "I don't have a
+  // place to click ... It's really hard to catch it"): the line is the video's bottom edge, and a
+  // finger aimed at it lands as often just below it as just above, where the strip used to end.
+  // Below the video a drag still moves through it, but a tap on something there (the comment or
+  // share button's top edge) is handed to it as a click; a tap on nothing there moves the video.
   var VB = { root: null, track: null, fill: null, knob: null, label: null, grip: null, v: null, rect: null,
-             touch: null, raf: 0, limits: null, limitsAt: 0, log: [], idle: null, on: false };
-  var VB_H = 30, VB_SIDE = 52;
+             touch: null, raf: 0, limits: null, limitsAt: 0, log: [], idle: null, on: false, below: -1, passed: 0 };
+  var VB_H = 30, VB_SIDE = 52, VB_BELOW = 18;
 
   function videoBarRule() {
     var rule = R().videoBar;
@@ -5328,6 +5334,15 @@
     if (!root) return;
     root.style.display = 'block';
     root.style.width = r.width + 'px';
+    // below the video, down to Instagram's bottom bar at most
+    var below = c ? Math.max(VB.below, 0) : Math.max(0, Math.min(VB_BELOW, Math.floor(lim.bottom - r.bottom)));
+    if (below !== VB.below) {
+      VB.below = below;
+      root.style.height = (VB_H + below) + 'px';
+      VB.grip.style.height = (VB_H + below) + 'px';
+      VB.track.style.bottom = below + 'px';
+      VB.label.style.bottom = (below + 18) + 'px';
+    }
     var side = Math.min(VB_SIDE, r.width * 0.15);
     VB.grip.style.left = side + 'px';
     VB.grip.style.right = side + 'px';
@@ -5416,6 +5431,7 @@
     if (e.touches.length !== 1 || !v || !VB.rect) return;
     var t = e.touches[0];
     VB.touch = { v: v, x: t.clientX, y: t.clientY, t0: Date.now(), scrub: false, scrolling: false,
+                 under: t.clientY > v.getBoundingClientRect().bottom,   // below the video
                  from: v.currentTime, to: v.currentTime, previewAt: 0, previewTo: null, moves: 0, trail: [] };
     vbActive(true);
     vbShow(v.currentTime, v.duration);
@@ -5469,6 +5485,7 @@
       vbSeek(c.v, c.to);
       vbLog('drag ' + clock(c.from) + ' -> ' + clock(c.to));
     } else if (ct && Math.abs(ct.clientX - c.x) < 12 && Math.abs(ct.clientY - c.y) < 12 && Date.now() - c.t0 < 600) {
+      if (c.under && vbPass(c.x, c.y, c.v)) { vbIdleSoon(0); vbSoon(); return; }
       var to = vbTimeAt(c.v, ct.clientX);
       vbSeek(c.v, to);
       vbShow(to, c.v.duration);
@@ -5476,6 +5493,20 @@
     }
     vbIdleSoon(800);
     vbSoon();
+  }
+
+  // a tap below the video on something that takes taps (a button, a link): it gets the click
+  function vbPass(x, y, v) {
+    var el = topmostAt(x, y);
+    var hit = el && el.closest && el.closest('button, a, [role="button"], [role="link"]');
+    if (!hit || hit.contains(v)) return false;   // nothing there, or a link around the video itself
+    VB.passed++;
+    vbLog('tap below the video passed on to ' + hit.tagName.toLowerCase() + (hit.getAttribute('role') ? '[' + hit.getAttribute('role') + ']' : ''));
+    try {
+      el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true, view: window, detail: 1,
+        button: 0, clientX: x, clientY: y }));
+    } catch (err) { noteError('videoBar', err); }
+    return true;
   }
 
   function vbCancel() {
@@ -5540,7 +5571,8 @@
     var v = VB.v, shown = VB.root && VB.root.style.display !== 'none';
     var s = !R().videoBar ? 'off' : !videoBarRule() ? 'not on this page' : !v ? 'no video in view' :
       'on the video at ' + Math.round(v.getBoundingClientRect().top) + ', ' + clock(v.currentTime) + ' of ' +
-      (isFinite(v.duration) ? clock(v.duration) : '?') + (shown ? ', shown' : ', hidden');
+      (isFinite(v.duration) ? clock(v.duration) : '?') + (shown ? ', shown' : ', hidden') +
+      ', strip ' + VB_H + ' px over the line and ' + Math.max(VB.below, 0) + ' below it, taps passed on ' + VB.passed + 'x';
     return s + (VB.log.length ? ' | ' + VB.log.join(', ') : '');
   }
 
@@ -8169,6 +8201,248 @@
       : ['search list: not recorded yet (tap YouTube\'s search first)'];
   }
 
+  // ------------------------------------------------------------ YouTube: past searches get the fill-in arrow
+  // Yali (Dec 20): the past searches showed an × where YouTube's app has the ↖ that puts a search
+  // in the box ("I think it hides these fill-in arrows"). YouTube's mobile site gives a past search
+  // a Remove link (a.ytSuggestionComponentRemoveLink) and no arrow; only typed suggestions get
+  // YouTube's own arrow button. With "searchFill" in the filters the page is marked
+  // (html[data-detox-ysfill]), the filters' style draws that Remove link as the arrow, and a tap on
+  // it puts the search in the box (the keyboard stays up, YouTube suggests from it) instead of
+  // removing it. Removing is a long press on a past search, as in YouTube's app: a small dialog
+  // asks first ("confirm": false = at once), then YouTube's own Remove link is clicked. A click on
+  // the link with no finger behind it (VoiceOver) still removes. Old builds never mark the page, so
+  // the filters' arrow never shows on a link that would remove. Since 671. Filters:
+  // "searchFill": {"hold": 500, "confirm": true, "ask", "remove", "cancel"}; absent = off.
+  var YSF = { touch: null, swallowUntil: 0, swallowRow: null, own: false, filled: 0, held: 0, removed: 0, log: [], dlg: null };
+  var YSF_ROW = '.ytSuggestionComponentSuggestion', YSF_LINK = 'a.ytSuggestionComponentRemoveLink';
+
+  function ysfRule() {
+    var rule = S.site === 'youtube' && !cfg.mini ? R().searchFill : null;
+    return rule && active(rule) ? rule : null;
+  }
+  function ysfNote(msg) {
+    YSF.log.push(sgTime() + ' ' + msg);
+    if (YSF.log.length > 6) YSF.log.shift();
+  }
+  function ysfMark() {
+    var html = document.documentElement, on = !!ysfRule();
+    if (html && html.hasAttribute('data-detox-ysfill') !== on) {
+      if (on) html.setAttribute('data-detox-ysfill', ''); else html.removeAttribute('data-detox-ysfill');
+    }
+  }
+  function ysfEl(t) {
+    if (t && t.nodeType === 3) t = t.parentElement;
+    return t && t.closest ? t : null;
+  }
+  // a past search: YouTube's personalized row, or any row with a Remove link
+  function ysfPast(row) {
+    return !!row && (row.classList.contains('ytSuggestionComponentPersonalizedSuggestion') || !!row.querySelector(YSF_LINK));
+  }
+  // the search as shown (the typed part and the rest), else the option's label
+  function ysfQuery(row) {
+    var left = row.querySelector('.ytSuggestionComponentLeftContainer');
+    var q = norm(left ? left.textContent : '');
+    if (!q) {
+      var opt = row.querySelector('[role="option"]') || row;
+      q = norm(opt.getAttribute('aria-label') || opt.textContent);
+    }
+    return q;
+  }
+  function ysfInput(row) {
+    var a = document.activeElement;
+    if (ytsInput(a)) return a;
+    var box = row && row.closest('yt-searchbox, [role="search"], form, header');
+    var i = box && box.querySelector('input');
+    if (ytsInput(i)) return i;
+    i = document.querySelector('yt-searchbox input, header input[type="search"], header input[type="text"]');
+    return ytsInput(i) ? i : null;
+  }
+
+  // the search goes in the box, as YouTube's own arrow does it
+  function ysfFill(row) {
+    var q = ysfQuery(row), input = ysfInput(row);
+    if (!q || !input) { ysfNote('arrow: ' + (!q ? 'no search text found' : 'no search box found')); return; }
+    try {
+      var desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+      if (desc && desc.set) desc.set.call(input, q); else input.value = q;
+    } catch (e) { input.value = q; }
+    var ev;
+    try { ev = new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertReplacementText', data: q }); }
+    catch (e) { ev = document.createEvent('Event'); ev.initEvent('input', true, false); }
+    input.dispatchEvent(ev);
+    try { input.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: 'Unidentified' })); } catch (e) { /* ignore */ }
+    try { input.focus(); input.setSelectionRange(q.length, q.length); } catch (e) { /* ignore */ }
+    YSF.filled++;
+    ysfNote('arrow: put a past search in the box (' + q.length + ' chars)');
+  }
+
+  // YouTube's own Remove link, clicked for you (again with the full press if the row stays)
+  function ysfRemove(row) {
+    var link = row && row.querySelector(YSF_LINK);
+    if (!link) { ysfNote('remove: no Remove link in the row'); return; }
+    YSF.own = true;
+    try { link.click(); } catch (e) { noteError('searchFill', e); } finally { YSF.own = false; }
+    YSF.removed++;
+    setTimeout(function () {
+      if (!row.isConnected || !link.isConnected) { ysfNote('remove: gone from the list'); return; }
+      var r = link.getBoundingClientRect(), init = { bubbles: true, cancelable: true, composed: true, view: window,
+        clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0, detail: 1 };
+      YSF.own = true;
+      try {
+        ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(function (type) {
+          var Ev = /^pointer/.test(type) && typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
+          link.dispatchEvent(new Ev(type, init));
+        });
+      } catch (e) { noteError('searchFill', e); } finally { YSF.own = false; }
+      setTimeout(function () {
+        ysfNote('remove: ' + (!row.isConnected || !link.isConnected ? 'gone after the full press' : 'still in the list'));
+      }, 500);
+    }, 500);
+  }
+
+  function ysfHold() {
+    var c = YSF.touch, rule = ysfRule();
+    if (!c || !rule) return;
+    c.timer = 0;
+    c.fired = true;
+    YSF.held++;
+    post({ type: 'haptic' });
+    if (rule.confirm === false) { ysfRemove(c.row); return; }
+    ysfDialog(c.row, rule);
+  }
+
+  // "Remove from search history?" over the page, in the middle of what the keyboard leaves
+  function ysfDialog(row, rule) {
+    ysfClose();
+    var dark = false;
+    try { dark = window.matchMedia('(prefers-color-scheme: dark)').matches; } catch (e) { dark = false; }
+    var vv = window.visualViewport, vw = window.innerWidth || 390;
+    var mid = vv ? vv.offsetTop + vv.height / 2 : (window.innerHeight || 800) / 2;
+    var o = document.createElement('div');
+    o.id = 'detox-ysf';
+    o.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483000;background:rgba(0,0,0,0.5);' +
+      '-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none';
+    var card = part(o, 'position:absolute;left:50%;top:' + Math.round(mid) + 'px;transform:translate(-50%,-50%);width:' +
+      Math.min(300, vw - 48) + 'px;box-sizing:border-box;padding:20px 20px 10px;border-radius:12px;background:' +
+      (dark ? '#212121' : '#fff') + ';color:' + (dark ? '#f1f1f1' : '#0f0f0f') + ';font:400 14px Roboto,"Helvetica Neue",Arial,sans-serif;' +
+      'box-shadow:0 4px 24px rgba(0,0,0,0.3)');
+    part(card, 'font-size:16px;font-weight:500;line-height:22px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', ysfQuery(row));
+    part(card, 'margin-top:8px;line-height:20px;color:' + (dark ? '#aaa' : '#606060'), rule.ask || 'Remove from search history?');
+    var bar = part(card, 'display:flex;justify-content:flex-end;gap:4px;margin-top:14px');
+    var bs = 'height:36px;line-height:36px;padding:0 14px;border-radius:18px;font-weight:500;font-size:14px';
+    var cancel = part(bar, bs + ';color:' + (dark ? '#f1f1f1' : '#0f0f0f'), rule.cancel || 'Cancel');
+    var remove = part(bar, bs + ';color:' + (dark ? '#3ea6ff' : '#065fd4'), rule.remove || 'Remove');
+    cancel.setAttribute('role', 'button');
+    remove.setAttribute('role', 'button');
+    function act(el) {
+      if (remove.contains(el)) { ysfClose(); ysfRemove(row); ysfNote('remove: confirmed'); }
+      else if (cancel.contains(el) || !card.contains(el)) { ysfClose(); ysfNote('remove: cancelled'); }
+    }
+    var down = null;
+    // the dialog's own touches: the search box keeps its focus (the keyboard stays up)
+    o.addEventListener('touchstart', function (e) {
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+      down = e.target;
+    }, { passive: false });
+    o.addEventListener('touchmove', function (e) { if (e.cancelable) e.preventDefault(); e.stopPropagation(); }, { passive: false });
+    o.addEventListener('touchend', function (e) {
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+      var t = e.changedTouches && e.changedTouches[0];
+      var el = t ? document.elementFromPoint(t.clientX, t.clientY) : null;
+      var was = down;
+      down = null;
+      if (!el || !was) return;
+      if ((remove.contains(was) && remove.contains(el)) || (cancel.contains(was) && cancel.contains(el)) ||
+          (!card.contains(was) && !card.contains(el))) act(el);   // lifted where it went down
+    }, { passive: false });
+    o.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); act(e.target); });   // VoiceOver
+    (document.body || document.documentElement).appendChild(o);
+    YSF.dlg = o;
+  }
+  function ysfClose() {
+    if (YSF.dlg && YSF.dlg.parentNode) YSF.dlg.parentNode.removeChild(YSF.dlg);
+    YSF.dlg = null;
+  }
+
+  function setupSearchFill() {
+    ysfMark();
+    var opts = { capture: true, passive: false };
+    function stop(e) {
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+      if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+    }
+    document.addEventListener('focusin', function (e) { if (ytsInput(e.target)) ysfMark(); }, true);
+    window.addEventListener('touchstart', function (e) {
+      var c = YSF.touch;
+      if (c) { clearTimeout(c.timer); YSF.touch = null; }
+      if (!ysfRule() || YSF.dlg) return;
+      var t = ysfEl(e.target), row = t && t.closest(YSF_ROW);
+      if (!row || e.touches.length !== 1) return;
+      var p = e.touches[0], link = t.closest(YSF_LINK), rule = ysfRule();
+      c = YSF.touch = { row: row, link: link, x: p.clientX, y: p.clientY, moved: false, fired: false, timer: 0 };
+      if (ysfPast(row)) c.timer = setTimeout(ysfHold, Math.max(250, +rule.hold || 500));
+      if (link) stop(e);   // the arrow: no blur, no click, and YouTube never hears of it
+    }, opts);
+    window.addEventListener('touchmove', function (e) {
+      var c = YSF.touch;
+      if (!c) return;
+      var p = e.touches[0];
+      if (p && !c.moved && Math.abs(p.clientX - c.x) + Math.abs(p.clientY - c.y) > 10) {
+        c.moved = true;
+        clearTimeout(c.timer);
+        c.timer = 0;
+      }
+      if (c.link || c.fired) stop(e);
+    }, opts);
+    window.addEventListener('touchend', function (e) {
+      var c = YSF.touch;
+      if (!c) return;
+      YSF.touch = null;
+      clearTimeout(c.timer);
+      if (c.fired || c.link) {
+        stop(e);
+        YSF.swallowUntil = Date.now() + 800;
+        YSF.swallowRow = c.row;
+        if (c.link && !c.fired && !c.moved && ysfRule()) ysfFill(c.row);
+      }
+    }, opts);
+    window.addEventListener('touchcancel', function () {
+      var c = YSF.touch;
+      if (c) clearTimeout(c.timer);
+      YSF.touch = null;
+    }, true);
+    // what the finger did here is the app's: YouTube's own pointer and mouse handlers never see it
+    ['pointerdown', 'pointerup', 'mousedown', 'mouseup'].forEach(function (type) {
+      window.addEventListener(type, function (e) {
+        if (YSF.own || !ysfRule()) return;
+        var t = ysfEl(e.target);
+        if (!t || !t.closest(YSF_ROW)) return;
+        var c = YSF.touch, touch = e.pointerType === 'touch';
+        if ((touch && (t.closest(YSF_LINK) || c && c.fired)) || ysfSwallow(t)) stop(e);
+      }, opts);
+    });
+    window.addEventListener('click', function (e) {
+      if (YSF.own || !ysfRule()) return;
+      var t = ysfEl(e.target);
+      if (t && t.closest(YSF_ROW) && ysfSwallow(t)) stop(e);
+    }, opts);
+    window.addEventListener('hashchange', ysfClose);
+  }
+  // what follows a touch the app took (on the same row, within 0.8 s): not YouTube's
+  function ysfSwallow(t) {
+    var row = YSF.swallowRow;
+    return Date.now() < YSF.swallowUntil && !!row && (!row.isConnected || row.contains(t));
+  }
+  function ysfDescribe() {
+    var rule = R().searchFill;
+    var s = !rule ? 'off' : !ysfRule() ? 'not on here' : 'on (' + (document.documentElement.hasAttribute('data-detox-ysfill') ? 'page marked' : 'page NOT marked') +
+      '), filled ' + YSF.filled + 'x, held ' + YSF.held + 'x, removed ' + YSF.removed + 'x';
+    return s + (YSF.log.length ? ' | ' + YSF.log.join(', ') : '');
+  }
+
   // ------------------------------------------------------------ wiring
   if (redirect(location.href, true)) return;
   if (!cfg.mini) { try { siteStyle(); } catch (e) { noteError('style', e); } }
@@ -8207,6 +8481,7 @@
   if (S.site === 'instagram' && !cfg.mini && !cfg.sheet) setupStoryReply();
   if (S.site === 'youtube' && !cfg.mini) setupCommentTranslate();
   if (S.site === 'youtube' && !cfg.mini) setupSearchRecord();
+  if (S.site === 'youtube' && !cfg.mini) setupSearchFill();
   if (R().skipStoryAds) {
     setInterval(function () { if (S.lastPage === 'stories' && !document.hidden) runStoryAds('stories'); }, 1000);
   }
@@ -8587,6 +8862,7 @@
       if (S.site === 'facebook') flClear();   // the post limit counts again with the new settings
       installStyle();
       if (!cfg.mini) { try { siteStyle(); } catch (e) { noteError('style', e); } }   // since 611
+      if (S.site === 'youtube' && !cfg.mini) ysfMark();   // the past searches' arrow, as the filters now say
       S.path = null;
       changed();
       if (S.site === 'youtube' && !cfg.mini) setupCommentTranslate();   // filters that just turned it on
