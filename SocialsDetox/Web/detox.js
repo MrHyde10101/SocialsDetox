@@ -368,6 +368,10 @@
       var node = e && e.node, k = fdKind(node);
       if (k === 'post') {
         var m = node.media, id = String(m.pk || m.id || m.code || '');
+        // an account on your AI-slop list (see "AI slop"); never counts towards your limit
+        var sl = '';
+        try { sl = slIgPost(m); } catch (e) { noteError('slop data', e); }
+        if (sl === 'drop') { dropped++; return false; }
         if (!id || !FD.ids[id]) {   // a post already shown (the feed asked again) stays
           if (max > 0 && FD.count >= max) { FD.drop.over++; dropped++; over = true; return false; }
           if (id) FD.ids[id] = 1;
@@ -483,6 +487,465 @@
   }
   if (S.site === 'instagram' && !cfg.mini) {
     try { fdInstall(); } catch (e) { noteError('feed data', e); }
+  }
+
+  // ------------------------------------------------------------ AI slop: the data part
+  // (Build 691; what it's for and the page part are under "AI slop" further down.) Declared up
+  // here: YouTube's first page of data is parsed before the rest of the engine has run.
+  var SLOP = { store: null, storeAt: 0, raw: null, rev: 0, aiPost: {}, aiVideo: {}, watch: {}, owner: {}, ownerN: 0, alias: {}, aliasN: 0,
+               shown: {}, out: { ai: 0, list: 0, own: 0 }, covered: 0, shownN: 0, held: 0, blocked: 0, unblocked: 0, allowed: 0,
+               fields: {}, fieldN: 0, data: 0, log: [], touch: null, swallowUntil: 0, dlg: null, bar: null, seen: null,
+               communityObj: null, community: null, communityN: 0, tileKey: '', tiles: null, aiKey: '', aiSet: null,
+               textAt: 0, textHits: [], nameAt: 0, nameHits: [], checked: null, wcover: null };
+  var SLOP_KEY = 'detox-slop';
+
+  function slRule() {
+    var r = R().slop;
+    if (!r) return null;
+    r = r === true ? {} : r;
+    return active(r) ? r : null;
+  }
+
+  function slNote(msg) {
+    SLOP.log.push(sgTime() + ' ' + msg);
+    if (SLOP.log.length > 10) SLOP.log.shift();
+  }
+
+  // Your own list, kept in the site's own storage (so it's per site, as accounts are): b, accounts
+  // you blocked; a, channels you allowed although the community list has them. Read again at most
+  // every 2 s (another page of the same site may have changed it).
+  function slStore() {
+    var now = Date.now();
+    if (SLOP.store && now - SLOP.storeAt < 2000) return SLOP.store;
+    var raw = null, s = null;
+    try { raw = window.localStorage.getItem(SLOP_KEY); } catch (e) { raw = null; }
+    if (raw !== null && raw !== SLOP.raw) {
+      try { s = JSON.parse(raw); } catch (e) { s = null; }
+      SLOP.rev++;
+    }
+    s = s && typeof s === 'object' ? s : (SLOP.store || {});
+    if (!s.b || typeof s.b !== 'object') s.b = {};
+    if (!s.a || typeof s.a !== 'object') s.a = {};
+    if (raw !== null) SLOP.raw = raw;
+    SLOP.store = s;
+    SLOP.storeAt = now;
+    return s;
+  }
+
+  function slSave(fn) {
+    SLOP.storeAt = 0;
+    var s = slStore();
+    fn(s);
+    SLOP.rev++;
+    try {
+      SLOP.raw = JSON.stringify(s);
+      window.localStorage.setItem(SLOP_KEY, SLOP.raw);
+    } catch (e) { /* kept for this page only */ }
+    SLOP.storeAt = Date.now();
+  }
+
+  // the community's list of YouTube slop channels ("community" in YouTube's filters: list, handles
+  // without the @, space-separated; ids, channel ids), or null when off
+  function slCommunity(rule) {
+    var c = rule && rule.community;
+    if (!c || typeof c !== 'object') return null;
+    if (SLOP.communityObj === c) return SLOP.community;
+    var set = Object.create(null), n = 0;
+    String(c.list || '').split(/\s+/).forEach(function (h) { if (h) { set['@' + h.toLowerCase()] = 1; n++; } });
+    String(c.ids || '').split(/\s+/).forEach(function (h) { if (h) { set[h.toLowerCase()] = 1; n++; } });
+    SLOP.communityObj = c;
+    SLOP.community = set;
+    SLOP.communityN = n;
+    return set;
+  }
+
+  // why an account's posts go: 'own' (your list), 'list' (the community's), '' (they stay). Your
+  // own word wins: blocked beats everything, allowed beats the community list.
+  function slWhy(keys, community) {
+    if (!keys || !keys.length) return '';
+    var s = slStore(), i;
+    for (i = 0; i < keys.length; i++) if (s.b[keys[i]]) return 'own';
+    for (i = 0; i < keys.length; i++) if (s.a[keys[i]]) return '';
+    if (community) for (i = 0; i < keys.length; i++) if (community[keys[i]]) return 'list';
+    return '';
+  }
+
+  // The other name of the same YouTube channel (its @handle and its channel id), learnt from
+  // YouTube's data: a link on the page may give either.
+  function slAlias(a, b) {
+    if (!a || !b || SLOP.alias[a] === b) return;
+    if (SLOP.aliasN > 6000) { SLOP.alias = {}; SLOP.aliasN = 0; }
+    SLOP.alias[a] = b;
+    SLOP.alias[b] = a;
+    SLOP.aliasN += 2;
+  }
+
+  function slExpand(keys) {
+    var out = [];
+    (keys || []).forEach(function (k) {
+      if (k && out.indexOf(k) < 0) out.push(k);
+      var a = k && SLOP.alias[k];
+      if (a && out.indexOf(a) < 0) out.push(a);
+    });
+    return out;
+  }
+
+  function slHandle(h) {
+    try { h = decodeURIComponent(h); } catch (e) { /* as it is */ }
+    return String(h).toLowerCase();
+  }
+
+  // the account an address names: YouTube '@handle' or the channel id ('uc…'); Instagram the
+  // username; Facebook the name in the address, or 'id:' and the number (profile.php?id=…)
+  var IG_RESERVED = /^(explore|reels?|direct|accounts|stories|p|tv|about|legal|developer|developers|web|challenge|emails|session|privacy|terms|your_activity|settings|notifications|nametag|create|lite|igtv|static|api|graphql|oauth|press|blog|help|ar|audio|locations|tags|threads|meta_verified)$/i;
+  var FB_RESERVED = /^(home\.php|messages|notifications|friends|groups|watch|marketplace|bookmarks|menu|search|settings|reels?|stories|events|pages|gaming|saved|memories|login|logout|help|policies|privacy|hashtag|photo\.php|photos|story\.php|permalink\.php|video\.php|videos|composer|profile\.php|feed|find-friends|buddylist\.php|me|business|ads|places|fundraisers|jobs|weather|offers|games|live|news|lists|latest|creatorstudio|l\.php|sharer|sharer\.php|dialog|plugins|recover|checkpoint|onthisday|privacy_checkup|notes|media|commerce|campaign|reg|r\.php)$/i;
+  function slKeysOfHref(href) {
+    if (!href || typeof href !== 'string') return null;
+    var path, q;
+    try {
+      var u = new URL(href, location.href);
+      if (!/(^|\.)(youtube|instagram|facebook)\.com$/.test(u.hostname)) return null;
+      path = u.pathname;
+      q = u.search;
+    } catch (e) { return null; }
+    var m;
+    if (S.site === 'youtube') {
+      if ((m = /^\/(@[^\/?#]+)/.exec(path))) return [slHandle(m[1])];
+      if ((m = /^\/channel\/(UC[\w-]{10,})/.exec(path))) return [m[1].toLowerCase()];
+      return null;
+    }
+    if (S.site === 'instagram') {
+      m = /^\/([A-Za-z0-9._]{1,30})\/?$/.exec(path);
+      if (!m || IG_RESERVED.test(m[1])) return null;
+      return [m[1].toLowerCase()];
+    }
+    if (S.site === 'facebook') {
+      if (/^\/profile\.php/.test(path)) { m = /[?&]id=(\d+)/.exec(q); return m ? ['id:' + m[1]] : null; }
+      m = /^\/(?:people\/[^\/]+\/(\d+)|([A-Za-z0-9.]{3,80}))\/?$/.exec(path);
+      if (!m) return null;
+      if (m[1]) return ['id:' + m[1]];
+      if (FB_RESERVED.test(m[2])) return null;
+      return [m[2].toLowerCase()];
+    }
+    return null;
+  }
+
+  // ---- YouTube: videos and channels taken out of YouTube's data before its page sees them (the
+  // same way the ads and Instagram's suggested posts are). Each video or channel in a feed, a
+  // search, or next to a video is one object in a list ("tiles" in the filters: the names YouTube
+  // gives them); one from a channel on your list, or the community's, is taken out of its list;
+  // one that carries YouTube's AI label ("aiTexts", the label's exact words anywhere in it) too,
+  // except where you chose to see channels (Subscriptions, a channel's page): there it stays, and
+  // the page covers it. The community list is for recommendations only, never your
+  // Subscriptions or a channel's own page.
+  var SL_TILES = 'videoWithContextRenderer compactVideoRenderer videoRenderer gridVideoRenderer lockupViewModel reelItemRenderer ' +
+    'shortsLockupViewModel channelRenderer compactChannelRenderer gridChannelRenderer videoCardRenderer';
+  function slTileSet(rule) {
+    var key = Array.isArray(rule.tiles) ? rule.tiles.join(' ') : SL_TILES;
+    if (SLOP.tileKey !== key || !SLOP.tiles) {
+      SLOP.tileKey = key;
+      SLOP.tiles = Object.create(null);
+      key.split(/\s+/).forEach(function (k) { if (k) SLOP.tiles[k] = 1; });
+    }
+    return SLOP.tiles;
+  }
+
+  function slAiSet(rule) {
+    var t = list(rule.aiTexts);
+    if (!t.length) return null;
+    var key = t.join('\n');
+    if (SLOP.aiKey !== key) {
+      SLOP.aiKey = key;
+      SLOP.aiSet = Object.create(null);
+      t.forEach(function (x) { if (x) SLOP.aiSet[norm(x)] = 1; });
+    }
+    return SLOP.aiSet;
+  }
+
+  // the video or channel object of one item of a list (a feed's item wraps its video in richItemRenderer.content)
+  function slTileOf(el, tiles) {
+    for (var k in el) {
+      var v = el[k];
+      if (!v || typeof v !== 'object') continue;
+      if (k === 'richItemRenderer') {
+        var c = v.content;
+        if (c && typeof c === 'object') for (var k2 in c) if (tiles[k2] && c[k2] && typeof c[k2] === 'object') return c[k2];
+        continue;
+      }
+      if (tiles[k]) return v;
+    }
+    return null;
+  }
+
+  // Who made it: the first channel link inside (its byline or its picture); a channel's own item
+  // names itself (channelId).
+  function slAuthor(o) {
+    var out = { id: '', handle: '' }, n = 0;
+    if (o && typeof o.channelId === 'string' && /^UC[\w-]{10,}$/.test(o.channelId)) out.id = o.channelId.toLowerCase();
+    (function walk(x, d) {
+      if (out.handle || !x || typeof x !== 'object' || d > 18 || ++n > 800) return;
+      var be = x.browseEndpoint;
+      if (be && typeof be.browseId === 'string' && /^UC[\w-]{10,}$/.test(be.browseId) && (!out.id || out.id === be.browseId.toLowerCase())) {
+        out.id = be.browseId.toLowerCase();
+        var m = typeof be.canonicalBaseUrl === 'string' && /^\/(@[^\/?#]+)/.exec(be.canonicalBaseUrl);
+        if (m) { out.handle = slHandle(m[1]); return; }
+      }
+      for (var k in x) {
+        if (k === 'browseEndpoint') continue;
+        var v = x[k];
+        if (v && typeof v === 'object') walk(v, d + 1);
+        if (out.handle) return;
+      }
+    })(o, 0);
+    return out;
+  }
+
+  function slKeys(who) {
+    var k = [];
+    if (who && who.handle) k.push(who.handle);
+    if (who && who.id) k.push(who.id);
+    return slExpand(k);
+  }
+
+  function slVideoId(o) {
+    if (!o) return '';
+    if (typeof o.videoId === 'string') return o.videoId;
+    if (typeof o.contentId === 'string' && /^[\w-]{11}$/.test(o.contentId)) return o.contentId;
+    var id = '', n = 0;
+    (function walk(x, d) {
+      if (id || !x || typeof x !== 'object' || d > 12 || ++n > 400) return;
+      var we = x.watchEndpoint || x.reelWatchEndpoint;
+      if (we && typeof we.videoId === 'string') { id = we.videoId; return; }
+      for (var k in x) { walk(x[k], d + 1); if (id) return; }
+    })(o, 0);
+    return id;
+  }
+
+  // one of the label's exact words anywhere in it (not its title or description)
+  var SL_SKIP = /^(title|headline|description|descriptionSnippet|attributedDescription|detailedMetadataSnippets|trackingParams|clickTrackingParams|loggingContext|thumbnail|thumbnails|image|avatar|commandContext)$/;
+  function slTextIn(o, set, max) {
+    var hit = '', n = 0;
+    (function walk(x, d) {
+      if (hit || d > 30 || ++n > (max || 3000)) return;
+      if (typeof x === 'string') { if (x.length < 80 && set[norm(x)]) hit = norm(x); return; }
+      if (!x || typeof x !== 'object') return;
+      for (var k in x) {
+        if (SL_SKIP.test(k)) continue;
+        walk(x[k], d + 1);
+        if (hit) return;
+      }
+    })(o, 0);
+    return hit;
+  }
+
+  function slOwner(vid, who) {
+    if (!vid || SLOP.owner[vid]) return;
+    if (SLOP.ownerN > 4000) { SLOP.owner = {}; SLOP.ownerN = 0; }
+    SLOP.owner[vid] = { id: who.id, handle: who.handle };
+    SLOP.ownerN++;
+  }
+
+  // true: take this video or channel out
+  function slTile(t, ctx) {
+    var who = slAuthor(t), vid = slVideoId(t);
+    if (who.id && who.handle) slAlias(who.id, who.handle);
+    if (vid && (who.id || who.handle)) slOwner(vid, who);
+    var why = slWhy(slKeys(who), ctx.community);
+    if (why) { SLOP.out[why]++; return true; }
+    if (ctx.ai) {
+      var label = slTextIn(t, ctx.ai);
+      if (label) {
+        if (ctx.keep) { if (vid) SLOP.aiVideo[vid] = label; return false; }
+        SLOP.out.ai++;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function slWalk(o, d, ctx) {
+    if (!o || typeof o !== 'object' || d > 70 || ++ctx.n > 300000) return;
+    if (Array.isArray(o)) {
+      for (var i = o.length - 1; i >= 0; i--) {
+        var el = o[i];
+        if (!el || typeof el !== 'object') continue;
+        var t = slTileOf(el, ctx.tiles);
+        if (t) { if (slTile(t, ctx)) o.splice(i, 1); continue; }
+        slWalk(el, d + 1, ctx);
+      }
+      return;
+    }
+    for (var k in o) {
+      var v = o[k];
+      if (v && typeof v === 'object') slWalk(v, d + 1, ctx);
+    }
+  }
+
+  // The page a browse response is for: YouTube's own name for it (FEsubscriptions, FEwhat_to_watch,
+  // a channel's id), from its selected tab or its tracking parameters; '' when it doesn't say
+  // (more of a feed as you scroll: then the page you're on).
+  function slBrowseId(o) {
+    try {
+      var tabs = o.contents && (o.contents.singleColumnBrowseResultsRenderer || o.contents.twoColumnBrowseResultsRenderer);
+      tabs = tabs && tabs.tabs;
+      if (Array.isArray(tabs)) for (var i = 0; i < tabs.length; i++) {
+        var tr = tabs[i] && tabs[i].tabRenderer;
+        if (tr && tr.selected && tr.endpoint && tr.endpoint.browseEndpoint) return String(tr.endpoint.browseEndpoint.browseId || '');
+      }
+      var stp = o.responseContext && o.responseContext.serviceTrackingParams;
+      if (Array.isArray(stp)) for (var j = 0; j < stp.length; j++) {
+        var ps = stp[j] && stp[j].params;
+        if (Array.isArray(ps)) for (var k = 0; k < ps.length; k++) if (ps[k] && ps[k].key === 'browse_id') return String(ps[k].value || '');
+      }
+    } catch (e) { /* not said */ }
+    return '';
+  }
+
+  // A video's own page (its data: currentVideoEndpoint): whether it carries YouTube's AI label,
+  // who made it, and (for the diagnostics, to learn the label's real words) short texts in it that
+  // look like a label. Videos next to it and the comments aren't looked into.
+  var SL_CAND = /(^|[^A-Za-z])(AI|A\.I\.)([^A-Za-z]|$)|synthetic|altered|generated|סינתטי|בינה מלאכותית/i;
+  function slWatchData(root, vid, rule, tiles) {
+    var w = SLOP.watch[vid] || (SLOP.watch[vid] = { ai: '', owner: null, cands: [] });
+    var set = slAiSet(rule), n = 0;
+    (function walk(x, d, path) {
+      if (d > 45 || ++n > 60000) return;
+      if (typeof x === 'string') {
+        if (x.length > 80) return;
+        var t = norm(x);
+        if (!t) return;
+        if (set && set[t] && !w.ai) w.ai = t;
+        if (w.cands.length < 8 && SL_CAND.test(t) && !/title|description|headline|comment/i.test(path) && w.cands.indexOf(t) < 0) {
+          w.cands.push(path.split('.').slice(-3).join('.') + '="' + t + '"');
+        }
+        return;
+      }
+      if (!x || typeof x !== 'object') return;
+      if (Array.isArray(x)) {
+        for (var i = 0; i < x.length; i++) {
+          var el = x[i];
+          if (el && typeof el === 'object' && slTileOf(el, tiles)) continue;
+          walk(el, d + 1, path);
+        }
+        return;
+      }
+      for (var k in x) {
+        if (/comment|playlist|secondaryResults|autoplay|^trackingParams$|^clickTrackingParams$|^thumbnails?$/i.test(k)) continue;
+        if (!w.owner && /^(slimOwnerRenderer|videoOwnerRenderer|owner)$/.test(k) && x[k] && typeof x[k] === 'object') {
+          var who = slAuthor(x[k]);
+          if (who.id || who.handle) { w.owner = who; if (who.id && who.handle) slAlias(who.id, who.handle); }
+        }
+        walk(x[k], d + 1, path + '.' + k);
+      }
+    })(root, 0, '');
+    if (w.owner) slOwner(vid, w.owner);
+  }
+
+  function slData(out) {
+    var rule = slRule();
+    if (!rule || !out || typeof out !== 'object') return;
+    if (SLOP.seen) {
+      if (SLOP.seen.has(out)) return;
+      SLOP.seen.add(out);
+    }
+    var parts = Array.isArray(out) ? out : [out];   // (YouTube sometimes sends a list of parts)
+    for (var i = 0; i < parts.length; i++) {
+      var o = parts[i] && typeof parts[i] === 'object' && parts[i].response && typeof parts[i].response === 'object' ? parts[i].response : parts[i];
+      if (!o || typeof o !== 'object') continue;
+      var tiles = slTileSet(rule), page = pageOf(location.pathname), bid = slBrowseId(o);
+      var subs = bid === 'FEsubscriptions' || (!bid && page === 'subscriptions');
+      var chan = /^UC/.test(bid) || !!(o.metadata && o.metadata.channelMetadataRenderer) || (!bid && page === 'channel');
+      var cv = o.currentVideoEndpoint, vid = cv && cv.watchEndpoint && cv.watchEndpoint.videoId;
+      if (vid) slWatchData(o, vid, rule, tiles);
+      slWalk(o, 0, { tiles: tiles, ai: slAiSet(rule), community: subs || chan ? null : slCommunity(rule), keep: subs || chan, n: 0 });
+      SLOP.data++;
+    }
+  }
+
+  function slInstall() {
+    try { SLOP.seen = new WeakSet(); } catch (e) { SLOP.seen = null; }
+    var parse = JSON.parse;
+    JSON.parse = function detoxSlop(text) {
+      var out = parse.apply(this, arguments);
+      if (typeof text === 'string' && text.length > 3000 && out && typeof out === 'object' &&
+          (text.indexOf('browseEndpoint') >= 0 || text.indexOf('currentVideoEndpoint') >= 0)) {
+        try { slData(out); } catch (e) { noteError('slop data', e); }
+      }
+      return out;
+    };
+    var RP = window.Response && window.Response.prototype, rj = RP && RP.json;
+    if (typeof rj === 'function') {
+      RP.json = function () {
+        return rj.apply(this, arguments).then(function (out) {
+          try { if (out && typeof out === 'object') slData(out); } catch (e) { noteError('slop data', e); }
+          return out;
+        });
+      };
+    }
+  }
+  if (S.site === 'youtube' && !cfg.mini) {
+    try { slInstall(); } catch (e) { noteError('slop data', e); }
+  }
+
+  // ---- Instagram: a post in the home feed's data (called from fdConnection). One from an account
+  // on your list comes out ('drop'); one whose data marks it as AI ("aiData" in the filters: a
+  // field, and the values that mean AI or don't) is noted, and the page covers it. What the data
+  // holds about AI is counted for the diagnostics either way (fields whose name has ai, gen_ai,
+  // synthetic…): the real field's name isn't known yet.
+  var SL_AIKEY = /(^|_)(gen_?ai|genai|aigc|ai|synthetic|imagined?|made_with_ai)(_|$)/i;
+  function slPath(o, path) {
+    var parts = String(path).split('.');
+    for (var i = 0; i < parts.length; i++) {
+      if (o == null || typeof o !== 'object') return undefined;
+      o = o[parts[i]];
+    }
+    return o;
+  }
+
+  function slIgAI(m, rule) {
+    var checks = list(rule.aiData);
+    for (var i = 0; i < checks.length; i++) {
+      var c = checks[i];
+      if (!c || !c.key) continue;
+      var v = slPath(m, c.key);
+      if (v === undefined || v === null) continue;
+      var yes = 'is' in c ? v === c.is : (Array.isArray(c.not) ? c.not.indexOf(v) < 0 && v !== false : !!v);
+      if (yes) return c.key + '=' + String(v).slice(0, 30);
+    }
+    return '';
+  }
+
+  function slIgFields(m, u) {
+    [[m, ''], [u, 'user.']].forEach(function (p) {
+      var o = p[0];
+      if (!o || typeof o !== 'object') return;
+      for (var k in o) {
+        if (!SL_AIKEY.test(k)) continue;
+        var v = o[k], s;
+        try { s = v && typeof v === 'object' ? JSON.stringify(v).slice(0, 70) : String(v).slice(0, 30); } catch (e) { s = '?'; }
+        var key = p[1] + k + '=' + s;
+        if (!(key in SLOP.fields)) {
+          if (SLOP.fieldN >= 40) continue;
+          SLOP.fieldN++;
+          SLOP.fields[key] = 0;
+        }
+        SLOP.fields[key]++;
+      }
+    });
+  }
+
+  function slIgPost(m) {
+    var rule = slRule();
+    if (!rule || !m || typeof m !== 'object') return '';
+    var u = m.user || m.owner, name = u && typeof u.username === 'string' ? u.username.toLowerCase() : '';
+    try { slIgFields(m, u); } catch (e) { /* diagnostics only */ }
+    if (name && slWhy([name], null) === 'own') { SLOP.out.own++; return 'drop'; }
+    var ai = slIgAI(m, rule);
+    if (!ai && Array.isArray(m.carousel_media)) {
+      for (var i = 0; i < m.carousel_media.length && !ai; i++) ai = slIgAI(m.carousel_media[i] || {}, rule);
+    }
+    if (ai && m.code) SLOP.aiPost[m.code] = ai;
+    return '';
   }
 
   // the data filter is doing the feed's work on this page: the hidden-post end-of-feed machinery
@@ -2261,6 +2724,8 @@
         part(function () { rtlStructure().forEach(line); });
       }
 
+      part(function () { slDescribe().forEach(line); });
+
       if (S.site === 'youtube') part(function () {
         line('');
         line('== YouTube');
@@ -3417,7 +3882,7 @@
         var k2 = itemKey(veiled);
         if (k2 && k2.charAt(0) === '/' && k2 !== veiled.__detoxVeilKey) unveil(veiled);
       }
-      var held = root.closest('[' + HIDDEN + '="item"],[' + HIDDEN + '="text"],[' + HIDDEN + '="link"]');
+      var held = root.closest('[' + HIDDEN + '="item"],[' + HIDDEN + '="text"],[' + HIDDEN + '="link"],[' + HIDDEN + '="slop"]');
       if (!held || !held.__detoxKey || held.__detoxKey.charAt(0) !== '/') return;
       var now = itemKey(held);
       if (now && now.charAt(0) === '/' && now !== held.__detoxKey) {
@@ -5052,6 +5517,7 @@
     var tap = { x: t.clientX, y: t.clientY, t: now, post: null, video: null, spent: false };
     var isTap = Math.abs(tap.x - begun.x) < 12 && Math.abs(tap.y - begun.y) < 12 && now - begun.t < 350;
     var target = isTap ? document.elementFromPoint(tap.x, tap.y) : null;
+    if (target && target.closest && target.closest('.detox-slop-cover')) { dtRelease(); return; }   // a covered post (AI slop)
     var postEl = target && dtPost(target, rule);
     var media = postEl && mediaAt(postEl, target, tap.x, tap.y);
     if (!media) { dtRelease(); return; }
@@ -5346,7 +5812,7 @@
       if (r.width < 200 || r.height < 150 || r.left < -2 || r.right > vw + 2) continue;
       var seen = Math.min(r.bottom, lim.bottom) - Math.max(r.top, lim.top);
       if (seen < Math.min(r.height * 0.5, vh * 0.35)) continue;
-      if (v.closest('[' + HIDDEN + '],[data-detox-veil]')) continue;
+      if (v.closest('[' + HIDDEN + '],[data-detox-veil]') || slCovered(v)) continue;
       var s = seen * r.width * (v.paused ? 1 : 4);
       if (s > score) { score = s; best = v; }
     }
@@ -6002,6 +6468,7 @@
       if (S.site === 'facebook') steps.push(runFeedLimit);   // after the other rules: what they hide doesn't count
       if (R().rtlText) steps.push(runRtlText);
       steps.push(runStoriesButton);
+      steps.push(runSlop);   // after the other rules (build 691)
       // each step on its own: one failing never skips the rest
       steps.forEach(function (step) { try { step(page); } catch (e) { noteError(step.name || 'step', e); } });
     } catch (e) { /* never break the page */ }
@@ -8730,6 +9197,624 @@
     return s + (YSF.log.length ? ' | ' + YSF.log.join(', ') : '');
   }
 
+  // ------------------------------------------------------------ AI slop
+  // Yali, Dec 21: "I want to filter out everything that is AI slob." His choices (that day): what
+  // the sites label as AI, a community list of YouTube slop channels, and a list of his own on all
+  // three sites (hold an account's name to block it); an AI-labelled post from an account he
+  // follows gets a cover with "Show anyway", anyone else's goes; and Facebook's home keeps only
+  // friends, groups and Pages he follows (a "hideItemsWithText" rule, Follow / Join). Nothing can
+  // catch all of it: the sites label only some AI content, and judging the pixels is too unreliable.
+  // The data part is near the top (YouTube's data; Instagram's in fdConnection). On the page:
+  // - covers over the picture or video of AI-labelled posts (Instagram: its data, or the label's
+  //   words in the post; Facebook: the label's words; YouTube: a video in Subscriptions or on a
+  //   channel's page whose data has the label, and a video's own page, which also gets one when its
+  //   channel is on a list). The cover keeps the post's size (nothing moves), pauses its video, and
+  //   takes the taps meant for the post; "Show anyway" lifts it for that post.
+  // - holding an account's name (YouTube: its picture, or a video) asks whether to block it;
+  //   blocked accounts' posts already on the page go as other hidden posts do.
+  // - on a blocked account's own page, a bar: "On your AI-slop list · Unblock" (YouTube: "On the
+  //   community AI-slop list · Allow" for the community's).
+  // ("slop" in a site's filters: hold, aiTexts, aiData (Instagram), community (YouTube), tiles,
+  // tileSel, player, owner (YouTube), item, header (Facebook), texts; absent = off.)
+  var SL_TILE_SEL = 'ytm-rich-item-renderer, ytm-video-with-context-renderer, ytm-compact-video-renderer, ytm-video-card-renderer, ' +
+    'ytm-lockup-view-model, ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, ytm-reel-item-renderer, ' +
+    'ytm-compact-channel-renderer, ytm-channel-renderer';
+  var SL_TEXTS = {
+    ai: 'AI-labelled', aiSub: { instagram: 'Instagram marked this as made with AI', facebook: 'Facebook marked this as made with AI', youtube: 'YouTube marked this as made with AI' },
+    own: 'On your AI-slop list', list: 'On the community AI-slop list', show: 'Show anyway', watch: 'Watch anyway', back: 'Go back',
+    unblock: 'Unblock', allow: 'Allow', block: 'Block', cancel: 'Cancel',
+    askBlock: 'Hide everything from this account in Socials, as AI slop?', askUnblock: 'It\'s on your AI-slop list.',
+    askAllow: 'It\'s on the community AI-slop list. Allow it?'
+  };
+  function slT(rule, k) {
+    var t = rule && rule.texts && rule.texts[k];
+    if (typeof t === 'string' && t) return t;
+    var d = SL_TEXTS[k];
+    return d && typeof d === 'object' ? d[S.site] || '' : d || '';
+  }
+
+  function slItemSel(rule) {
+    if (rule && rule.item) return rule.item;
+    return S.site === 'facebook' ? FL_POST : 'article';
+  }
+
+  // The box around a post's picture or video, the size it's drawn at (a carousel: the box you see
+  // through, not the strip of all its pictures).
+  function slMediaBox(item) {
+    var best = null, area = 0, els = item.querySelectorAll('video, img');
+    for (var i = 0; i < els.length; i++) {
+      var r = els[i].getBoundingClientRect();
+      if (r.width < 100 || r.height < 70) continue;
+      if (r.width * r.height > area) { best = els[i]; area = r.width * r.height; }
+    }
+    if (!best) return null;
+    var r0 = best.getBoundingClientRect(), box = best.parentElement;
+    for (var a = best.parentElement, d = 0; a && a !== item && d < 8; a = a.parentElement, d++) {
+      var r1 = a.getBoundingClientRect();
+      if (Math.abs(r1.width - r0.width) <= 12 && Math.abs(r1.height - r0.height) <= 12) box = a;
+      else if (r1.height > r0.height + 12) break;
+    }
+    return box && box !== item ? box : null;
+  }
+
+  function slCoverOf(box) {
+    var kids = box ? box.children : [];
+    for (var i = 0; i < kids.length; i++) if (kids[i].classList && kids[i].classList.contains('detox-slop-cover')) return kids[i];
+    return null;
+  }
+
+  function slCovered(v) {
+    var b = v && v.closest ? v.closest('[data-detox-slopbox]') : null;
+    return !!(b && slCoverOf(b));
+  }
+
+  function slPauseIn(box) {
+    var vids = box.querySelectorAll('video');
+    for (var i = 0; i < vids.length; i++) {
+      var v = vids[i];
+      if (!v.paused) asApp('pause', function () { try { v.pause(); } catch (e) { /* ignore */ } });
+    }
+  }
+
+  // kind: 'ai', 'own', 'list'; opts: box (cover this), keys (the account, for Unblock / Allow),
+  // watch (a video's own page: Watch anyway, Go back)
+  function slCover(item, key, kind, opts) {
+    opts = opts || {};
+    if (SLOP.shown[key]) return null;
+    var box = opts.box || slMediaBox(item) || (opts.whole ? item : null);
+    if (!box || !box.isConnected) return null;
+    var c = slCoverOf(box);
+    if (c && c.getAttribute('data-key') === key) return c;
+    if (c) c.remove();
+    var rule = slRule();
+    if (getComputedStyle(box).position === 'static') { box.style.position = 'relative'; box.setAttribute('data-detox-slopstatic', '1'); }
+    var r = box.getBoundingClientRect(), small = r.height < 150 || r.width < 220;
+    c = document.createElement('div');
+    c.className = 'detox-slop-cover';
+    c.setAttribute('data-key', key);
+    c.style.cssText = 'position:absolute;left:0;top:0;right:0;bottom:0;z-index:' + (opts.z || 60) + ';display:flex;flex-direction:column;' +
+      'align-items:center;justify-content:center;gap:' + (small ? 3 : 8) + 'px;padding:10px;box-sizing:border-box;' +
+      'background:rgba(24,24,27,0.8);-webkit-backdrop-filter:blur(26px) saturate(0.7);backdrop-filter:blur(26px) saturate(0.7);' +
+      'color:#fff;text-align:center;font:600 ' + (small ? 13 : 16) + 'px -apple-system,BlinkMacSystemFont,Roboto,"Helvetica Neue",Arial,sans-serif;' +
+      'line-height:1.25;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:pan-y;border-radius:inherit;overflow:hidden';
+    part(c, '', kind === 'ai' ? slT(rule, 'ai') : kind === 'own' ? slT(rule, 'own') : slT(rule, 'list'));
+    if (!small && kind === 'ai') part(c, 'font-weight:400;font-size:13px;opacity:0.75;max-width:280px', slT(rule, 'aiSub'));
+    var row = part(c, 'display:flex;gap:8px;margin-top:' + (small ? 2 : 6) + 'px;flex-wrap:wrap;justify-content:center');
+    var bs = 'padding:' + (small ? '5px 12px' : '8px 18px') + ';border-radius:999px;background:rgba(255,255,255,0.2);font-weight:600;font-size:' +
+      (small ? 12 : 14) + 'px;cursor:pointer';
+    function btn(act, text) {
+      var b = part(row, bs, text);
+      b.setAttribute('role', 'button');
+      b.setAttribute('data-act', act);
+      return b;
+    }
+    if (opts.watch) btn('back', slT(rule, 'back'));
+    btn('show', opts.watch ? slT(rule, 'watch') : slT(rule, 'show'));
+    if (opts.keys && kind === 'own') btn('unblock', slT(rule, 'unblock'));
+    if (opts.keys && kind === 'list') btn('allow', slT(rule, 'allow'));
+    c.__keys = opts.keys || null;
+    c.__watch = !!opts.watch;
+    slCoverEvents(c);
+    box.appendChild(c);
+    box.setAttribute('data-detox-slopbox', key);
+    slPauseIn(box);
+    SLOP.covered++;
+    return c;
+  }
+
+  // The cover's own touches: scrolling through it works (pan-y), a tap does nothing under it (no
+  // click reaches the post), a tap on a button acts.
+  function slCoverEvents(c) {
+    var down = null;
+    function stop(e) { e.stopPropagation(); }
+    c.addEventListener('touchstart', function (e) {
+      stop(e);
+      var p = e.touches && e.touches[0];
+      down = p && e.touches.length === 1 ? { x: p.clientX, y: p.clientY, t: e.target } : null;
+    }, { passive: true });
+    c.addEventListener('touchmove', function (e) {
+      stop(e);
+      var p = e.touches && e.touches[0];
+      if (down && p && Math.abs(p.clientX - down.x) + Math.abs(p.clientY - down.y) > 10) down = null;
+    }, { passive: true });
+    c.addEventListener('touchend', function (e) {
+      stop(e);
+      var d = down;
+      down = null;
+      if (!d) return;
+      if (e.cancelable) e.preventDefault();
+      var b = d.t && d.t.closest ? d.t.closest('[data-act]') : null;
+      if (b && c.contains(b)) slAct(c, b.getAttribute('data-act'));
+    }, { passive: false });
+    c.addEventListener('touchcancel', function (e) { stop(e); down = null; });
+    c.addEventListener('click', function (e) {   // VoiceOver, a keyboard
+      e.preventDefault();
+      stop(e);
+      var b = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
+      if (b && c.contains(b)) slAct(c, b.getAttribute('data-act'));
+    });
+    ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'dblclick'].forEach(function (n) { c.addEventListener(n, stop); });
+  }
+
+  function slUncover(c) {
+    if (!c) return;
+    var box = c.parentElement;
+    c.remove();
+    if (box) {
+      box.removeAttribute('data-detox-slopbox');
+      if (box.getAttribute('data-detox-slopstatic')) { box.style.removeProperty('position'); box.removeAttribute('data-detox-slopstatic'); }
+    }
+  }
+
+  function slAct(c, act) {
+    var key = c.getAttribute('data-key') || '', keys = c.__keys;
+    if (act === 'back') { slNote('cover: went back'); try { history.back(); } catch (e) { /* ignore */ } return; }
+    if (act === 'unblock' && keys) slUnblock(keys);
+    if (act === 'allow' && keys) slAllow(keys);
+    SLOP.shown[key] = 1;
+    SLOP.shownN++;
+    var box = c.parentElement, watch = c.__watch;
+    slUncover(c);
+    slNote('cover: ' + act + ' (' + key.slice(0, 24) + ')');
+    if (watch && act !== 'back') {
+      var v = box && box.querySelector('video');
+      try { if (v && v.paused) v.play().catch(function () { /* YouTube's own button then */ }); } catch (e) { /* ignore */ }
+    }
+  }
+
+  // ---- your own list
+  function slBlock(who) {
+    var keys = slExpand(who.keys);
+    slSave(function (s) { keys.forEach(function (k) { s.b[k] = { n: who.name || keys[0], t: Date.now() }; delete s.a[k]; }); });
+    SLOP.blocked++;
+    slNote('blocked ' + (who.name || keys[0]));
+    schedule(30);
+  }
+
+  function slUnblock(keys) {
+    keys = slExpand(keys);
+    slSave(function (s) { keys.forEach(function (k) { delete s.b[k]; }); });
+    SLOP.unblocked++;
+    slNote('unblocked ' + keys[0]);
+    slUnhide();
+    schedule(30);
+  }
+
+  function slAllow(keys) {
+    keys = slExpand(keys);
+    slSave(function (s) { keys.forEach(function (k) { s.a[k] = { t: Date.now() }; delete s.b[k]; }); });
+    SLOP.allowed++;
+    slNote('allowed ' + keys[0]);
+    slUnhide();
+    schedule(30);
+  }
+
+  // what the list hid comes back (looked at again on the next check: what's still on it goes again)
+  function slUnhide() {
+    var els = qsa('[' + HIDDEN + '="slop"]');
+    for (var i = 0; i < els.length; i++) {
+      if (els[i].__detoxKey) delete S.hiddenKeys[els[i].__detoxKey];
+      unmark(els[i]);
+    }
+    var vs = qsa('[' + VEIL + '="slop"]');
+    for (var j = 0; j < vs.length; j++) unveil(vs[j]);
+    SLOP.checked = null;
+  }
+
+  // ---- holding an account's name
+  // Instagram: its name (a picture held is the big profile picture's); YouTube: a channel's name
+  // or picture, or a video (its channel); Facebook: a name with a link, or a name at the top of a
+  // post (Facebook's mobile site has few real links: the name is then what's kept).
+  function slYtTileKeys(tile) {
+    var a = tile.querySelector('a[href^="/@"], a[href^="/channel/UC"], a[href*="youtube.com/@"], a[href*="youtube.com/channel/UC"]');
+    var k = a && slKeysOfHref(a.getAttribute('href'));
+    if (k) return { keys: slExpand(k), name: slYtName(a, k[0]) };
+    var vid = slTileVid(tile), o = vid && SLOP.owner[vid];
+    if (o) { var ks = slKeys(o); return { keys: ks, name: ks[0] }; }
+    return { keys: [], name: '' };
+  }
+
+  function slYtName(a, fallback) {
+    var t = norm(a.textContent);
+    if (!t) t = norm(a.getAttribute('aria-label') || '').replace(/^Go to channel\s*/i, '');
+    return (t || fallback || '').slice(0, 60);
+  }
+
+  function slTileVid(tile) {
+    var a = tile.querySelector('a[href*="/watch?v="], a[href*="/shorts/"]');
+    var m = a && /(?:[?&]v=|\/shorts\/)([\w-]{11})/.exec(a.getAttribute('href') || '');
+    return m ? m[1] : '';
+  }
+
+  function slOuterTile(el, sel) {
+    var out = null;
+    for (var a = el, d = 0; a && a !== document.body && d < 16; a = a.parentElement, d++) {
+      try { if (a.matches(sel)) out = a; } catch (e) { return null; }
+    }
+    return out;
+  }
+
+  function slHoldWho(t, rule) {
+    var a = t.closest('a[href]'), k;
+    if (S.site === 'instagram') {
+      if (!a || t.closest('img, video, canvas') || !norm(a.textContent)) return null;
+      k = slKeysOfHref(a.getAttribute('href'));
+      return k ? { keys: k, name: norm(a.textContent).slice(0, 40) } : null;
+    }
+    if (S.site === 'youtube') {
+      if (t.closest('#player-container-id, #player, .player-container, ' + YSF_ROW + ', ytm-comment-renderer, ytm-comment-view-model, ytm-pivot-bar-renderer, header')) return null;
+      k = a && slKeysOfHref(a.getAttribute('href'));
+      if (k) return { keys: slExpand(k), name: slYtName(a, k[0]) };
+      var tile = slOuterTile(t, rule.tileSel || SL_TILE_SEL);
+      if (!tile) return null;
+      var tk = slYtTileKeys(tile);
+      return tk.keys.length ? tk : null;
+    }
+    if (S.site === 'facebook') {
+      k = a && slKeysOfHref(a.getAttribute('href'));
+      if (k) return { keys: k, name: norm(a.textContent).slice(0, 60) || k[0] };
+      var item = t.closest(slItemSel(rule));
+      if (!item) return null;
+      var ir = item.getBoundingClientRect(), tr = t.getBoundingClientRect(), txt = norm(t.textContent);
+      if (tr.top - ir.top > (+rule.header || 90) || txt.length < 2 || txt.length > 60 || t.querySelector('img, svg, video') ||
+          /^(·\s*)?(\d+\s*[smhdwy]|Follow|Join|Sponsored|מעקב|הצטרפות|ממומן)$/i.test(txt)) return null;
+      return { keys: ['name:' + txt.toLowerCase()], name: txt };
+    }
+    return null;
+  }
+
+  function slTouchClear() {
+    var c = SLOP.touch;
+    if (c) clearTimeout(c.timer);
+    SLOP.touch = null;
+  }
+
+  function slHoldFire() {
+    var c = SLOP.touch, rule = slRule();
+    if (!c || !rule) return;
+    c.timer = 0;
+    c.fired = true;
+    SLOP.held++;
+    post({ type: 'haptic' });
+    var who = c.who, keys = slExpand(who.keys);
+    var why = slWhy(keys, S.site === 'youtube' ? slCommunity(rule) : null);
+    if (why === 'own') {
+      slDialog(who.name, slT(rule, 'askUnblock'), slT(rule, 'unblock'), false, function () { slUnblock(keys); });
+    } else if (why === 'list') {
+      slDialog(who.name, slT(rule, 'askAllow'), slT(rule, 'allow'), false, function () { slAllow(keys); });
+    } else {
+      slDialog(who.name, slT(rule, 'askBlock'), slT(rule, 'block'), true, function () { slBlock({ keys: keys, name: who.name }); });
+    }
+  }
+
+  // the app's own question over the page (built like the past searches' one)
+  function slDialog(title, text, okText, red, onOk) {
+    slDialogClose();
+    var rule = slRule(), dark = false;
+    try { dark = window.matchMedia('(prefers-color-scheme: dark)').matches; } catch (e) { dark = false; }
+    var vw = window.innerWidth || 390, vh = window.innerHeight || 800;
+    var o = document.createElement('div');
+    o.id = 'detox-slop-dlg';
+    o.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483000;background:rgba(0,0,0,0.45);' +
+      '-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none';
+    var card = part(o, 'position:absolute;left:50%;top:' + Math.round(vh / 2) + 'px;transform:translate(-50%,-50%);width:' +
+      Math.min(300, vw - 48) + 'px;box-sizing:border-box;padding:20px 20px 10px;border-radius:14px;background:' +
+      (dark ? '#262626' : '#fff') + ';color:' + (dark ? '#f5f5f5' : '#111') + ';font:400 14px -apple-system,BlinkMacSystemFont,Roboto,"Helvetica Neue",Arial,sans-serif;' +
+      'box-shadow:0 4px 24px rgba(0,0,0,0.3)');
+    part(card, 'font-size:16px;font-weight:600;line-height:22px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', title);
+    part(card, 'margin-top:6px;line-height:20px;color:' + (dark ? '#a8a8a8' : '#666'), text);
+    var bar = part(card, 'display:flex;justify-content:flex-end;gap:4px;margin-top:14px');
+    var bs = 'height:36px;line-height:36px;padding:0 14px;border-radius:18px;font-weight:600;font-size:14px';
+    var cancel = part(bar, bs + ';color:' + (dark ? '#f5f5f5' : '#111'), slT(rule, 'cancel'));
+    var ok = part(bar, bs + ';color:' + (red ? (dark ? '#ff6961' : '#e0245e') : (dark ? '#4cb5f9' : '#0095f6')), okText);
+    cancel.setAttribute('role', 'button');
+    ok.setAttribute('role', 'button');
+    function act(el) {
+      if (ok.contains(el)) { slDialogClose(); try { onOk(); } catch (e) { noteError('slop', e); } }
+      else if (cancel.contains(el) || !card.contains(el)) { slDialogClose(); slNote('hold: cancelled'); }
+    }
+    var down = null;
+    o.addEventListener('touchstart', function (e) { if (e.cancelable) e.preventDefault(); e.stopPropagation(); down = e.target; }, { passive: false });
+    o.addEventListener('touchmove', function (e) { if (e.cancelable) e.preventDefault(); e.stopPropagation(); }, { passive: false });
+    o.addEventListener('touchend', function (e) {
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+      var t = e.changedTouches && e.changedTouches[0];
+      var el = t ? document.elementFromPoint(t.clientX, t.clientY) : null;
+      var was = down;
+      down = null;
+      if (!el || !was) return;
+      if ((ok.contains(was) && ok.contains(el)) || (cancel.contains(was) && cancel.contains(el)) ||
+          (!card.contains(was) && !card.contains(el))) act(el);   // lifted where it went down
+    }, { passive: false });
+    o.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); act(e.target); });   // VoiceOver
+    (document.body || document.documentElement).appendChild(o);
+    SLOP.dlg = o;
+  }
+
+  function slDialogClose() {
+    if (SLOP.dlg && SLOP.dlg.parentNode) SLOP.dlg.parentNode.removeChild(SLOP.dlg);
+    SLOP.dlg = null;
+  }
+
+  function setupSlop() {
+    window.addEventListener('touchstart', function (e) {
+      slTouchClear();
+      var rule = slRule();
+      if (!rule || SLOP.dlg || !e.touches || e.touches.length !== 1) return;
+      var hold = rule.hold == null ? 550 : +rule.hold;
+      if (!(hold > 0)) return;
+      var t = e.target, p = e.touches[0];
+      if (!t || t.nodeType !== 1 || !p || S.lastPage === 'stories') return;
+      // a finger that stops the page coasting, and rests there, isn't asking anything
+      if (Date.now() - (SLOP.scrollAt || 0) < 300) return;
+      if (t.closest('[id^="detox-"], .detox-slop-cover, .detox-notice, input, textarea, [contenteditable], [role="dialog"]')) return;
+      var who = null;
+      try { who = slHoldWho(t, rule); } catch (err) { noteError('slop', err); }
+      if (!who || !who.keys || !who.keys.length) return;
+      SLOP.touch = { who: who, x: p.clientX, y: p.clientY, fired: false, timer: setTimeout(slHoldFire, Math.max(300, hold)) };
+    }, { capture: true, passive: true });
+    window.addEventListener('touchmove', function (e) {
+      var c = SLOP.touch, p = e.touches && e.touches[0];
+      if (!c || !p || c.fired) return;
+      if (Math.abs(p.clientX - c.x) + Math.abs(p.clientY - c.y) > 10) slTouchClear();
+    }, { capture: true, passive: true });
+    window.addEventListener('touchend', function (e) {
+      var c = SLOP.touch;
+      if (!c) return;
+      slTouchClear();
+      if (!c.fired) return;
+      // the finger that held: nothing under it hears of it (no link opens), the question stays
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+      if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+      SLOP.swallowUntil = Date.now() + 800;
+    }, { capture: true, passive: false });
+    window.addEventListener('touchcancel', slTouchClear, true);
+    window.addEventListener('scroll', function () {
+      SLOP.scrollAt = Date.now();
+      if (SLOP.touch && !SLOP.touch.fired) slTouchClear();
+    }, { capture: true, passive: true });
+    ['click', 'mouseup', 'pointerup', 'mousedown'].forEach(function (type) {
+      window.addEventListener(type, function (e) {
+        if (Date.now() > SLOP.swallowUntil || (SLOP.dlg && SLOP.dlg.contains(e.target))) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+      }, true);
+    });
+    // a covered video that starts (the site's autoplay) stops again
+    document.addEventListener('play', function (e) {
+      var v = e.target;
+      if (!v || v.tagName !== 'VIDEO' || !slCovered(v)) return;
+      setTimeout(function () { if (slCovered(v) && !v.paused) asApp('pause', function () { try { v.pause(); } catch (err) { /* ignore */ } }); }, 0);
+    }, true);
+  }
+
+  // ---- what's on the page
+  function slTextHits(rule) {
+    var now = Date.now(), texts = list(rule.aiTexts);
+    if (!texts.length) return [];
+    if (now - SLOP.textAt > 1000) { SLOP.textAt = now; SLOP.textHits = findTextAll(texts.map(norm), 80); }
+    return SLOP.textHits;
+  }
+
+  function slIgCode(art) {
+    var links = art.querySelectorAll('a[href*="/p/"], a[href*="/reel/"]');
+    for (var i = 0; i < links.length; i++) {
+      var m = /\/(?:p|reel)\/([\w-]{5,})/.exec(links[i].getAttribute('href') || '');
+      if (m) return m[1];
+    }
+    return '';
+  }
+
+  function slIgAuthor(art) {
+    var links = art.querySelectorAll('a[href]');
+    for (var i = 0; i < links.length && i < 12; i++) {
+      var k = slKeysOfHref(links[i].getAttribute('href'));
+      if (k) return k[0];
+    }
+    return '';
+  }
+
+  function slInstagram(page, rule) {
+    var sel = slItemSel(rule), hits = slTextHits(rule), labelled = [];
+    hits.forEach(function (el) { var it = el.closest(sel); if (it) labelled.push(it); });
+    var arts = qsa(sel);
+    for (var i = 0; i < arts.length; i++) {
+      var art = arts[i];
+      if (art.closest('[' + HIDDEN + '],[' + VEIL + ']')) continue;
+      if (page === 'home') {
+        var who = slIgAuthor(art);
+        if (who && slWhy([who], null) === 'own') { hideItem(art, 'slop', false); continue; }
+      }
+      var code = slIgCode(art);
+      if ((code && SLOP.aiPost[code]) || labelled.indexOf(art) >= 0) slCover(art, 'i:' + (code || itemKey(art)), 'ai');
+    }
+  }
+
+  function slFacebook(page, rule) {
+    var sel = slItemSel(rule), hits = slTextHits(rule);
+    hits.forEach(function (el) {
+      var it = el.closest(sel) || feedItemOf(el, {});
+      if (it && !it.closest('[' + HIDDEN + '],[' + VEIL + ']')) slCover(it, 'f:' + (it.getAttribute('data-tracking-duration-id') || itemKey(it)), 'ai', { whole: true });
+    });
+    if (page !== 'home') return;
+    var s = slStore(), names = [], keys = Object.keys(s.b);
+    keys.forEach(function (k) { if (k.indexOf('name:') === 0 && s.b[k] && s.b[k].n) names.push(norm(s.b[k].n)); });
+    var now = Date.now();
+    if (names.length && now - SLOP.nameAt > 1000) { SLOP.nameAt = now; SLOP.nameHits = findTextAll(names, 80); }
+    if (names.length) SLOP.nameHits.forEach(function (el) {
+      var it = el.isConnected && el.closest(sel);
+      if (!it) return;
+      var ir = it.getBoundingClientRect(), er = el.getBoundingClientRect();
+      if (er.top - ir.top <= (+rule.header || 90)) hideItem(it, 'slop', false);
+    });
+    if (keys.length) {
+      var items = qsa(sel);
+      for (var i = 0; i < items.length; i++) {
+        var it2 = items[i];
+        if (it2.closest('[' + HIDDEN + '],[' + VEIL + ']')) continue;
+        var links = it2.querySelectorAll('a[href]');
+        for (var j = 0; j < links.length && j < 8; j++) {
+          var k = slKeysOfHref(links[j].getAttribute('href'));
+          if (k && slWhy(k, null) === 'own') { hideItem(it2, 'slop', false); break; }
+        }
+      }
+    }
+  }
+
+  function slYouTube(page, rule) {
+    var sel = rule.tileSel || SL_TILE_SEL, community = page === 'subscriptions' || page === 'channel' ? null : slCommunity(rule);
+    var keep = page === 'subscriptions' || page === 'channel';
+    if (!SLOP.checked || SLOP.checkedRev !== SLOP.rev) { SLOP.checked = new WeakMap(); SLOP.checkedRev = SLOP.rev; }
+    var tiles = qsa(sel);
+    for (var i = 0; i < tiles.length; i++) {
+      var tile = tiles[i];
+      if (tile.parentElement && tile.parentElement.closest(sel)) continue;   // the outer one only
+      if (tile.closest('[' + HIDDEN + '],[' + VEIL + ']')) continue;
+      var sig = (tile.querySelector('a[href]') || {}).href || '', vid = slTileVid(tile);
+      var seen = SLOP.checked.get(tile);
+      if (seen && seen.sig === sig && seen.page === page && !(vid && keep && SLOP.aiVideo[vid] && !slCoverOf(slMediaBox(tile) || tile))) continue;
+      SLOP.checked.set(tile, { sig: sig, page: page });
+      var tk = slYtTileKeys(tile);
+      if (slWhy(tk.keys, community)) { hideItem(tile, 'slop', false); continue; }
+      if (vid && SLOP.aiVideo[vid]) {
+        if (keep) slCover(tile, 'v:' + vid, 'ai');
+        else hideItem(tile, 'slop', false);
+      }
+    }
+    slWatchCover(page, rule);
+  }
+
+  // A video's own page: covered (paused) when YouTube's data has its AI label, or its channel is on
+  // a list. "Watch anyway" for this video; "Go back".
+  function slWatchCover(page, rule) {
+    var id = page === 'watch' ? watchId() : '', cur = SLOP.wcover;
+    if (cur && (cur.id !== id || !cur.el.isConnected)) { slUncover(cur.el); SLOP.wcover = null; cur = null; }
+    if (!id || SLOP.shown['w:' + id] || miniMode) return;
+    var w = SLOP.watch[id] || {}, keys = w.owner ? slKeys(w.owner) : [];
+    if (!keys.length) {
+      var a = document.querySelector(rule.owner || 'ytm-slim-owner-renderer a[href], ytm-video-owner-renderer a[href], .slim-owner-icon-and-title[href]');
+      keys = (a && slExpand(slKeysOfHref(a.getAttribute('href')) || [])) || [];
+    }
+    var why = slWhy(keys, slCommunity(rule)), kind = why || (w.ai ? 'ai' : '');
+    if (!kind) return;
+    var box = document.querySelector(rule.player || '#player-container-id');
+    if (!box) return;
+    var c = slCover(null, 'w:' + id, kind, { box: box, keys: why ? keys : null, watch: true, z: 2000 });
+    if (c) SLOP.wcover = { id: id, el: c };
+  }
+
+  // the bar on the own page of an account on a list
+  function slPageKeys(page) {
+    if (S.site === 'youtube') return page === 'channel' ? slKeysOfHref(location.pathname) : null;
+    if (S.site === 'instagram') return page === 'other' ? slKeysOfHref(location.pathname) : null;
+    if (S.site === 'facebook') return page === 'other' ? slKeysOfHref(location.pathname + location.search) : null;
+    return null;
+  }
+
+  function slBar(rule, page) {
+    var keys = slPageKeys(page);
+    keys = keys ? slExpand(keys) : null;
+    var why = keys ? slWhy(keys, S.site === 'youtube' ? slCommunity(rule) : null) : '';
+    var b = SLOP.bar, sig = why ? why + ' ' + keys.join(' ') : '';
+    if (b && (b.getAttribute('data-sig') !== sig || !b.isConnected)) { b.remove(); SLOP.bar = b = null; }
+    if (!why || b) return;
+    b = document.createElement('div');
+    b.id = 'detox-slop-bar';
+    b.setAttribute('data-sig', sig);
+    b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:' + (INSET_BOTTOM + 70) + 'px;z-index:2147482500;' +
+      'display:flex;align-items:center;gap:12px;max-width:calc(100% - 32px);box-sizing:border-box;padding:9px 10px 9px 16px;border-radius:22px;' +
+      'background:rgba(28,28,30,0.94);color:#fff;font:500 14px -apple-system,BlinkMacSystemFont,Roboto,"Helvetica Neue",Arial,sans-serif;' +
+      'box-shadow:0 2px 12px rgba(0,0,0,0.3);-webkit-user-select:none;user-select:none;white-space:nowrap';
+    part(b, 'overflow:hidden;text-overflow:ellipsis', why === 'own' ? slT(rule, 'own') : slT(rule, 'list'));
+    var btn = part(b, 'padding:6px 12px;border-radius:16px;background:rgba(255,255,255,0.18);font-weight:600', why === 'own' ? slT(rule, 'unblock') : slT(rule, 'allow'));
+    btn.setAttribute('role', 'button');
+    var down = false;
+    function go(e) {
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+      if (why === 'own') slUnblock(keys); else slAllow(keys);
+      b.remove();
+      SLOP.bar = null;
+    }
+    btn.addEventListener('touchstart', function (e) { e.stopPropagation(); down = true; }, { passive: true });
+    btn.addEventListener('touchend', function (e) { if (down) go(e); down = false; }, { passive: false });
+    btn.addEventListener('click', go);
+    (document.body || document.documentElement).appendChild(b);
+    SLOP.bar = b;
+  }
+
+  function slClearAll() {
+    qsa('.detox-slop-cover').forEach(slUncover);
+    SLOP.wcover = null;
+    if (SLOP.bar) { SLOP.bar.remove(); SLOP.bar = null; }
+  }
+
+  function runSlop(page) {
+    var rule = slRule();
+    if (!rule || cfg.sheet) { if (SLOP.bar || SLOP.wcover || SLOP.covered) slClearAll(); return; }
+    if (S.site === 'youtube') slYouTube(page, rule);
+    else if (S.site === 'instagram') slInstagram(page, rule);
+    else if (S.site === 'facebook') slFacebook(page, rule);
+    // covered videos stay paused (a site may start one without a play event the app sees)
+    var boxes = qsa('[data-detox-slopbox]');
+    for (var i = 0; i < boxes.length; i++) if (slCoverOf(boxes[i])) slPauseIn(boxes[i]);
+    slBar(rule, page);
+  }
+
+  function slDescribe() {
+    var rule = slRule();
+    if (!rule) return [R().slop ? 'AI slop: not on (a setting)' : 'AI slop: off'];
+    var s = slStore(), own = Object.keys(s.b), allowed = Object.keys(s.a).length, com = S.site === 'youtube' ? slCommunity(rule) : null;
+    var names = [];
+    own.forEach(function (k) { var n = s.b[k] && s.b[k].n; if (n && names.indexOf(n) < 0 && names.length < 8) names.push(n); });
+    var out = ['AI slop: on; your list ' + own.length + ' keys' + (names.length ? ' (' + names.join(', ') + ')' : '') + ', allowed ' + allowed +
+      (S.site === 'youtube' ? '; community list ' + (com ? SLOP.communityN + ' channels' : 'off') : '') +
+      '; held ' + SLOP.held + 'x, blocked ' + SLOP.blocked + 'x, unblocked ' + SLOP.unblocked + 'x, allowed ' + SLOP.allowed + 'x' +
+      '; out of the data: ' + SLOP.out.own + ' yours, ' + SLOP.out.list + ' community, ' + SLOP.out.ai + ' AI-labelled' +
+      (S.site === 'youtube' ? ' (' + SLOP.data + ' responses looked into)' : '') +
+      '; covered ' + SLOP.covered + 'x, shown anyway ' + SLOP.shownN + 'x; on the page now: ' + qsa('.detox-slop-cover').length + ' covers, ' +
+      qsa('[' + HIDDEN + '="slop"]').length + ' hidden' + (SLOP.bar ? ', the list bar' : '')];
+    var hits = list(rule.aiTexts).length ? findTextAll(list(rule.aiTexts).map(norm), 20) : [];
+    out.push('  AI label words on the page now: ' + hits.length + (hits.length ? ' (' + hits.slice(0, 4).map(function (el) { return norm(el.textContent).slice(0, 30); }).join(', ') + ')' : ''));
+    if (S.site === 'instagram') {
+      var f = Object.keys(SLOP.fields);
+      out.push('  AI fields in the feed data: ' + (f.length ? f.slice(0, 14).map(function (k) { return k + ' x' + SLOP.fields[k]; }).join(', ') : 'none seen') +
+        '; posts marked AI by their data ' + Object.keys(SLOP.aiPost).length);
+    }
+    if (S.site === 'youtube') {
+      var id = watchId(), w = id && SLOP.watch[id];
+      if (id) out.push('  this video: ' + (w ? 'label ' + (w.ai || 'none') + ', channel ' + (w.owner ? slKeys(w.owner).join(' / ') : 'not found in its data') +
+        (w.cands.length ? '; texts that might be the label: ' + w.cands.join(' | ') : '; no label-like texts in its data') : 'its data wasn\'t seen') +
+        (SLOP.wcover ? ', covered now' : ''));
+      out.push('  AI-labelled videos seen in feeds ' + Object.keys(SLOP.aiVideo).length + ', video owners known ' + SLOP.ownerN + ', channel names paired ' + (SLOP.aliasN / 2));
+    }
+    if (SLOP.log.length) out.push('  latest: ' + SLOP.log.join(' | '));
+    return out;
+  }
+
   // ------------------------------------------------------------ wiring
   if (redirect(location.href, true)) return;
   if (!cfg.mini) { try { siteStyle(); } catch (e) { noteError('style', e); } }
@@ -8769,6 +9854,7 @@
   if (S.site === 'youtube' && !cfg.mini) setupCommentTranslate();
   if (S.site === 'youtube' && !cfg.mini) setupSearchRecord();
   if (S.site === 'youtube' && !cfg.mini) setupSearchFill();
+  if (!cfg.mini && !cfg.sheet) setupSlop();
   if (R().skipStoryAds) {
     setInterval(function () { if (S.lastPage === 'stories' && !document.hidden) runStoryAds('stories'); }, 1000);
   }
@@ -9150,6 +10236,8 @@
       installStyle();
       if (!cfg.mini) { try { siteStyle(); } catch (e) { noteError('style', e); } }   // since 611
       if (S.site === 'youtube' && !cfg.mini) ysfMark();   // the past searches' arrow, as the filters now say
+      slClearAll();   // covers and the list bar, as the filters now say
+      SLOP.checked = null;
       S.path = null;
       changed();
       if (S.site === 'youtube' && !cfg.mini) setupCommentTranslate();   // filters that just turned it on

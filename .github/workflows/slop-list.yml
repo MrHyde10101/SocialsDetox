@@ -1,0 +1,40 @@
+name: Slop list
+
+# Refreshes the community list of YouTube AI-slop channels in filters/filters.json
+# (youtube.slop.community) once a week, or by hand. A change bumps the filters' version, so the
+# app picks it up on its next filter check; pushes that only touch filters/ make no build.
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: slop-list
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Refresh the list
+        id: run
+        run: |
+          out=$(python3 ci/slop_list.py filters/filters.json)
+          echo "$out"
+          echo "result=$out" >> "$GITHUB_OUTPUT"
+
+      - name: Commit
+        if: steps.run.outputs.result == 'changed'
+        run: |
+          git config user.name "slop-list"
+          git config user.email "slop-list@users.noreply.github.com"
+          git add filters/filters.json
+          git commit -m "Filters: community AI-slop list refreshed [skip ci]"
+          git pull --rebase origin main
+          git push origin HEAD:main
