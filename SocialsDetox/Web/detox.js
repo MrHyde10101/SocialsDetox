@@ -2259,6 +2259,157 @@
   }
   if (S.site === 'youtube' && !cfg.mini) setupEndedPlayer();
 
+  // ---- YouTube: captions iOS draws itself, back in the middle
+  // In fullscreen iOS shows the video in its own player and draws the captions too, going by the
+  // place written on each one (a VTTCue). They began in the middle of the picture and ran off to the
+  // right (Yali, Dec 23, a screenshot: the box starts at exactly 50%). Why, from WebKit's source:
+  //  - a caption with no position of its own counts as "at 50%", and with its text or its box set to
+  //    the start (left) that is where it begins, in the right half only;
+  //  - captions that come inside YouTube's stream lose a position of 0% (InbandGenericTextTrack keeps
+  //    only those above 0) but keep the box's "line-left": every full-width caption ends up there.
+  // So: a caption nobody placed, one as wide as the picture, or one starting at the middle is centred.
+  // One really put to a side (two people talking) stays where it is; the height is never touched.
+  //  - WebKit gets the stream's captions 2 s early and writes the old place back on the one showing
+  //    when the next comes in, with no event: looked at every CT_EVERY ms while captions are showing,
+  //    a little ahead of the video, so that none is seen in the wrong place first.
+  //  - Once past, a caption gets its own values back: after skipping back WebKit compares the ones it
+  //    gets again with those it has, and would show a changed one twice.
+  // Filters: "youtube": {"captions": {"center": true}}; absent = off.
+  var CT_EVERY = 120, CT_AHEAD = 3;
+  var CT = { timer: 0, video: null, done: [], tracks: [], n: 0, again: 0, left: 0, twice: 0, last: '', leftLast: '',
+             seenLeft: new WeakSet(), seenTwice: new WeakSet() };
+  function ctOn() {
+    var r = R().captions;
+    return !!(r && (r === true || r.center));
+  }
+  function ctNum(n) { return typeof n === 'number' ? String(Math.round(n * 10) / 10) : String(n); }
+  function ctWhere(c) {
+    return 'position ' + ctNum(c.position) + ', box ' + (c.positionAlign || '?') + ', text ' + c.align + ', size ' + ctNum(c.size) +
+      ', line ' + ctNum(c.line) + (c.snapToLines ? ' (lines)' : ' (%)');
+  }
+  // Does this caption belong in the middle but isn't there? (WebKit's own sums: VTTCue.cpp)
+  function ctOff(c) {
+    if (!('align' in c) || c.vertical || c.region) return false;
+    var auto = c.position === 'auto', al = c.align, side = c.positionAlign;
+    if (!side || side === 'auto') side = al === 'center' || al === 'middle' ? 'center' : al === 'end' || al === 'right' ? 'line-right' : 'line-left';
+    var p = !auto ? c.position : al === 'left' ? 0 : al === 'right' ? 100 : 50;
+    if (side === 'center' && (al === 'center' || al === 'middle') && Math.abs(p - 50) <= 1) return false;
+    if (auto || Math.abs(p - 50) <= 1) return true;
+    var room = side === 'line-left' ? 100 - p : side === 'line-right' ? p : 2 * Math.min(p, 100 - p);
+    return Math.min(c.size, room) >= 90;
+  }
+  function ctDone(c) {
+    for (var i = 0; i < CT.done.length; i++) if (CT.done[i].cue === c) return CT.done[i];
+    return null;
+  }
+  function ctCentre(c) {
+    var was = ctDone(c), place = ctWhere(c);
+    if (was) CT.again++;
+    else {
+      CT.done.push({ cue: c, position: c.position, positionAlign: c.positionAlign, align: c.align });
+      CT.n++;
+      if (CT.last !== place) { CT.last = place; vl('captions: centred (' + place + ')'); }
+    }
+    if (c.position !== 'auto') c.position = 'auto';
+    if ('positionAlign' in c && c.positionAlign !== 'center') c.positionAlign = 'center';
+    if (c.align !== 'center') c.align = 'center';
+  }
+  // back to its own values: those that are past (or all of them)
+  function ctRestore(now) {
+    CT.done = CT.done.filter(function (d) {
+      var c = d.cue;
+      if (now != null && c.track && c.endTime > now - 0.3 && c.startTime < now + CT_AHEAD + 2) return true;
+      try {
+        if (c.align !== d.align) c.align = d.align;
+        if ('positionAlign' in c && c.positionAlign !== d.positionAlign) c.positionAlign = d.positionAlign;
+        if (c.position !== d.position) c.position = d.position;
+      } catch (e) { noteError('captions', e); }
+      return false;
+    });
+  }
+  function ctShowing(v) {
+    var out = [], tt = v && v.textTracks;
+    for (var i = 0; tt && i < tt.length; i++) {
+      var t = tt[i];
+      if (t.mode === 'showing' && (t.kind === 'subtitles' || t.kind === 'captions' || t.kind === 'forced')) out.push(t);
+    }
+    return out;
+  }
+  // the captions on the screen and the next few (the list is in order of time, and can be long)
+  function ctNear(t, now) {
+    var out = [], act = t.activeCues, all = t.cues, i;
+    for (i = 0; act && i < act.length; i++) out.push(act[i]);
+    if (!all) return out;
+    var lo = 0, hi = all.length;
+    while (lo < hi) {
+      var mid = (lo + hi) >> 1;
+      if (all[mid].startTime <= now + CT_AHEAD) lo = mid + 1; else hi = mid;
+    }
+    for (i = lo - 1; i >= 0 && i >= lo - 20; i--) if (all[i].endTime > now && out.indexOf(all[i]) < 0) out.push(all[i]);
+    return out;
+  }
+  function ctLook() {
+    var v = CT.video, tracks = ctOn() && !S.closed && v && v.isConnected ? ctShowing(v) : [];
+    if (!tracks.length) { ctRestore(null); return false; }
+    var now = v.currentTime;
+    ctRestore(now);
+    tracks.forEach(function (t) {
+      if (CT.tracks.indexOf(t) < 0) {
+        CT.tracks.push(t);
+        if (CT.tracks.length > 8) CT.tracks.shift();
+        t.addEventListener('cuechange', ctWake);
+      }
+      ctNear(t, now).forEach(function (c) {
+        if (ctOff(c)) ctCentre(c);
+        else if (!ctDone(c) && c.position !== 'auto' && 'align' in c && !CT.seenLeft.has(c)) { CT.seenLeft.add(c); CT.left++; CT.leftLast = ctWhere(c); }
+      });
+      var act = t.activeCues;
+      if (act && act.length > 1 && act[0].text === act[1].text && !CT.seenTwice.has(act[1])) { CT.seenTwice.add(act[1]); CT.twice++; }
+    });
+    return true;
+  }
+  function ctTick() {
+    var on = false;
+    try { on = ctLook(); } catch (e) { noteError('captions', e); }
+    var v = CT.video;
+    if (!on || v.paused || v.ended || reallyHidden()) { clearInterval(CT.timer); CT.timer = 0; }
+    else if (!CT.timer) CT.timer = setInterval(ctTick, CT_EVERY);
+  }
+  function ctWake() { if (CT.video) ctTick(); }
+  function setupCaptions() {
+    // (timeupdate comes about four times a second while a video plays: captions turned on, off or
+    // changed in iOS's own menu are noticed with it, whatever YouTube does with its tracks)
+    ['timeupdate', 'playing', 'seeked', 'webkitbeginfullscreen'].forEach(function (name) {
+      document.addEventListener(name, function (e) {
+        var v = e.target;
+        if (!v || v.tagName !== 'VIDEO') return;
+        if (v !== CT.video) {
+          if (name === 'timeupdate' && v.paused) return;
+          ctRestore(null);
+          CT.video = v;
+          if (v.textTracks && v.textTracks.addEventListener) v.textTracks.addEventListener('change', ctWake);   // captions turned on while paused
+        }
+        if (!CT.timer || name !== 'timeupdate') ctTick();
+      }, true);
+    });
+    document.addEventListener('seeking', function (e) {
+      if (e.target === CT.video) try { ctRestore(null); } catch (err) { noteError('captions', err); }
+    }, true);
+  }
+  function ctDescribe() {
+    if (!ctOn()) return 'off';
+    var v = CT.video || document.querySelector('video'), tt = v && v.textTracks, list = [];
+    for (var i = 0; tt && i < tt.length && i < 12; i++) {
+      var t = tt[i], own = false;
+      [].forEach.call(v.querySelectorAll('track'), function (el) { if (el.track === t) own = el.getAttribute('src') ? 'file' : 'empty track'; });
+      list.push(t.kind + ' ' + (t.language || '-') + ' ' + t.mode + ' ' + (own || 'from the stream or a script') + ', ' + (t.cues ? t.cues.length : 0) + ' captions');
+    }
+    return 'on, centred ' + CT.n + ' (put back by iOS and centred again ' + CT.again + 'x), left at a side ' + CT.left + ', shown twice ' + CT.twice + 'x, watching ' +
+      (CT.timer ? 'now' : 'no') + (CT.last ? '; last centred: ' + CT.last : '') + (CT.leftLast ? '; last left: ' + CT.leftLast : '') +
+      '; tracks: ' + (list.length ? list.join(' ; ') : 'none');
+  }
+  if (S.site === 'youtube') setupCaptions();
+
   // Leaving the app with a video playing: iOS and YouTube's page both try to pause it. Pauses from
   // the page are ignored while you're outside the app (and for a moment while leaving), so the
   // sound carries on. The app's own pauses still work, and so do the lock screen's buttons: when
@@ -2276,6 +2427,11 @@
           return;
         }
         return pause.apply(this, arguments);
+      };
+      var play = MP.play;
+      MP.play = function () {
+        if (tkRefuses()) return Promise.reject(new DOMException('Another app has the sound', 'NotAllowedError'));
+        return play.apply(this, arguments);
       };
       var ms = navigator.mediaSession;
       if (ms && ms.setActionHandler) {
@@ -2469,12 +2625,137 @@
   // playing); a pause after the 2.5 s window that followed "in the background" (now 6 s); a play()
   // refused while the app was still on its way out (tried again at 0.12, 0.6, 1.5 s after each
   // pause, and looked at 1, 2.5 and 4.5 s after "in the background"). Refusals go in the video log.
-  var BGP = { v: null, at: 0, touchAt: 0 };
+  var BGP = { v: null, at: 0, touchAt: 0, playAt: 0, ran: 0 };   // ran: how long it had played before that pause
   function bgJustPaused(v) {
     var now = Date.now();
     return !!v && v === BGP.v && v.paused && !v.ended && !S.closed && now - BGP.at < 2000 && BGP.at - BGP.touchAt > 800 &&
       now - (S.remoteAt || 0) > 1500 && !((miniMode || cfg.mini) && S.miniPaused);
   }
+
+  // ---- Another app takes the sound: YouTube stops for good
+  // (Yali, Dec 23: a WhatsApp voice recording started while YouTube plays outside the app "starts and
+  // then stops ... I need the app to stop the sound completely".) A recording, a call or another
+  // app's video interrupts the phone's sound, and iOS pauses the video. The app took that for iOS's
+  // pause on leaving and played it again (at once in the first 6 s outside, every half second in the
+  // mini player, every second with another site open), and a play() makes WebKit take the phone's
+  // sound back (MediaSessionManagerInterface::maybeActivateAudioSession): that ended the recording.
+  //  - The page can tell the two apart: navigator.audioSession.state is "interrupted" only when
+  //    another app has the sound. Then everything here is paused and nothing in the app or on
+  //    YouTube's page starts it again. pause() also tells WebKit not to go on by itself once the
+  //    other app is done (it would restore "playing": PlatformMediaSession::endInterruption).
+  //  - The pause can get here before that word does, so more than 1.2 s after leaving (iOS's own
+  //    pause comes earlier) a paused video is started again only after 0.4 s. With no such word to
+  //    be had (Android), a pause that late, after playing on outside for 1.5 s, counts as another app.
+  //  - It plays again when you press play (lock screen, headphones, mini player, the video itself).
+  // Only outside the app: in it, WebKit handles a call by itself, and "interrupted" can also mean
+  // another of the app's own sites. Filters: "youtube": {"stopForOthers": false} = off (default on).
+  var TK_SETTLE = 1200, TK_WAIT = 400;
+  var TOOK = { on: false, id: '', state: '', stateAt: 0, works: false, again: 0, wait: 0, n: 0, held: 0, refused: 0, log: [] };
+  function tkNote(msg) {
+    TOOK.log.push(new Date().toTimeString().slice(0, 8) + ' ' + msg);
+    if (TOOK.log.length > 8) TOOK.log.shift();
+    vl('another app\'s sound: ' + msg);
+  }
+  function tkOn() { return S.site === 'youtube' && R().stopForOthers !== false; }
+  function tkOutside() { return !!S.inBackground || Date.now() < (S.leavingUntil || 0); }
+  function tkState() {
+    var s = '';
+    try { s = navigator.audioSession ? String(navigator.audioSession.state || '') : ''; } catch (e) { s = ''; }
+    if (s === 'active' || s === 'interrupted') TOOK.works = true;
+    return s;
+  }
+  function tkByYou() { return Date.now() - (S.remoteAt || 0) < 1500 || Date.now() - BGP.touchAt < 1500; }
+  function tkStop(why) {
+    if (TOOK.on) return;
+    TOOK.on = true;
+    TOOK.id = watchId() || '';
+    TOOK.again = 0;
+    TOOK.n++;
+    clearTimeout(TOOK.wait);
+    TOOK.wait = 0;
+    bgState.video = null;
+    S.awayVideo = null;
+    clearInterval(S.awayTimer);
+    if ((miniMode || cfg.mini) && !S.miniPaused) {
+      S.miniPaused = true;   // its button turns to "play"
+      post({ type: 'miniState', paused: true });
+    }
+    tkPause();
+    tkNote('stopped (' + why + '), until you press play');
+  }
+  function tkPause() {
+    asApp('pause', function () {
+      [].forEach.call(qsa('video,audio'), function (m) { try { m.pause(); } catch (e) { /* ignore */ } });
+    });
+  }
+  function tkClear(why) {
+    if (!TOOK.on) return;
+    TOOK.on = false;
+    tkNote('playing again: ' + why);
+  }
+  // May the app itself start this paused video now? true = no (resume() asks).
+  function tkHolds(v, why) {
+    if (!tkOn() || !tkOutside()) return false;
+    if (TOOK.on) { TOOK.held++; return true; }
+    if (tkState() === 'interrupted') { tkStop('it has the sound'); return true; }
+    var now = Date.now();
+    if (!S.inBackground || now - (S.bgAt || now) < TK_SETTLE || v !== BGP.v || !BGP.at) return false;
+    if (now - BGP.at < TK_WAIT) {
+      if (!TOOK.wait) TOOK.wait = setTimeout(function () {
+        TOOK.wait = 0;
+        // (still to be played? not after the lock screen's or the mini player's pause meanwhile)
+        if (S.inBackground && (S.remoteAt || 0) < BGP.at && (v === bgState.video || v === S.awayVideo || ((miniMode || cfg.mini) && !S.miniPaused))) resume(v, why);
+      }, TK_WAIT + 20 - (now - BGP.at));
+      return true;
+    }
+    if (!TOOK.works && BGP.ran >= 1500) { tkStop('paused well after leaving'); return true; }
+    return false;
+  }
+  function tkChanged() {
+    var s = tkState(), was = TOOK.state, now = Date.now();
+    if (s === was) return;
+    TOOK.state = s;
+    TOOK.stateAt = now;
+    if (s === 'interrupted' || was === 'interrupted') vl('the phone\'s sound: ' + (was || '?') + ' -> ' + s + (tkOutside() ? ' (outside the app)' : ''));
+    if (s !== 'interrupted' || !tkOn() || !tkOutside() || TOOK.on) return;
+    var v = bgState.video || S.awayVideo || miniVideo();
+    if (v && !v.ended && (!v.paused || (v === BGP.v && now - BGP.at < 3000 && (S.remoteAt || 0) < BGP.at))) tkStop('it took the sound');
+  }
+  // a video that starts while stopped for another app: by you, or by itself?
+  function tkPlayed(e) {
+    var v = e.target, now = Date.now();
+    if (!TOOK.on || !v || (v.tagName !== 'VIDEO' && v.tagName !== 'AUDIO')) return;
+    var soon = tkState() === 'interrupted' || now - TOOK.stateAt < 1000 || now - (S.foreAt || 0) < 1500;
+    // (twice at most: a play button this page doesn't hear of must work in the end)
+    if (soon && !tkByYou() && TOOK.id === (watchId() || '') && TOOK.again < 2) {
+      TOOK.again++;
+      tkNote('it started by itself: stopped again');
+      tkPause();
+      return;
+    }
+    tkClear(tkByYou() ? 'you pressed play' : 'started');
+  }
+  // YouTube's own page starting it while another app has the sound
+  function tkRefuses() {
+    if (!TOOK.on || !tkOn() || !S.inBackground || Date.now() - (S.remoteAt || 0) < 1500) return false;
+    if (++TOOK.refused <= 3) tkNote('YouTube\'s page wanted to play: refused');
+    return true;
+  }
+  function setupStopForOthers() {
+    try {
+      var as = navigator.audioSession;
+      if (as && as.addEventListener) as.addEventListener('statechange', function () { try { tkChanged(); } catch (e) { noteError('stopForOthers', e); } });
+    } catch (e) { noteError('stopForOthers', e); }
+    TOOK.state = tkState();
+    document.addEventListener('play', function (e) { try { tkPlayed(e); } catch (err) { noteError('stopForOthers', err); } }, true);
+  }
+  function tkDescribe() {
+    if (!tkOn()) return 'off';
+    return 'the phone\'s sound is "' + (tkState() || 'not known') + '"' + (TOOK.works ? '' : ' (never seen active)') + '; stopped for another app ' + TOOK.n + 'x' +
+      (TOOK.on ? ', stopped now' : '') + ', kept from starting ' + TOOK.held + 'x, YouTube refused ' + TOOK.refused + 'x' +
+      (TOOK.log.length ? '; latest: ' + TOOK.log.join(' | ') : '');
+  }
+  if (S.site === 'youtube') setupStopForOthers();
 
   function backgrounding() {
     var v = mainVideo();
@@ -2493,8 +2774,10 @@
     return bgState.video ? 'remembered' : 'idle';
   }
 
-  function resume(v, why) {
+  // (you: your own press; the app's tries wait while another app has the sound)
+  function resume(v, why, you) {
     if (!v || !v.paused || S.closed) return;
+    if (!you && tkHolds(v, why)) return;
     try {
       var p = v.play();
       if (p && p.catch) p.catch(function (err) { vl('play refused' + (why ? ' (' + why + ')' : '') + ': ' + (err && err.name || err)); });
@@ -2503,6 +2786,7 @@
 
   function enteredBackground() {
     S.inBackground = true;
+    S.bgAt = Date.now();
     var mv = mainVideo();
     vl('app in background: ' + (mv ? (mv.paused ? 'paused' : 'playing') : 'no video'));
     if (!bgState.video && S.prefs.pip && (!!miniMode || !!cfg.mini || /^\/watch/.test(location.pathname)) && bgJustPaused(mv)) {
@@ -2527,6 +2811,7 @@
 
   function foregrounded() {
     S.inBackground = false;
+    S.foreAt = Date.now();
     S.leavingUntil = 0;
     bgState.video = null;
     bgState.until = 0;
@@ -2578,7 +2863,7 @@
   }
 
   document.addEventListener('pause', function (e) {
-    if (e.target && e.target.tagName === 'VIDEO') { BGP.v = e.target; BGP.at = Date.now(); }
+    if (e.target && e.target.tagName === 'VIDEO') { BGP.v = e.target; BGP.at = Date.now(); BGP.ran = BGP.at - BGP.playAt; }
     // (a video that pauses because it reached its end stays there: playing it would start it over)
     if (e.target === bgState.video && !e.target.ended && Date.now() < bgState.until && Date.now() - (S.remoteAt || 0) > 1500) {
       vl('paused while leaving: started again');
@@ -2592,6 +2877,7 @@
       });
     }
   }, true);
+  document.addEventListener('playing', function (e) { if (e.target && e.target.tagName === 'VIDEO') BGP.playAt = Date.now(); }, true);
   window.addEventListener('touchend', function () { BGP.touchAt = Date.now(); }, { capture: true, passive: true });
 
   // After the mini player is expanded back to full size, make sure the video isn't left muted.
@@ -2644,7 +2930,7 @@
   function miniToggle() {
     var v = miniVideo();
     if (!v) return 'none';
-    if (v.paused) { S.miniPaused = false; apDisarm(); resume(v); return 'playing'; }
+    if (v.paused) { S.miniPaused = false; apDisarm(); tkClear('the mini player\'s button'); resume(v, 'the mini player\'s button', true); return 'playing'; }
     S.miniPaused = true;
     asApp('pause', function () { v.pause(); });
     return 'paused';
@@ -2717,6 +3003,7 @@
       line('at the bottom: ' + chain(efp(vw / 2, vh - 2), 5) + ' | ' + rr(efp(vw / 2, vh - 2) || document.body));
       if (errLog.length) { line('engine errors:'); errLog.forEach(function (e) { line('  ' + e); }); }
       line('sound and other apps: ' + safe(audDescribe));
+      if (S.site === 'youtube') line('another app\'s sound (recording, call): ' + safe(tkDescribe));
       line('video fullscreen: ' + safe(fsDescribe));
       if ((S.site === 'instagram' || S.site === 'facebook') && !cfg.mini) line('videos off the screen: ' + safe(ofsDescribe));
       if (S.site !== 'youtube' && !cfg.mini) {
@@ -2764,6 +3051,7 @@
         line('playback in feeds: ' + nfpDescribe());
         line('autoplay next video: ' + safe(apDescribe));
         line('player once its video has ended: ' + safe(peDescribe));
+        line('captions drawn by iOS: ' + safe(ctDescribe));
         var sst = document.getElementById('detox-site-style');
         line('site style from the filters: ' + (sst ? (sst.isConnected ? 'in page, ' : 'detached, ') + sst.textContent.length + ' chars' : 'none'));
         line('past searches\' arrow: ' + safe(ysfDescribe));

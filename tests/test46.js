@@ -39,6 +39,8 @@ function setup(opts) {
   const prop = (n, get, set) => Object.defineProperty(MP, n, { configurable: true, get, set: set || (() => {}) });
   prop('paused', () => st.paused); prop('ended', () => false); prop('readyState', () => 4); prop('duration', () => 300);
   prop('currentTime', () => 12); prop('muted', () => false); prop('volume', () => 1);
+  // (iOS: the phone's sound is this app's own; test49.js has another app taking it)
+  Object.defineProperty(win.navigator, 'audioSession', { configurable: true, value: { type: 'auto', state: 'active', addEventListener() {} } });
   const remote = {};
   Object.defineProperty(win.navigator, 'mediaSession', { configurable: true, value: { setActionHandler: (n, f) => { remote[n] = f; } } });
   win.__detoxConfig = { site: 'youtube', rules: FILTERS, prefs: Object.assign({ miniPlayer: true, pip: true, blockAds: false, autoplayNext: false }, opts.prefs) };
@@ -77,7 +79,7 @@ function setup(opts) {
     const t = setup(); await sleep(30);
     t.api.backgrounding(); await sleep(50);
     t.api.enteredBackground(); await sleep(3500);
-    t.iosPause(); await sleep(30);
+    t.iosPause(); await sleep(600);   // (0.4 s since 701: another app may be taking the sound)
     ok(!t.st.paused, 'paused 3.5 s into the background: started again (the window used to end at 2.5 s)');
   }
   {
