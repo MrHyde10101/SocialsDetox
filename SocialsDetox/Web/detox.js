@@ -75,13 +75,16 @@
     'a,img,video{-webkit-touch-callout:none!important;-webkit-user-drag:none!important}',
     'body{-webkit-user-select:none;user-select:none}',
     'input,textarea,[contenteditable],[contenteditable] *{-webkit-user-select:text;user-select:text}',
+    // a photo being zoomed: its copy is what you see (see "pinch a photo to zoom")
+    '[data-detox-iz]{opacity:0!important}',
     // while you write a reply to a story the page stays put (see "replying to a story")
     'html[data-detox-story-reply],html[data-detox-story-reply] *{touch-action:pan-x!important}',
     'html[data-detox-story-reply] textarea,html[data-detox-story-reply] [contenteditable]{touch-action:pan-y!important}'
   ].join('\n');
 
-  // (Zoom is blocked natively by the app. Rewriting the page's viewport tag fought with
-  // Instagram's own code and made the feed jump, so the page's viewport is left alone.)
+  // (The browser's zoom is blocked natively by the app; Instagram's photos have their own, see
+  // setupPhotoZoom. Rewriting the page's viewport tag fought with Instagram's own code and made the
+  // feed jump, so the page's viewport is left alone.)
 
   function post(msg) {
     try { window.webkit.messageHandlers.detox.postMessage(msg); } catch (e) { /* not in the app */ }
@@ -3070,6 +3073,7 @@
         line('');
         line('== Instagram profile pictures');
         ppDescribe().forEach(line);
+        line('photo zoom: ' + safe(izDescribe));
         line('');
         line('== Instagram feed end');
         var n = S.endNote;
@@ -8041,6 +8045,341 @@
     return out;
   }
 
+  // ------------------------------------------------------------ Instagram: pinch a photo to zoom
+  // Instagram's app lifts a post's photo off the page when two fingers spread on it: it grows and
+  // moves with them over the darkened page and springs back into its post when they let go. Its
+  // mobile site has nothing, and the browser's own zoom is off in the app (Yali, Dec 24: "Can't
+  // zoom on photos like real insta"). Any photo at least `min` of the screen's width does it (a
+  // post's, each one of a carousel, one opened in messages), and a post's video.
+  // What moves is a copy on <body> (#detox-iz) at the photo's very place, because the photo itself
+  // sits in boxes that cut it off (the post, the carousel); the photo is see-through meanwhile and
+  // Instagram's page isn't changed. A video's copy is a canvas that gets its frames; the video
+  // plays on, with its sound.
+  // The page mustn't scroll under the two fingers. The listeners here can't say so on iOS (they're
+  // passive: one that can hold a scroll back makes every scroll of the feed wait for the page), so
+  // the app is asked to hold the page's scrolling (post "holdScroll", repeated every second; it lets
+  // go by itself 2.5 s after the last one). Android has no such hold, but can prevent the touch.
+  // Once it has begun, Instagram hears no more of these fingers (a carousel would swipe): it's told
+  // the touch was cancelled.
+  // Filters: "photoZoom": {"min": 0.45, "max": 5, "dim": 0.6, "video": true, "exceptPages": [...]};
+  // absent = off. Since 711.
+  var IZ = { arm: null, run: null, back: null, rest: false, own: false, beat: 0, held: false, ptrs: {}, swallowUntil: 0,
+             photos: 0, videos: 0, most: 1, missed: 0, log: [] };
+  var IZ_START = 6;   // px the fingers move apart before the photo lifts off
+
+  function izNote(msg) {
+    IZ.log.push(new Date().toTimeString().slice(0, 8) + ' ' + msg);
+    if (IZ.log.length > 6) IZ.log.shift();
+  }
+
+  function izRule() {
+    var rule = R().photoZoom;
+    return rule && active(rule) && onPage(rule, S.lastPage) ? rule : null;
+  }
+
+  function setupPhotoZoom() {
+    var opts = { capture: true, passive: cfg.platform !== 'android' };
+    ['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach(function (type) {
+      window.addEventListener(type, function (e) {
+        if (IZ.own) return;
+        try { izTouch(e); } catch (err) { noteError('photoZoom', err); izReset(); }
+      }, opts);
+    });
+    ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'].forEach(function (type) {
+      window.addEventListener(type, function (e) {
+        if (IZ.own) return;
+        if (type === 'pointerdown') IZ.ptrs[e.pointerId] = e.target;
+        else if (type !== 'pointermove') delete IZ.ptrs[e.pointerId];
+        if (IZ.run || IZ.rest) izStop(e);
+      }, { capture: true, passive: true });
+    });
+    // no tap comes of a pinch
+    window.addEventListener('click', function (e) {
+      if (e.isTrusted && Date.now() < IZ.swallowUntil) { e.preventDefault(); izStop(e); }
+    }, true);
+    document.addEventListener('visibilitychange', function () { if (document.hidden) izReset(); });
+  }
+
+  function izStop(e) {
+    e.stopPropagation();
+    if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+  }
+
+  // the app holds the page's scrolling while two fingers are on a photo
+  function izHold(on) {
+    clearInterval(IZ.beat);
+    IZ.beat = 0;
+    if (!on && !IZ.held) return;
+    IZ.held = on;
+    post({ type: 'holdScroll', on: on });
+    if (on) IZ.beat = setInterval(function () { post({ type: 'holdScroll', on: true }); }, 1000);
+  }
+
+  function izPair(ts, ids) {
+    var out = [];
+    for (var i = 0; i < ts.length; i++) {
+      var k = ids.indexOf(ts[i].identifier);
+      if (k >= 0) out[k] = ts[i];
+    }
+    return out[0] && out[1] ? out : null;
+  }
+
+  function izTouch(e) {
+    var ts = e.touches || [], n = ts.length, pair;
+    if (e.type === 'touchstart') {
+      // a first finger while a pinch still counts as on: its end never came (its element was taken away)
+      if (n === 1 && (IZ.arm || IZ.run || IZ.rest)) izReset();
+      if (IZ.run || IZ.rest) { izStop(e); return; }
+      if (n !== 2 || IZ.arm) return;
+      var rule = izRule();
+      if (!rule) return;
+      pair = [ts[0], ts[1]];
+      var el = izFind(pair, rule);
+      if (!el) return;
+      IZ.arm = { el: el, rule: rule, ids: [pair[0].identifier, pair[1].identifier], d0: ppDist(pair), target: ts[0].target };
+      izHold(true);
+      if (cfg.platform && e.cancelable) e.preventDefault();
+      return;
+    }
+    if (e.type === 'touchmove') {
+      if (cfg.platform && (IZ.arm || IZ.run || IZ.rest) && e.cancelable) e.preventDefault();
+      if (IZ.arm) {
+        pair = izPair(ts, IZ.arm.ids);
+        if (!pair) return;
+        var d = ppDist(pair);
+        IZ.arm.d0 = Math.min(IZ.arm.d0, d);
+        if (d - IZ.arm.d0 < IZ_START) return;
+        izBegin(pair);
+        if (IZ.run) izMove(pair);
+      } else if (IZ.run) {
+        pair = izPair(ts, IZ.run.ids);
+        if (pair) izMove(pair);
+      }
+      if (IZ.run || IZ.rest) izStop(e);
+      return;
+    }
+    // touchend / touchcancel: either of the two fingers up is the end of it
+    if (IZ.arm && !izPair(ts, IZ.arm.ids)) { IZ.arm = null; izHold(false); return; }
+    if (IZ.run && !izPair(ts, IZ.run.ids)) { izBack(); IZ.rest = true; }
+    if (IZ.run) { izStop(e); return; }
+    if (!IZ.rest) return;
+    izStop(e);
+    if (n) return;
+    IZ.rest = false;
+    IZ.swallowUntil = Date.now() + 300;
+    izHold(false);
+  }
+
+  // everything back as it was, at once
+  function izReset() {
+    IZ.arm = null;
+    IZ.rest = false;
+    var z = IZ.run;
+    IZ.run = null;
+    if (z) izFinish(z);
+    if (IZ.back) izFinish(IZ.back);
+    izHold(false);
+  }
+
+  // the photo between the two fingers, else under one of them
+  function izFind(pair, rule) {
+    var own = '[id^="detox-"], .detox-slop-cover, .detox-notice, input, textarea, [contenteditable]';
+    for (var i = 0; i < 2; i++) {
+      var t = pair[i].target;
+      if (t && t.closest && t.closest(own)) return null;   // the app's own things (the video bar, a cover)
+    }
+    var pts = [ppMid(pair), { x: pair[0].clientX, y: pair[0].clientY }, { x: pair[1].clientX, y: pair[1].clientY }];
+    for (var p = 0; p < pts.length; p++) {
+      var hit = document.elementFromPoint(pts[p].x, pts[p].y);
+      if (!hit || !hit.closest || hit.closest(own)) continue;
+      var el = izAt(hit, pts[p].x, pts[p].y, rule);
+      if (el) return el;
+    }
+    IZ.missed++;
+    return null;
+  }
+
+  function izAt(hit, x, y, rule) {
+    var min = (window.innerWidth || 390) * (+rule.min || 0.45);
+    for (var a = hit, up = 0; a && a !== document.body && a.nodeType === 1 && up < 14; a = a.parentElement, up++) {
+      var els = /^(IMG|VIDEO)$/.test(a.tagName) ? [a] : a.querySelectorAll('img, video'), photo = null;
+      if (els.length > 80) return null;   // out of the post, into the feed
+      for (var i = 0; i < els.length; i++) {
+        var el = els[i], r = el.getBoundingClientRect();
+        if (r.width < min || r.height < 100 || x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+        var cs = getComputedStyle(el);
+        if (cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.05) continue;
+        if (el.tagName === 'VIDEO') {
+          if (rule.video !== false && el.readyState >= 2 && el.videoWidth) return el;
+        } else if (el.naturalWidth) photo = el;
+      }
+      if (photo) return photo;
+      if (a.tagName === 'ARTICLE') return null;
+    }
+    return null;
+  }
+
+  // Instagram (and the engine's own taps and holds) saw these fingers go down: they're told it's over
+  function izCancelForPage(pair) {
+    IZ.own = true;
+    try {
+      var t = pair[0].target;
+      t.dispatchEvent(new TouchEvent('touchcancel', { bubbles: true, cancelable: false, touches: [], targetTouches: [], changedTouches: pair }));
+    } catch (e) { /* no synthetic touches */ }
+    try {
+      Object.keys(IZ.ptrs).forEach(function (id) {
+        var to = IZ.ptrs[id];
+        if (to && to.dispatchEvent) to.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: +id, pointerType: 'touch' }));
+      });
+    } catch (e) { /* no pointer events */ }
+    IZ.ptrs = {};
+    IZ.own = false;
+  }
+
+  // the part of the photo its post shows, when a smaller box in it crops it: "inset(…)" or ''
+  function izCrop(el, r) {
+    var t = r.top, b = r.bottom, l = r.left, ri = r.right;
+    for (var a = el.parentElement, i = 0; a && i < 8 && a.tagName !== 'ARTICLE'; a = a.parentElement, i++) {
+      var ar = a.getBoundingClientRect();
+      if (!ar.width || !ar.height || ar.left < r.left - 1 || ar.right > r.right + 1) continue;
+      if (getComputedStyle(a).overflowY === 'visible') continue;
+      t = Math.max(t, ar.top); b = Math.min(b, ar.bottom); l = Math.max(l, ar.left); ri = Math.min(ri, ar.right);
+    }
+    var cut = [t - r.top, r.right - ri, r.bottom - b, l - r.left];
+    if (b - t < 40 || ri - l < 40 || Math.max.apply(null, cut) < 1) return '';
+    return 'inset(' + cut.map(function (c) { return Math.max(0, c).toFixed(1) + 'px'; }).join(' ') + ')';
+  }
+
+  function izBegin(pair) {
+    var A = IZ.arm, el = A.el, rule = A.rule;
+    IZ.arm = null;
+    if (IZ.back) izFinish(IZ.back);   // the last one still on its way home
+    if (!el.isConnected) { izHold(false); return; }
+    var r = el.getBoundingClientRect(), cs = getComputedStyle(el), m = ppMid(pair), video = el.tagName === 'VIDEO';
+    var root = document.createElement('div'), shade = document.createElement('div');
+    root.id = 'detox-iz';
+    root.setAttribute('style', 'position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483500;overflow:hidden;pointer-events:none');
+    shade.setAttribute('style', 'position:absolute;left:0;top:0;right:0;bottom:0;background:#000;opacity:0;will-change:opacity');
+    root.appendChild(shade);
+    var z = IZ.run = { el: el, root: root, shade: shade, copy: null, ids: A.ids, d0: A.d0 + IZ_START, px: m.x - r.left, py: m.y - r.top,
+      left: r.left, top: r.top, w: r.width, tf: 'translate(0px,0px) scale(1)', dark: 0, y0: window.scrollY || 0, raf: 0, s: 1,
+      max: +rule.max || 5, dim: rule.dim == null ? 0.6 : +rule.dim,
+      css: 'position:absolute;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;margin:0;padding:0;border:0;' +
+        'max-width:none;max-height:none;display:block;transform-origin:0 0;will-change:transform;object-fit:' + (cs.objectFit || 'fill') +
+        ';object-position:' + (cs.objectPosition || '50% 50%') + ';border-radius:' + (cs.borderTopLeftRadius || 0) + ';clip-path:' + (izCrop(el, r) || 'none') };
+    if (video) izVideo(z); else izPhoto(z);
+    (document.body || document.documentElement).appendChild(root);
+    IZ[video ? 'videos' : 'photos']++;
+    izCancelForPage(pair);
+  }
+
+  // the copy, in place of the one there was (at the size and spot the fingers have it now)
+  function izPut(z, node) {
+    node.setAttribute('style', z.css);
+    node.style.transform = z.tf;
+    if (z.copy) z.copy.remove();
+    z.copy = node;
+    z.root.appendChild(node);
+  }
+
+  function izPhoto(z) {
+    var el = z.el, src = el.currentSrc || el.src, pic = izImage(el, src);
+    if (pic.complete && pic.naturalWidth) izPut(z, pic);   // the page has it: there at once
+    else {
+      var c = document.createElement('canvas');
+      c.width = el.naturalWidth;
+      c.height = el.naturalHeight;
+      c.getContext('2d').drawImage(el, 0, 0);
+      izPut(z, c);
+    }
+    z.el.setAttribute('data-detox-iz', '');
+    // the largest one Instagram lists, for looking closely
+    var best = ppBestSrc(el);
+    if (!best || best === src) return;
+    var big = izImage(el, best);
+    var put = function () { if (IZ.run === z && big.naturalWidth) izPut(z, big); };
+    if (big.decode) big.decode().then(put, function () { /* the one there stays */ });
+    else big.onload = put;
+  }
+
+  function izImage(el, src) {
+    var pic = new Image();
+    pic.alt = '';
+    pic.decoding = 'sync';
+    if (el.crossOrigin != null) pic.crossOrigin = el.crossOrigin;   // or it would be loaded again
+    if (el.referrerPolicy) pic.referrerPolicy = el.referrerPolicy;
+    pic.src = src;
+    return pic;
+  }
+
+  function izVideo(z) {
+    var v = z.el, k = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(v.videoWidth * k));
+    c.height = Math.max(1, Math.round(v.videoHeight * k));
+    var ctx = c.getContext('2d'), shown = false;
+    izPut(z, c);
+    (function draw() {
+      z.raf = 0;
+      if (z.gone) return;
+      try {
+        ctx.drawImage(v, 0, 0, c.width, c.height);
+        // the video itself goes see-through only once the canvas really has its picture
+        if (!shown && izDrawn(ctx, c)) { shown = true; v.setAttribute('data-detox-iz', ''); }
+      } catch (e) { /* no frame just now */ }
+      z.raf = requestAnimationFrame(draw);
+    })();
+  }
+
+  function izDrawn(ctx, c) {
+    try { return ctx.getImageData(c.width >> 1, c.height >> 1, 1, 1).data[3] > 0; } catch (e) { return true; }   // another site's video can't be read
+  }
+
+  function izMove(pair) {
+    var z = IZ.run, m = ppMid(pair), s = Math.max(1, Math.min(z.max, ppDist(pair) / z.d0));
+    z.s = s;
+    if (s > IZ.most) IZ.most = s;
+    // the point of the photo between the fingers stays between them
+    z.tf = 'translate(' + (m.x - z.left - s * z.px).toFixed(1) + 'px,' + (m.y - z.top - s * z.py).toFixed(1) + 'px) scale(' + s.toFixed(4) + ')';
+    z.dark = z.dim * Math.min(1, (s - 1) / 0.7);
+    if (z.copy) z.copy.style.transform = z.tf;
+    z.shade.style.opacity = z.dark.toFixed(3);
+  }
+
+  // let go: back into its post, wherever that is now
+  function izBack() {
+    var z = IZ.run, el = z.el, r = el.isConnected ? el.getBoundingClientRect() : null, moved = Math.round((window.scrollY || 0) - z.y0);
+    IZ.run = null;
+    IZ.back = z;
+    izNote((el.tagName === 'VIDEO' ? 'video' : 'photo') + ' ' + z.s.toFixed(1) + 'x' + (moved ? ', the page moved ' + moved + ' px meanwhile' : ''));
+    var home = r && r.width > 0 && r.bottom > 0 && r.top < (window.innerHeight || 800) && r.right > 0 && r.left < (window.innerWidth || 390);
+    var how = { duration: 230, easing: 'cubic-bezier(0.2,0.8,0.2,1)', fill: 'forwards' };
+    try {
+      z.shade.animate([{ opacity: z.dark }, { opacity: 0 }], how);
+      var a = z.copy.animate(home
+        ? [{ transform: z.tf }, { transform: 'translate(' + (r.left - z.left) + 'px,' + (r.top - z.top) + 'px) scale(' + r.width / z.w + ')' }]
+        : [{ opacity: 1 }, { opacity: 0 }], how);
+      a.onfinish = function () { izFinish(z); };
+      setTimeout(function () { izFinish(z); }, 400);
+    } catch (e) { izFinish(z); }
+  }
+
+  function izFinish(z) {
+    if (z.gone) return;
+    z.gone = true;
+    if (IZ.back === z) IZ.back = null;
+    if (z.raf) cancelAnimationFrame(z.raf);
+    z.el.removeAttribute('data-detox-iz');
+    // the copy goes a frame after the photo is back: never a blank moment
+    z.root.id = 'detox-iz-done';
+    requestAnimationFrame(function () { z.root.remove(); });
+  }
+
+  function izDescribe() {
+    if (!R().photoZoom) return 'off';
+    return (izRule() ? 'on' : 'not on this page') + ', photos ' + IZ.photos + 'x, videos ' + IZ.videos + 'x (most ' + IZ.most.toFixed(1) +
+      'x), two fingers with no photo under them ' + IZ.missed + 'x' + (IZ.run ? ', zoomed now' : '') + (IZ.log.length ? '; latest: ' + IZ.log.join(' | ') : '');
+  }
+
   // ------------------------------------------------------------ Instagram: comments in a sheet
   // Instagram's site opens a post's comments as a page of their own, so the video stops. A tap on a
   // post's comment button (or "View all n comments") is caught before Instagram's own code sees it,
@@ -10134,6 +10473,7 @@
   if (S.site === 'instagram' && !cfg.mini) setupVideoBar();
   if (S.site === 'instagram' && !cfg.mini) setupKeepSound();
   if (S.site === 'instagram' && !cfg.mini) setupProfilePhoto();
+  if (S.site === 'instagram' && !cfg.mini && !cfg.sheet) setupPhotoZoom();
   if (S.site === 'instagram' && !cfg.mini && !cfg.sheet) setupCommentsSheet();
   if (S.site === 'instagram' && cfg.sheet) setupSheetPage();
   if (S.site === 'instagram' && cfg.sheet && cfg.share) setupShareSheetPage();

@@ -1123,6 +1123,40 @@ final class WebViewStore: NSObject, ObservableObject {
         }
     }
 
+    // MARK: - Zooming a photo
+
+    /// While two fingers are on one of Instagram's photos (detox.js, "pinch a photo to zoom") its page
+    /// doesn't scroll, a carousel in it doesn't either, and no edge swipe starts. The page says so
+    /// every second while it lasts; 2.5 s after the last word (a page that went away meanwhile)
+    /// everything moves again by itself. Since 711.
+    private var heldPans: [UIPanGestureRecognizer] = []
+    private var holdToken = 0
+
+    private func holdScroll(_ on: Bool, in webView: WKWebView) {
+        holdToken += 1
+        guard on else { letScroll(); return }
+        if heldPans.isEmpty {
+            var pans = (webView.gestureRecognizers ?? []).compactMap { $0 as? UIPanGestureRecognizer }
+            var queue: [UIView] = [webView]
+            while let view = queue.popLast() {
+                if let scroll = view as? UIScrollView { pans.append(scroll.panGestureRecognizer) }
+                queue.append(contentsOf: view.subviews)
+            }
+            heldPans = pans.filter { $0.isEnabled }
+            heldPans.forEach { $0.isEnabled = false }   // one already under way is called off too
+        }
+        let token = holdToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+            guard let self, self.holdToken == token else { return }
+            self.letScroll()
+        }
+    }
+
+    private func letScroll() {
+        heldPans.forEach { $0.isEnabled = true }
+        heldPans = []
+    }
+
     /// The keyboard is about to come up, change or go: Instagram's page is told how much of it
     /// will be covered, in its own CSS px (a page only hears once the keyboard is there), so the
     /// reply bar of a story comes up with the keyboard and the story stays in view (detox.js,
@@ -1658,6 +1692,8 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
               let webView = message.webView else { return }
         // a page's sound stopped (from any page, the mini player's and the sheet's too; since 571)
         if type == "audioQuiet" { reassertQuietAudio(); return }
+        // two fingers on a photo: the page mustn't scroll under them (since 711)
+        if type == "holdScroll" { holdScroll(body["on"] as? Bool ?? false, in: webView); return }
         // a fullscreen video closed, in whichever place its page is now
         if type == "fullscreen", body["on"] as? Bool != true, videoFullscreen,
            webView === fullscreenView || fullscreenView == nil {

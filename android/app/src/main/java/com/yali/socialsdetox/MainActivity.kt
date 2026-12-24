@@ -443,6 +443,8 @@ class MainActivity : AppCompatActivity() {
                 updatePrefs(prefs.copy(autoplayNext = body.optBoolean("on")))
             }
             "haptic" -> h.web.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            // two fingers on a photo (zooming it): no pull to refresh meanwhile
+            "holdScroll" -> h.refresh.isEnabled = !body.optBoolean("on") && h.page != "stories"
             "unread" -> if (site == Site.INSTAGRAM) {
                 val count = maxOf(0, body.optInt("count", 0))
                 unread[site] = count
