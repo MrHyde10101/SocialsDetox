@@ -67,6 +67,9 @@ class MainActivity : AppCompatActivity() {
     val holders = HashMap<Site, Holder>()
     private val loaded = HashSet<Site>()
     var activeSite: Site? = null; private set
+    /** This launch's name, for the pages (sound starts off in each launch; detox.js, SND): a new one
+     *  once the app was closed for good, the same when Android closed it by itself in the background. */
+    private var launchId = ""
     private var lastNativeRedirect: Pair<String, Long>? = null
     private val unread = HashMap<Site, Int>()
     private val edges = HashMap<Site, Pair<Int?, Int?>>()
@@ -96,6 +99,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        launchId = savedInstanceState?.getString("launch") ?: java.util.UUID.randomUUID().toString()
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         prefs = Prefs.load(this)
         filters = FilterEngine(this)
@@ -151,6 +155,11 @@ class MainActivity : AppCompatActivity() {
         handleIntent(intent)
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("launch", launchId)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent)
@@ -183,7 +192,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Extra values for the page script. */
     fun extras(sheet: Boolean = false, share: Boolean = false): String =
-        "{\"insetBottom\": 0, \"sheet\": $sheet, \"share\": $share, \"platform\": \"android\"}"
+        "{\"insetBottom\": 0, \"sheet\": $sheet, \"share\": $share, \"platform\": \"android\", \"launch\": \"$launchId\"}"
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     fun makeHolder(site: Site, role: Role, share: Boolean = false): Holder {

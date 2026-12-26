@@ -8,6 +8,9 @@ struct ContentView: View {
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage("site") private var lastSiteRaw: String = Site.instagram.rawValue
     @State private var current: Site?          // nil = chooser (only at a fresh launch)
+    /// The launch's name, kept by iOS with the window: still there when iOS closed the app by itself
+    /// in the background, gone once you close it in the app switcher (then sound starts off again).
+    @SceneStorage("launch") private var launchName = ""
     @State private var showSettings = false
 
     private var lastSite: Site { Site(rawValue: lastSiteRaw) ?? .instagram }
@@ -91,6 +94,8 @@ struct ContentView: View {
         .statusBarHidden(clockClashes)
         .ignoresSafeArea(.keyboard)
         .onAppear {
+            // before any page loads: is this the launch you left, or a new one?
+            if launchName.isEmpty { launchName = store.launchID } else { store.continueLaunch(launchName) }
             // the site you'll most likely open loads first (a quick action's, or the last one used)
             store.preloadAll(first: quick.requested ?? lastSite)
             takeQuickAction()

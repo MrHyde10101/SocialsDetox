@@ -49,6 +49,7 @@ function setup(opts) {
 
   function gone(el) {
     for (let a = el; a && a.nodeType === 1; a = a.parentElement) {
+      if (a.hasAttribute('data-detox-shut') && win.getComputedStyle(a).height === '0px') return true;   // closed in Facebook's list (since 721)
       if (a.style && a.style.display === 'none') return true;
       if (win.getComputedStyle(a).display === 'none') return true;
     }

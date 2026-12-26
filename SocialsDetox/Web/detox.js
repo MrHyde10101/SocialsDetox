@@ -94,9 +94,31 @@
   function R() { return (S.rules && S.rules[S.site]) || {}; }
   function list(x) { return Array.isArray(x) ? x : []; }
   function norm(s) { return (s || '').replace(/\s+/g, ' ').trim(); }
+  // a text as a rule sees it. Facebook's icons are letters of a font of its own (private-use
+  // characters), often in the same text as a label ("Ad" and the globe), after a "·".
+  var ICONS = /[\uE000-\uF8FF]|[\uDB80-\uDBFF][\uDC00-\uDFFF]|[\u200B-\u200F\u2060\uFEFF\u034F]/g;
+  function label(s) {
+    if (S.site !== 'facebook') return norm(s);
+    return norm((s || '').replace(ICONS, ' ')).replace(/^[·•\s]+|[·•\s]+$/g, '');
+  }
   function re(src) { try { return new RegExp(src); } catch (e) { return null; } }
   function qsa(sel, root) {
     try { return (root || document).querySelectorAll(sel); } catch (e) { return []; }
+  }
+
+  // ------------------------------------------------------------ the post something is in
+  // Instagram's posts are <article>s. On Facebook's mobile site a post is an item of the feed's list
+  // (FL_POST), and parts of it can be items too: a post shared inside it, and in some versions its
+  // header, text, video and buttons each. The post is the outermost one.
+  function postOf(el) {
+    if (!el || !el.closest) return null;
+    if (S.site !== 'facebook') return el.closest('article');
+    var sel = flPostSels(R().feedLimit).join(', '), out = null;
+    for (var a = el.closest(sel); a; a = a.parentElement && a.parentElement.closest(sel)) out = a;
+    return out;
+  }
+  function postCount() {   // for the logs
+    return S.site === 'facebook' ? FBL.items : document.getElementsByTagName('article').length;
   }
 
   // ------------------------------------------------------------ Instagram: who moves the page
@@ -3085,13 +3107,7 @@
         var anchorCSS = safe(function () { return getComputedStyle(document.body).getPropertyValue('overflow-anchor') || 'not supported'; });
         line('scroll anchoring: ' + (R().scrollAnchoring === false ? 'off' : 'browser default') + ' (body ' + anchorCSS + '), guard ' +
           (R().scrollGuard ? 'on' : 'off') + ', blocked ' + SG.blocked + ', shown again by the app ' + (S.shownAgain || 0) + ', kept in place ' + (S.keptCount || 0));
-        line('post held in place: ' + (R().holdPost ? 'on' : 'off') + ', ' + HOLD.count + ' times, ' + Math.round(HOLD.total) + ' px in all' +
-          (HOLD.pausedUntil > Date.now() ? ', paused now' : '') + ' | checked in ' + HOLD.frames + ' frames, ' + (HOLD.raf ? 'awake' : 'resting') +
-          ', last activity ' + Math.round((Date.now() - ACT.at) / 1000) + ' s ago' + (S.away ? ', another site is open' : ''));
-        if (HOLD.log.length) {
-          line('held in place (latest, 100 px or more):');
-          HOLD.log.forEach(function (e) { line('  ' + e); });
-        }
+        holdLines().forEach(line);
         line('sound: ' + sndDescribe());
         line('feed data: ' + fdDescribe());
         FD.log.forEach(function (e) { line('  ' + e); });
@@ -3099,10 +3115,7 @@
           line('script scrolls (latest):');
           SG.log.forEach(function (e) { line('  ' + e.t + ' ' + e.body + (e.n > 1 ? ' (x' + e.n + ')' : '')); });
         }
-        if (SW.log.length) {
-          line('posts moving in the page (latest):');
-          SW.log.forEach(function (e) { line('  ' + e); });
-        }
+        shiftLines().forEach(line);
         line('video bar: ' + vbDescribe());
         var rule = deadEndRule(S.lastPage || 'home') || {}, arts = qsa(rule.container || 'article');
         line(arts.length + ' posts on the page:');
@@ -3150,6 +3163,14 @@
           line('script scrolls (latest):');
           SG.log.forEach(function (e) { line('  ' + e.t + ' ' + e.body + (e.n > 1 ? ' (x' + e.n + ')' : '')); });
         }
+        fbShutLines().forEach(line);
+        holdLines().forEach(line);
+        shiftLines().forEach(line);
+        line('sound: ' + safe(sndDescribe));
+        line('video bar: ' + safe(vbDescribe));
+        line('photo zoom: ' + safe(izDescribe));
+        line('double tap to like: ' + safe(dtDescribe));
+        part(function () { fbShapeLines().forEach(line); });
         line('post limit: ' + flDescribe());
         FBL.log.forEach(function (e) { line('  ' + e); });
         flUnderLines().forEach(function (e) { line('  ' + e); });
@@ -3159,6 +3180,69 @@
       line('diagnostics failed: ' + e);
     }
     return out.join('\n');
+  }
+
+  function holdLines() {
+    var out = ['post held in place: ' + (R().holdPost ? 'on' : 'off') + ', ' + HOLD.count + ' times, ' + Math.round(HOLD.total) + ' px in all' +
+      (HOLD.pausedUntil > Date.now() ? ', paused now' : '') + ' | checked in ' + HOLD.frames + ' frames, ' + (HOLD.raf ? 'awake' : 'resting') +
+      ', last activity ' + Math.round((Date.now() - ACT.at) / 1000) + ' s ago' + (S.away ? ', another site is open' : '')];
+    if (HOLD.log.length) out.push('held in place (latest, 100 px or more):');
+    return out.concat(HOLD.log.map(function (e) { return '  ' + e; }));
+  }
+  function shiftLines() {
+    return SW.log.length ? ['posts moving in the page (latest):'].concat(SW.log.map(function (e) { return '  ' + e; })) : [];
+  }
+
+  // Facebook's markup as it is now, for the features that go by it: the rows of its list around the
+  // screen, a video's icons and a post's row of buttons (no names or texts of posts)
+  function fbShapeLines() {
+    var out = [], vh = window.innerHeight || 800, box = null;
+    function attrs(el) {
+      var names = [];
+      for (var i = 0; i < el.attributes.length; i++) {
+        var n = el.attributes[i].name;
+        if (/^data-(?!detox)/.test(n) && names.length < 9) names.push(n.slice(5));
+      }
+      return el.tagName.toLowerCase() + '.' + String(el.getAttribute('class') || '').trim().split(/\s+/).slice(0, 5).join('.') +
+        (el.getAttribute('role') ? '[' + el.getAttribute('role') + ']' : '') + (names.length ? ' {' + names.join(' ') + '}' : '');
+    }
+    function size(el) { var r = el.getBoundingClientRect(); return Math.round(r.width) + 'x' + Math.round(r.height) + ' at ' + Math.round(r.left) + ',' + Math.round(r.top); }
+    var boxes = qsa(trSel((flRule() || {}).box, FL_BOX));
+    for (var b = 0; b < boxes.length && !box; b++) if (flShows(boxes[b])) box = boxes[b];
+    if (!box) return ['feed list: not found'];
+    var list1 = box, first = box.querySelector(FL_POST);
+    if (first) { var sl = fbSlot(first) || first; if (sl.parentElement && box.contains(sl.parentElement)) list1 = sl.parentElement; }
+    out.push('feed list: ' + attrs(list1) + ', ' + list1.children.length + ' rows; around the screen:');
+    for (var i = 0, n = 0; i < list1.children.length && n < 14; i++) {
+      var k = list1.children[i], r = k.getBoundingClientRect();
+      if (r.bottom < -400 || r.top > vh + 400) continue;
+      n++;
+      out.push('  ' + i + ' ' + attrs(k) + ' height:' + ((k.style && k.style.height) || '-') + ' ' + size(k) + (k.hasAttribute(HIDDEN) ? ' HIDDEN(' + k.getAttribute(HIDDEN) + ')' : '') +
+        (k.children.length ? '' : ' empty') + (k.querySelectorAll(FL_POST).length ? ', items inside ' + k.querySelectorAll(FL_POST).length : ''));
+    }
+    var vids = document.getElementsByTagName('video');
+    for (var v = 0, vn = 0; v < vids.length && vn < 2; v++) {
+      if (!sndVisible(vids[v], 0.2)) continue;
+      vn++;
+      out.push('  video ' + size(vids[v]) + (vids[v].paused ? ' paused' : ' playing') + (vids[v].muted ? ', muted' : ', with sound') + ', length ' + Math.round(vids[v].duration || 0) + ' s');
+      for (var a = vids[v].parentElement, d = 0; a && d < 4; a = a.parentElement, d++) {
+        out.push('    up ' + d + ' ' + attrs(a) + ' ' + size(a) + ' | ' + [].slice.call(a.children, 0, 7).map(function (c) { return attrs(c); }).join(' ; '));
+      }
+      var ic = sndIcon(vids[v]);
+      out.push('    sound icon: ' + (ic ? attrs(ic) + ' ' + size(ic) : 'not found'));
+    }
+    var hit = null;
+    try { hit = postOf(document.elementFromPoint((window.innerWidth || 390) / 2, vh * 0.4)); } catch (e) { hit = null; }
+    if (hit) {
+      var like = fbLike(hit);
+      out.push('  like button of the post on screen: ' + (like ? attrs(like.btn) + ' ' + size(like.btn) + (like.on ? ', reacted' : ', not reacted') + ', first of ' + like.n : 'not found'));
+      var els = hit.querySelectorAll('button, [role="button"], [data-action-id]');
+      for (var e = Math.max(0, els.length - 10); e < els.length; e++) {
+        var lab = els[e].getAttribute('aria-label');
+        out.push('    ' + attrs(els[e]) + ' ' + size(els[e]) + (lab ? ' "' + label(lab).slice(0, 40) + '"' : '') + ' ' + getComputedStyle(els[e]).color);
+      }
+    }
+    return out;
   }
 
   // new settings for a page in the mini player (it gets no update(): nothing to hide there)
@@ -3851,7 +3935,9 @@
 
   // force: hide even if it's on screen (used below the end of the feed, where nothing can shift)
   function hideItem(el, why, force) {
+    el = fbSlot(el) || el;   // Facebook: the whole post, with the box its list sizes for it
     if (!el || el.hasAttribute(HIDDEN) || el.hasAttribute(VEIL)) return;
+    if (el.__detoxAgain) force = true;   // hidden a moment ago, looked at again: no blank in its place
     var key = itemKey(el);
     if (!force && (!key || !S.hiddenKeys[key]) && Date.now() > S.freshUntil) {
       // Something on the screen, or already scrolled past, never collapses there and then: the
@@ -3867,9 +3953,145 @@
 
   function hideNow(el, why, key) {
     if (key) S.hiddenKeys[key] = true;
-    mark(el, why);
+    if (!fbShut(el, why)) mark(el, why);
     el.__detoxKey = key;
     collapseRow(el);
+  }
+
+  // ---- Facebook: a hidden post keeps its place in Facebook's list, closed to nothing
+  // Facebook's mobile feed places its posts itself: it goes by the number of things in its list and
+  // the height written on each one (style="height:529px"), takes posts far from the screen off the
+  // page and keeps their room. A post taken out of that with display:none still counts with its full
+  // height: grey gaps, the feed jumping, posts loading late or not at all. Two others who hide posts
+  // there found the same (FB-Mobile-Clean-my-feeds: "display:none causes issues loading newer
+  // posts"; webcleaner 8.27, checked on a signed-in phone feed: "closed to zero height, which is a
+  // state Facebook's own code uses"). It's what Instagram's feed taught in 391: a list that works
+  // with heights must never be told a wrong one. So since 721 a hidden post stays in the list with
+  // its height set to 0, the thin line or gap above it too, and Facebook's list is asked to look
+  // again (a scroll event). When Facebook writes the height again it's set back to 0; when it puts
+  // another post in that place, the place opens and the post is judged afresh.
+  // (Past the post limit things are still taken out whole: there the feed is meant to stop.)
+  // Filters, Facebook: "closeItems": {"gap": 16}; absent = display:none, as before.
+  var SHUT = 'data-detox-shut';
+  var FBS = { shut: 0, gaps: 0, kept: 0, opened: 0, shared: 0, timer: 0, nudges: 0, nudging: false };
+  function shutRule() {
+    var r = R().closeItems;
+    if (S.site !== 'facebook' || cfg.mini || !r) return null;
+    return r === true ? {} : r;
+  }
+  function fbSized(el) { return /^\d+(\.\d+)?px$/.test((el.style && el.style.height) || ''); }
+
+  // the place in the list a post takes: the post, or a box around only it that has a height written on it
+  // (a row of the list that isn't a post, such as the Reels one, only when a height is written on it)
+  function fbSlot(el) {
+    if (!el || !shutRule()) return null;
+    var post = postOf(el), box = (post || el).closest(trSel((flRule() || {}).box, FL_BOX));
+    if (!post && (!box || el === box)) return null;
+    var slot = post || el;
+    for (var p = slot.parentElement, i = 0; p && p !== box && p !== document.body && i < 3 && p.children.length === 1; p = p.parentElement, i++) {
+      if (fbSized(p)) slot = p;
+    }
+    return post || fbSized(slot) ? slot : null;
+  }
+
+  function fbClose(el, why) {
+    var st = el.style, ah = el.getAttribute('data-actual-height');
+    el.setAttribute(SHUT, [st.height, st.marginTop, ah === null ? '' : ah].join('|'));
+    el.setAttribute(HIDDEN, why);
+    if (ah !== null) el.setAttribute('data-actual-height', '0');
+    st.height = '0px';
+    if (st.marginTop) st.marginTop = '0px';
+  }
+
+  function fbShut(el, why) {
+    if (fbSlot(el) !== el && !(shutRule() && el.querySelector(FL_POST) && fbSized(el))) return false;
+    fbClose(el, why);
+    FBS.shut++;
+    // the line or gap Facebook puts before each post
+    var most = +shutRule().gap || 16, gaps = [];
+    for (var g = el.previousElementSibling, i = 0; g && i < 4; g = g.previousElementSibling, i++) {
+      if (g.hasAttribute(HIDDEN)) break;
+      var h = g.getBoundingClientRect().height;
+      if (h > most || (!h && !fbSized(g)) || norm(g.textContent) || g.matches(FL_POST) || g.querySelector('img, video, svg, ' + FL_POST) ||
+          (g.id && g.id.indexOf('detox-') === 0)) break;
+      fbClose(g, 'gap');
+      gaps.push(g);
+      FBS.gaps++;
+    }
+    el.__detoxGaps = gaps;
+    fbNudge();
+    return true;
+  }
+
+  function fbOpen(el) {
+    var was = (el.getAttribute(SHUT) || '').split('|');
+    if (el.getAttribute(HIDDEN) !== 'gap') FBS.opened++;
+    el.removeAttribute(SHUT);
+    el.removeAttribute(HIDDEN);
+    if (el.style.height === '0px') el.style.height = was[0] || '';
+    if (el.style.marginTop === '0px') el.style.marginTop = was[1] || '';
+    if (was[2] && el.getAttribute('data-actual-height') === '0') el.setAttribute('data-actual-height', was[2]);
+    (el.__detoxGaps || []).forEach(function (g) { if (g.hasAttribute(SHUT)) fbOpen(g); });
+    el.__detoxGaps = null;
+    fbNudge();
+  }
+
+  // Facebook wrote a height on a closed place again: kept for when it opens, and closed
+  function fbKeepShut(el) {
+    var st = el.style;
+    if (st.height === '0px' && (!st.marginTop || st.marginTop === '0px')) return;
+    var now = Date.now();
+    if (now - (el.__detoxShutAt || 0) > 5000) { el.__detoxShutAt = now; el.__detoxShutN = 0; }
+    if (++el.__detoxShutN > 40) return;   // never a tug of war (the style rule keeps it closed anyway)
+    var was = (el.getAttribute(SHUT) || '||').split('|');
+    if (st.height !== '0px') was[0] = st.height;
+    if (st.marginTop && st.marginTop !== '0px') { was[1] = st.marginTop; st.marginTop = '0px'; }
+    el.setAttribute(SHUT, was.join('|'));
+    st.height = '0px';
+    FBS.kept++;
+    fbNudge();
+  }
+
+  // Facebook's list looks at what's around the screen when the page scrolls
+  function fbNudge() {
+    if (FBS.timer || FBL.ended) return;
+    FBS.timer = setTimeout(function () {
+      FBS.timer = 0;
+      FBS.nudges++;
+      FBS.nudging = true;
+      try { window.dispatchEvent(new Event('scroll')); } catch (e) { /* ignore */ } finally { FBS.nudging = false; }
+    }, 120);
+  }
+
+  // another post in a closed place (its text no longer begins the way the hidden one's did)
+  function fbReused(el) {
+    var old = el.__detoxKey, now = old ? itemKey(el) : '';
+    return !!now && now.slice(0, 24) !== old.slice(0, 24) && now.indexOf(old) !== 0 && old.indexOf(now) !== 0;
+  }
+
+  // the post a text of a rule stands for (null: leave it alone). A post shared inside a friend's is
+  // judged by the friend's header only: "Follow" in the shared part used to blank just that part,
+  // and in versions of the site where a post's header is an item of its own, hiding "the item the
+  // text is in" took the header away and left the rest of the post. within: only this near the
+  // post's top (its header).
+  function itemForText(el, rule) {
+    if (!rule.container) return feedItemOf(el, rule);
+    var inner = null;
+    try { inner = el.closest(rule.container); } catch (e) { return null; }
+    if (S.site !== 'facebook' || !inner) return inner || feedItemOf(el, rule);
+    var post = postOf(el) || inner, r = el.getBoundingClientRect(), pr = post.getBoundingClientRect();
+    var at = (r.width || r.height) && pr.height ? r.top - pr.top : 0;
+    if (inner !== post && at > 60) { FBS.shared++; return null; }
+    if (rule.within && at > +rule.within) return null;
+    return post;
+  }
+
+  function fbShutLines() {
+    if (!shutRule()) return ['hidden posts: taken out (display:none)'];
+    var now = qsa('[' + SHUT + ']:not([' + HIDDEN + '="gap"])').length, bad = 0, els = qsa('[' + SHUT + ']');
+    for (var i = 0; i < els.length; i++) if (els[i].getBoundingClientRect().height > 1) bad++;
+    return ['hidden posts: closed in Facebook\'s list, ' + now + ' now, ' + FBS.shut + ' in all, gaps ' + FBS.gaps + ', height written again by Facebook ' + FBS.kept +
+      'x, opened again ' + FBS.opened + 'x, texts in shared posts left alone ' + FBS.shared + (bad ? ', STILL TAKING ROOM: ' + bad : '')];
   }
 
   var VEIL = 'data-detox-veil';
@@ -3970,6 +4192,7 @@
 
   function unmark(el) {
     if (el.hasAttribute(HIDDEN)) S.shownAgain = (S.shownAgain || 0) + 1;
+    if (el.hasAttribute(SHUT)) { fbOpen(el); el.__detoxKey = null; return; }
     el.removeAttribute(HIDDEN);
     el.style.removeProperty('display');
     el.__detoxKey = null;
@@ -4013,7 +4236,11 @@
   }
 
   function cssText() {
-    var out = [APP_CSS, '[' + HIDDEN + ']{display:none!important}',
+    var out = [APP_CSS, '[' + HIDDEN + ']:not([' + SHUT + ']){display:none!important}',
+      // a hidden post on Facebook: in its list still, with no height (fbShut)
+      '[' + SHUT + ']{height:0!important;min-height:0!important;max-height:0!important;margin-top:0!important;margin-bottom:0!important;' +
+        'padding-top:0!important;padding-bottom:0!important;border-top-width:0!important;border-bottom-width:0!important;' +
+        'overflow:hidden!important;visibility:hidden!important;pointer-events:none!important}',
       // the end of the feed: no space reserved for posts that will never show
       '[data-detox-endpad]{padding-bottom:0!important;min-height:0!important}',
       // a notice the app put in a page ("Explore is hidden…") goes while you search: the site draws
@@ -4163,7 +4390,7 @@
 
     // The site sometimes reuses a hidden post's element for a different post: show it again
     // (it's re-checked just below).
-    var reshow = [];
+    var reshow = [], afresh = [];
     roots.forEach(function (root) {
       // a row whose hidden post is gone (the site put another post in it)
       var row = root.closest('[' + HIDDEN + '="row"]');
@@ -4173,6 +4400,11 @@
       if (veiled && veiled.__detoxVeilKey && veiled.__detoxVeilKey.charAt(0) === '/') {
         var k2 = itemKey(veiled);
         if (k2 && k2.charAt(0) === '/' && k2 !== veiled.__detoxVeilKey) unveil(veiled);
+      }
+      var shut = root.closest('[' + SHUT + ']');
+      if (shut) {
+        if (shut.__detoxKey && reshow.indexOf(shut) < 0 && fbReused(shut)) { reshow.push(shut); afresh.push(shut); }
+        return;
       }
       var held = root.closest('[' + HIDDEN + '="item"],[' + HIDDEN + '="text"],[' + HIDDEN + '="link"],[' + HIDDEN + '="slop"]');
       if (!held || !held.__detoxKey || held.__detoxKey.charAt(0) !== '/') return;
@@ -4188,13 +4420,17 @@
     // (since build 361 WebKit's own scroll anchoring is off on Instagram, and nothing else would).
     if (reshow.length) keepInPlace(function () {
       reshow.forEach(function (el) { if (el.hasAttribute(HIDDEN)) unmark(el); });
-      checkAndHide(roots, textRules, childRules, contRules, endOn);
+      afresh.forEach(function (el) { el.__detoxAgain = true; if (roots.indexOf(el) < 0) roots.push(el); });   // the whole post
+      try { checkAndHide(roots, textRules, childRules, contRules, endOn); } finally { afresh.forEach(function (el) { el.__detoxAgain = false; }); }
     });
     else checkAndHide(roots, textRules, childRules, contRules, endOn);
   }
 
+  // evenOnScreen "new": a post that only just came onto the page, never drawn yet, goes at once even
+  // where you're looking; one found out later is made invisible first, like Instagram's (hideItem)
   function checkAndHide(roots, textRules, childRules, contRules, endOn) {
     var hide = [];
+    function justAdded(item) { return roots.some(function (r) { return r.contains(item); }); }
     if (endOn) roots.forEach(function (root) {
       var item = afterEnd(root);
       if (!item) return;
@@ -4215,10 +4451,10 @@
         while ((t = w.nextNode())) {
           var v = t.nodeValue;
           if (!v || v.length >= 60 || !t.parentElement) continue;
-          var rule = byText[norm(v)];
+          var rule = byText[label(v)];
           if (!rule) continue;
-          var item = (rule.container && t.parentElement.closest(rule.container)) || feedItemOf(t.parentElement, rule);
-          if (item) hide.push([item, 'item', !!rule.evenOnScreen]);
+          var item = itemForText(t.parentElement, rule);
+          if (item) hide.push([item, 'item', rule.evenOnScreen === 'new' ? justAdded(item) : !!rule.evenOnScreen]);
         }
       });
     }
@@ -4847,7 +5083,7 @@
     var n;
     while ((n = w.nextNode()) && out.length < (limit || 60)) {
       var v = n.nodeValue;
-      if (v && v.length < 60 && texts.indexOf(norm(v)) >= 0 && n.parentElement &&
+      if (v && v.length < 60 && texts.indexOf(label(v)) >= 0 && n.parentElement &&
           !n.parentElement.closest('[' + HIDDEN + '], .detox-notice')) out.push(n.parentElement);
     }
     return out;
@@ -4880,8 +5116,8 @@
       if (now - (S.markerAt[key] || 0) < 1000) return;   // text search is the expensive part
       S.markerAt[key] = now;
       findTextAll(list(rule.texts)).forEach(function (el) {
-        var item = (rule.container && el.closest(rule.container)) || feedItemOf(el, rule);
-        if (item) hideItem(item, 'item', !!rule.evenOnScreen);
+        var item = itemForText(el, rule);
+        if (item) hideItem(item, 'item', !!rule.evenOnScreen && rule.evenOnScreen !== 'new');
       });
     });
   }
@@ -5724,6 +5960,11 @@
   //   a second tap:  neither click reaches Instagram; the post is liked, the video isn't touched.
   // More quick taps after a double tap do nothing. Photos are as before (no click is held there).
   // "doubleTapLike": {"wait": 250}; 0 = clicks go straight through. Since 631.
+  // On Facebook since 721 ("tapLike" in its filters: builds before that would have taken
+  // "doubleTapLike" for Instagram's). A tap there opens the photo or video, so photos wait too
+  // ("photos": true). Its like button has no name that can be relied on: it's the first of the row
+  // of three or four at the post's end (fbLike), and coloured once you've reacted (then nothing is
+  // tapped: a double tap never takes a like back).
   var DT = { last: null, held: null, expect: null, burst: null, seen: null, own: false, log: [],
              holds: 0, passed: 0, liked: 0, dropped: 0, anyway: 0 };
   var DT_NEAR = 40;
@@ -5733,6 +5974,7 @@
     if (DT.log.length > 6) DT.log.shift();
   }
   function dtNear(a, b) { return Math.abs(a.x - b.x) < DT_NEAR && Math.abs(a.y - b.y) < DT_NEAR; }
+  function dtRule() { return R().doubleTapLike || R().tapLike; }
   function dtWait(rule) { return rule.wait == null ? 250 : Math.max(0, +rule.wait || 0); }
 
   function setupDoubleTap() {
@@ -5797,7 +6039,7 @@
   }
 
   function dtTouchEnd(e, begun) {
-    var rule = R().doubleTapLike, last = DT.last, burst = DT.burst, t = e.changedTouches[0], now = Date.now();
+    var rule = dtRule(), last = DT.last, burst = DT.burst, t = e.changedTouches[0], now = Date.now();
     DT.last = null;
     DT.burst = null;
     // a tap that closed a comments/share sheet (and the next one right after) likes nothing
@@ -5811,11 +6053,12 @@
     var target = isTap ? document.elementFromPoint(tap.x, tap.y) : null;
     if (target && target.closest && target.closest('.detox-slop-cover')) { dtRelease(); return; }   // a covered post (AI slop)
     var postEl = target && dtPost(target, rule);
-    var media = postEl && mediaAt(postEl, target, tap.x, tap.y);
+    var media = postEl && !(rule.controls && target.closest(trSel(rule.controls))) && mediaAt(postEl, target, tap.x, tap.y);
     if (!media) { dtRelease(); return; }
     var wait = dtWait(rule);
     tap.post = postEl;
     tap.video = wait ? dtVideo(postEl, tap.x, tap.y) : null;
+    tap.waits = !!tap.video || (!!wait && !!rule.photos);
     dtAnyway(tap, begun.t);
     // still tapping after a double tap: part of it
     if (burst && burst.post === postEl && dtNear(burst, tap) && begun.t - burst.t < wait) {
@@ -5824,10 +6067,10 @@
       return;
     }
     var twice = last && last.post === postEl && dtNear(last, tap) &&
-      (last.video ? !last.spent && begun.t - last.t < wait : now - last.t < 350);
+      (last.waits ? !last.spent && begun.t - last.t < wait : now - last.t < 350);
     if (twice) {
       if (DT.held) { clearTimeout(DT.held.timer); DT.held = null; DT.dropped++; }
-      if (tap.video || last.video) {
+      if (tap.waits || last.waits) {
         DT.burst = tap;
         DT.expect = { tap: tap, hold: false, until: now + 500 };
       }
@@ -5837,7 +6080,7 @@
     }
     dtRelease();   // (a first tap somewhere else, still waiting)
     DT.last = tap;
-    if (tap.video) DT.expect = { tap: tap, hold: true, wait: wait, until: now + 700 };
+    if (tap.waits) DT.expect = { tap: tap, hold: true, wait: wait, until: now + 700 };
   }
 
   function dtArm(ms) {
@@ -5878,7 +6121,7 @@
   // smallest box around the tap that also holds the post's like icon (never for the pictures of
   // other posts below it, which are links)
   function dtPost(target, rule) {
-    var box = target.closest(rule.container || 'article');
+    var box = S.site === 'facebook' ? postOf(target) : target.closest(rule.container || 'article');
     if (box || S.lastPage !== 'post' || target.closest('a[href*="/p/"], a[href*="/reel/"]')) return box;
     for (var a = target, i = 0; a && a !== document.documentElement && i < 25; a = a.parentElement, i++) {
       if (sizedMatch(a, rule.like) || sizedMatch(a, rule.liked)) return a;
@@ -5897,10 +6140,10 @@
   }
 
   function dtDescribe() {
-    var rule = R().doubleTapLike;
+    var rule = dtRule();
     if (!rule) return 'off';
     var wait = dtWait(rule);
-    return 'liked ' + DT.liked + 'x; taps on videos ' + (wait ? 'wait ' + wait + ' ms' : 'not held') + ': held ' + DT.holds +
+    return 'liked ' + DT.liked + 'x; taps on ' + (rule.photos ? 'photos and videos ' : 'videos ') + (wait ? 'wait ' + wait + ' ms' : 'not held') + ': held ' + DT.holds +
       ', passed on ' + DT.passed + ', dropped (double taps) ' + DT.dropped + ', paused or played anyway ' + DT.anyway +
       (DT.log.length ? '; latest: ' + DT.log.join(' | ') : '');
   }
@@ -5936,7 +6179,52 @@
     return !norm(words);
   }
 
+  // Facebook's like button in a post: the first of the row of three or four buttons of one height,
+  // side by side, that ends it (like, comment, share, send), never in a post shared inside it.
+  // {btn, on: you've reacted already} or null
+  function fbLike(postEl) {
+    var els = postEl.querySelectorAll('button, [role="button"], [data-action-id]'), cells = [], vw = window.innerWidth || 390;
+    for (var i = 0; i < els.length && i < 400; i++) {
+      var el = els[i], r = el.getBoundingClientRect();
+      if (r.height < 24 || r.height > 64 || r.width < 30 || r.width > vw * 0.55) continue;
+      if (cells.some(function (c) { return c.el.contains(el); })) continue;   // inside one already taken
+      cells.push({ el: el, r: r });
+    }
+    for (var j = cells.length - 1; j >= 0; j--) {   // the lowest such row
+      var row = cells.filter(function (c) { return Math.abs(c.r.top - cells[j].r.top) < 6 && Math.abs(c.r.height - cells[j].r.height) < 6; });
+      if (row.length < 3 || row.length > 5) continue;
+      var apart = row.every(function (c, k) { return !k || c.r.left >= row[k - 1].r.right - 4 || c.r.right <= row[k - 1].r.left + 4; });
+      if (!apart || row.some(function (c) { return c.el.querySelector('img') && c.r.width > 80 && c.r.height > 60; })) continue;
+      var first = row[0].el;
+      // the button that also takes a long press (the reactions) says so
+      for (var k = 0; k < row.length; k++) if (row[k].el.hasAttribute('data-long-click-action-id')) { first = row[k].el; break; }
+      return { btn: first, on: fbColoured(first) || !!first.querySelector('img') || first.getAttribute('aria-pressed') === 'true', n: row.length };
+    }
+    return null;
+  }
+
+  // a button drawn in a colour (Facebook's buttons are grey until you've reacted)
+  function fbColoured(btn) {
+    var els = [btn].concat([].slice.call(btn.querySelectorAll('*'), 0, 12));
+    for (var i = 0; i < els.length; i++) {
+      var own = false;
+      for (var c = els[i].firstChild; c; c = c.nextSibling) if (c.nodeType === 3 && c.nodeValue.trim()) own = true;
+      var m = own && /rgba?\((\d+)[, ]+(\d+)[, ]+(\d+)/.exec(getComputedStyle(els[i]).color);
+      if (m && Math.max(+m[1], +m[2], +m[3]) - Math.min(+m[1], +m[2], +m[3]) > 60) return true;
+    }
+    return false;
+  }
+
   function likePost(postEl, rect, rule) {
+    if (S.site === 'facebook') {
+      var like = fbLike(postEl);
+      if (!like) { DT.liked--; dtNote('no like button found in the post'); return; }
+      heartBurst(rect);
+      if (like.on) { dtNote('already liked'); return; }
+      DT.own = true;
+      try { like.btn.click(); } finally { DT.own = false; }
+      return;
+    }
     heartBurst(rect);
     if (sizedMatch(postEl, rule.liked)) return;          // already liked
     setTimeout(function () {
@@ -5975,7 +6263,9 @@
     svg.setAttribute('height', '100%');
     svg.style.filter = 'drop-shadow(0 2px 10px rgba(0,0,0,0.35))';
     var path = document.createElementNS(ns, 'path');
-    path.setAttribute('d', 'M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09' +
+    path.setAttribute('d', S.site === 'facebook'
+      ? 'M2 10.5h3.6V21H2zM7.4 10.7l4.3-7.4c1.5 0 2.4 1.2 2.1 2.7L13.200 9h6c1.300 0 2.200 1.200 1.900 2.500l-1.700 7.300c-.3 1.300-1.400 2.200-2.700 2.200H9.400c-1.100 0-2-.9-2-2z'
+      : 'M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09' +
       'C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z');
     path.setAttribute('fill', '#fff');
     svg.appendChild(path);
@@ -5993,7 +6283,7 @@
     setTimeout(function () { if (d.parentNode) d.parentNode.removeChild(d); }, 900);
   }
 
-  // ---- Instagram: a bar to move through a video
+  // ---- Instagram (and Facebook's home feed since 721): a bar to move through a video
   // Instagram's web feed has no way to move through a video (a reel from someone you follow, a
   // post's video). The video in view gets a thin line along its bottom showing how far it has got.
   // Touching the bottom strip of the video and sliding along it moves through the video (the time
@@ -6115,7 +6405,7 @@
   function vbCovered(v, r) {
     var hit = topmostAt(r.left + r.width / 2, r.bottom - 4);
     if (!hit) return true;
-    var box = v.closest('article');
+    var box = postOf(v);
     if (!box) { box = v; for (var d = 0; d < 4 && box.parentElement; d++) box = box.parentElement; }
     return !(hit === v || box.contains(hit));
   }
@@ -6151,9 +6441,14 @@
       VB.track.style.bottom = below + 'px';
       VB.label.style.bottom = (below + 18) + 'px';
     }
-    var vw = window.innerWidth || 390;
-    VB.grip.style.left = Math.max(0, VB_SIDE - r.left) + 'px';
-    VB.grip.style.right = Math.max(0, r.right - (vw - VB_SIDE)) + 'px';
+    var vw = window.innerWidth || 390, gl = Math.max(0, VB_SIDE - r.left), gr = Math.max(0, r.right - (vw - VB_SIDE));
+    // Facebook's sound icon in the video's corner keeps its spot: a finger there reaches it itself
+    var icon = R().keepSound && R().keepSound.icon ? sndIcon(v) : null, ir = icon && icon.getBoundingClientRect();
+    if (ir && ir.width && ir.width < r.width / 3 && ir.bottom > r.bottom - VB_H) {
+      if (ir.left > r.left + r.width / 2) gr = Math.max(gr, r.right - ir.left + 4); else gl = Math.max(gl, ir.right - r.left + 4);
+    }
+    VB.grip.style.left = gl + 'px';
+    VB.grip.style.right = gr + 'px';
     // where it should be on screen, whatever box it ends up placed against
     var at = root.getBoundingClientRect();
     var L = parseFloat(root.style.left) || 0, T = parseFloat(root.style.top) || 0;
@@ -6312,7 +6607,7 @@
   // tags button in its corners): it gets the click
   function vbPass(x, y, v) {
     var el = topmostAt(x, y);
-    var hit = el && el.closest && el.closest('button, a, [role="button"], [role="link"]');
+    var hit = el && el.closest && el.closest('button, a, [role="button"], [role="link"]' + (S.site === 'facebook' ? ', [data-action-id]' : ''));
     if (!hit || hit.contains(v)) return false;   // nothing there, or a link around the video itself
     var hr = hit.getBoundingClientRect(), vr = v.getBoundingClientRect();
     if (hr.width > vr.width / 2 || hr.height > vr.height / 2) return false;   // a layer over the whole video: the tap is the bar's
@@ -6428,7 +6723,7 @@
     }, 600);
   }
 
-  // ---- Instagram: sound on stays on, sound off stays off
+  // ---- Instagram and Facebook: sound on stays on, sound off stays off, off at each launch
   // Yali (Dec 9): "if I play sound on a reel, then I don't want to be needed to unmute every time
   // I watch another video on Instagram ... if it's on, it's on. If it's off, it's off." Instagram's
   // mobile site starts every video muted. The app notes your last choice (a video's sound turned on
@@ -6437,25 +6732,58 @@
   // its icon agrees and the next tap on it does what you'd expect), otherwise on the video itself.
   // Never a video the app hid. If Instagram keeps undoing it on a video, the app stops after three
   // goes on that one ("keepSound" in the filters).
-  var SND = { on: null, at: '', tapAt: 0, own: false, applied: 0, viaButton: 0, gaveUp: 0, timer: 0 };
-  var SND_KEY = 'detox-ig-sound';
+  // Since 721 (Yali, Dec 26: "The default ... should be that it's muted. Only if I click, then it's
+  // going to be loud ... if I completely close the app, it should start again as muted"): the choice
+  // lasts as long as the app's launch. The app gives its pages the launch's name (cfg.launch: the
+  // same after leaving the app and coming back, a new one once it was closed for good); a choice
+  // kept under another name doesn't count, and the page starts muted. Page loads, other sites in
+  // the app and time away change nothing.
+  // On Facebook too since 721, with its own choice. Facebook's sound button is an icon on the video
+  // (.inline-video-icon.sound, with sound-on or sound-off) inside a box that opens the video when
+  // it's tapped: never clicked by the app. The video's own sound is set and the icon made to agree;
+  // if a tap on the icon changes nothing (Facebook thought it was the other way round), the app does
+  // what you asked. A video Facebook opens with sound because you tapped it keeps it, that one only.
+  // Filters: {"icon": [...], "on": "sound-on", "off": "sound-off"}.
+  var SND = { on: null, at: '', tapAt: 0, own: false, applied: 0, viaButton: 0, gaveUp: 0, timer: 0, fixed: 0, fresh: false };
+  var SND_KEY = S.site === 'facebook' ? 'detox-fb-sound' : 'detox-ig-sound';
+  var SND_LAUNCH = String(cfg.launch || '');
   var SND_LABEL = /audio|sound|mute|volume|אודיו|שמע|קול|השתק|מושתק/i;
 
   function sndRule() {
-    return S.site === 'instagram' && !cfg.mini ? R().keepSound : null;
+    return (S.site === 'instagram' || S.site === 'facebook') && !cfg.mini ? R().keepSound : null;
   }
 
   function sndLoad() {
     try {
-      var v = window.localStorage.getItem(SND_KEY);
-      SND.on = v === '1' ? true : v === '0' ? false : null;
-    } catch (e) { SND.on = null; }
+      var v = (window.localStorage.getItem(SND_KEY) || '').split(' ');
+      if (SND_LAUNCH && v[1] !== SND_LAUNCH) { SND.on = false; SND.fresh = true; return; }   // a new launch: muted
+      SND.on = v[0] === '1' ? true : v[0] === '0' ? false : null;
+    } catch (e) { SND.on = SND_LAUNCH ? false : null; }
   }
 
   function sndSave(on) {
     SND.on = on;
+    SND.fresh = false;
     SND.at = sgTime();
-    try { window.localStorage.setItem(SND_KEY, on ? '1' : '0'); } catch (e) { /* kept for this page only */ }
+    try { window.localStorage.setItem(SND_KEY, (on ? '1' : '0') + (SND_LAUNCH ? ' ' + SND_LAUNCH : '')); } catch (e) { /* kept for this page only */ }
+  }
+
+  // Facebook's sound icon on this video, made to say what the video really does
+  function sndIcon(v) {
+    var rule = sndRule(), sel = trSel(rule && rule.icon, '');
+    if (!sel) return null;
+    for (var box = v.parentElement, d = 0; box && d < 6 && box !== document.body; box = box.parentElement, d++) {
+      var el = qsa(sel, box)[0];
+      if (el) return el;
+      if (box.querySelectorAll('video').length > 1) break;
+    }
+    return null;
+  }
+
+  function sndShow(v) {
+    var rule = sndRule() || {}, el = rule.icon && sndIcon(v), on = rule.on || 'sound-on', off = rule.off || 'sound-off';
+    if (!el || !el.classList || el.classList.contains(on) === el.classList.contains(off)) return;
+    if (el.classList.contains(on) !== !v.muted) { el.classList.toggle(on, !v.muted); el.classList.toggle(off, v.muted); }
   }
 
   function sndVisible(v, min) {
@@ -6470,7 +6798,7 @@
     var vids = document.getElementsByTagName('video'), best = null, area = 0;
     for (var i = 0; i < vids.length; i++) {
       var v = vids[i];
-      if (v.paused || v.closest('[' + HIDDEN + '],[data-detox-veil]')) continue;
+      if (v.paused || v.__detoxSndYours || v.closest('[' + HIDDEN + '],[data-detox-veil]')) continue;
       var a = sndVisible(v);
       if (a > area) { area = a; best = v; }
     }
@@ -6497,10 +6825,15 @@
   function sndSet(v, muted) {
     v.__detoxSnd = { muted: muted, at: Date.now() };
     try { v.muted = muted; } catch (e) { /* ignore */ }
+    sndShow(v);
   }
 
   function sndSync() {
     if (!sndRule() || SND.on === null || document.hidden || S.away) return;
+    if (sndRule().icon) {   // Facebook: a video you opened with sound is the feed's again once it's out of view
+      var all = document.getElementsByTagName('video');
+      for (var i = 0; i < all.length; i++) if (all[i].__detoxSndYours && !sndVisible(all[i], 0.1)) all[i].__detoxSndYours = false;
+    }
     var v = sndMain();
     if (!v) return;
     var want = !SND.on;   // muted or not
@@ -6512,7 +6845,7 @@
     m.n++;
     m.at = now;
     SND.applied++;
-    var btn = sndButton(v);
+    var btn = sndRule().icon ? null : sndButton(v);   // (Facebook's icon is never clicked, see above)
     if (btn) {
       SND.viaButton++;
       v.__detoxSnd = { muted: want, at: now };
@@ -6532,8 +6865,10 @@
 
   function sndDescribe() {
     if (!R().keepSound) return 'off';
-    return (SND.on === null ? 'nothing chosen yet' : (SND.on ? 'on' : 'off') + (SND.at ? ' (a tap at ' + SND.at + ')' : ' (from before)')) +
-      ', set by the app ' + SND.applied + ' times (' + SND.viaButton + ' with Instagram\'s button)' + (SND.gaveUp ? ', gave up on ' + SND.gaveUp : '');
+    return (SND.on === null ? 'nothing chosen yet' : (SND.on ? 'on' : 'off') +
+      (SND.at ? ' (a tap at ' + SND.at + ')' : SND.fresh ? ' (muted: the app was just opened)' : ' (from before)')) +
+      ', set by the app ' + SND.applied + ' times (' + SND.viaButton + ' with Instagram\'s button)' + (SND.gaveUp ? ', gave up on ' + SND.gaveUp : '') +
+      (SND.fixed ? ', taps on the icon that did nothing by themselves ' + SND.fixed : '') + (SND_LAUNCH ? '' : ', no launch name from the app');
   }
 
   function setupKeepSound() {
@@ -6543,18 +6878,55 @@
     document.addEventListener('touchstart', function (e) {
       start = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() } : null;
     }, { passive: true, capture: true });
-    function tapped(x, y) { SND.tapAt = Date.now(); SND.tapX = x; SND.tapY = y; }
+    // (on a sound button, wherever it is: a story's sits above the video)
+    function tapped(x, y, target) {
+      SND.tapAt = Date.now();
+      SND.tapPath = location.pathname;
+      SND.tapX = x;
+      SND.tapY = y;
+      var b = target && target.closest ? target.closest('button, [role="button"]') : null;
+      var br = b && b.getBoundingClientRect();
+      SND.tapSound = !!b && br.width <= 120 && br.height <= 120 && SND_LABEL.test(sndLabel(b));
+    }
     document.addEventListener('touchend', function (e) {
       var t = e.changedTouches && e.changedTouches[0];
-      if (start && t && Math.abs(t.clientX - start.x) < 12 && Math.abs(t.clientY - start.y) < 12 && Date.now() - start.t < 600) tapped(t.clientX, t.clientY);
+      if (start && t && Math.abs(t.clientX - start.x) < 12 && Math.abs(t.clientY - start.y) < 12 && Date.now() - start.t < 600) {
+        tapped(t.clientX, t.clientY, e.target);
+        try { iconTapped(t.clientX, t.clientY); } catch (err) { noteError('sound', err); }
+      }
       start = null;
     }, { passive: true, capture: true });
     document.addEventListener('click', function (e) {
-      if (!SND.own && (e.clientX || e.clientY)) tapped(e.clientX, e.clientY);
+      if (!SND.own && (e.clientX || e.clientY)) tapped(e.clientX, e.clientY, e.target);
     }, true);
+    function overIcon(el, x, y) {
+      var r = el && el.getBoundingClientRect();
+      return !!r && r.width > 0 && x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 6 && y <= r.bottom + 6;
+    }
+    // a tap on Facebook's sound icon always does what it says: if the video's sound is the same a
+    // moment later, the app changes it (nothing if the tap opened something instead)
+    function iconTapped(x, y) {
+      var rule = sndRule();
+      if (!rule || !rule.icon) return;
+      var vids = document.getElementsByTagName('video');
+      for (var i = 0; i < vids.length; i++) {
+        var v = vids[i];
+        if (!sndVisible(v, 0.3) || !overIcon(sndIcon(v), x, y)) continue;
+        var was = v.muted, path = location.pathname;
+        setTimeout(function () {
+          if (!v.isConnected || location.pathname !== path || v.muted !== was || !sndVisible(v, 0.3)) return;
+          SND.fixed++;
+          v.__detoxSndYours = false;
+          sndSet(v, !was);
+          sndSave(was);
+        }, 350);
+        return;
+      }
+    }
     // the tap was on this video's post (Instagram's sound button sits on the video)
     function tapOn(v) {
-      var box = v.closest('article') || v, r = box.getBoundingClientRect();
+      if (SND.tapSound) return true;
+      var box = postOf(v) || v, r = box.getBoundingClientRect();
       return SND.tapX >= r.left - 4 && SND.tapX <= r.right + 4 && SND.tapY >= r.top - 4 && SND.tapY <= r.bottom + 4;
     }
     document.addEventListener('volumechange', function (e) {
@@ -6566,10 +6938,22 @@
         sndSoon(200);   // Instagram's doing: put your choice back
         return;
       }
+      // Facebook: a tap on the video (not its sound icon) opens it, with sound: that one keeps it,
+      // the feed's choice stays as it is
+      if (sndRule().icon && !overIcon(sndIcon(v), SND.tapX, SND.tapY)) { v.__detoxSndYours = !v.muted; return; }
+      v.__detoxSndYours = false;
       if (SND.on !== !v.muted) sndSave(!v.muted);
+      sndShow(v);
     }, true);
     ['play', 'playing', 'loadeddata'].forEach(function (name) {
-      document.addEventListener(name, function (e) { if (e.target && e.target.tagName === 'VIDEO') sndSoon(60); }, true);
+      document.addEventListener(name, function (e) {
+        var v = e.target;
+        if (!v || v.tagName !== 'VIDEO') return;
+        // (opened by your tap, starting with sound: the same)
+        if (name === 'play' && sndRule() && sndRule().icon && !v.muted && Date.now() - SND.tapAt < 1500 && !v.__detoxSnd &&
+            (SND.tapPath !== location.pathname || tapOn(v))) v.__detoxSndYours = true;
+        sndSoon(60);
+      }, true);
     });
     window.addEventListener('scroll', function () { sndSoon(250); }, { passive: true });
     setInterval(function () { try { sndSync(); } catch (e) { /* ignore */ } }, 1000);
@@ -6804,7 +7188,7 @@
     resetBlankEnd();
     var before = S.lastPage;
     setPage();
-    if (S.site === 'instagram') backArrive(before, S.lastPage);
+    if (S.site === 'instagram' || (S.site === 'facebook' && R().holdPost)) backArrive(before, S.lastPage);
     if (S.site === 'youtube') syncPlayerGestures();
     if (S.site === 'youtube') nfpArrived();
     schedule();
@@ -8062,7 +8446,7 @@
   // Once it has begun, Instagram hears no more of these fingers (a carousel would swipe): it's told
   // the touch was cancelled.
   // Filters: "photoZoom": {"min": 0.45, "max": 5, "dim": 0.6, "video": true, "exceptPages": [...]};
-  // absent = off. Since 711.
+  // absent = off. Since 711; on Facebook since 721.
   var IZ = { arm: null, run: null, back: null, rest: false, own: false, beat: 0, held: false, ptrs: {}, swallowUntil: 0,
              photos: 0, videos: 0, most: 1, missed: 0, log: [] };
   var IZ_START = 6;   // px the fingers move apart before the photo lifts off
@@ -8214,7 +8598,7 @@
         } else if (el.naturalWidth) photo = el;
       }
       if (photo) return photo;
-      if (a.tagName === 'ARTICLE') return null;
+      if (a.tagName === 'ARTICLE' || (S.site === 'facebook' && a.matches(FL_POST) && a === postOf(a))) return null;
     }
     return null;
   }
@@ -10242,7 +10626,7 @@
   function slTextHits(rule) {
     var now = Date.now(), texts = list(rule.aiTexts);
     if (!texts.length) return [];
-    if (now - SLOP.textAt > 1000) { SLOP.textAt = now; SLOP.textHits = findTextAll(texts.map(norm), 80); }
+    if (now - SLOP.textAt > 1000) { SLOP.textAt = now; SLOP.textHits = findTextAll(texts.map(label), 80); }
     return SLOP.textHits;
   }
 
@@ -10283,16 +10667,16 @@
   function slFacebook(page, rule) {
     var sel = slItemSel(rule), hits = slTextHits(rule);
     hits.forEach(function (el) {
-      var it = el.closest(sel) || feedItemOf(el, {});
+      var it = itemForText(el, { container: sel }) || el.closest(sel) || feedItemOf(el, {});
       if (it && !it.closest('[' + HIDDEN + '],[' + VEIL + ']')) slCover(it, 'f:' + (it.getAttribute('data-tracking-duration-id') || itemKey(it)), 'ai', { whole: true });
     });
     if (page !== 'home') return;
     var s = slStore(), names = [], keys = Object.keys(s.b);
-    keys.forEach(function (k) { if (k.indexOf('name:') === 0 && s.b[k] && s.b[k].n) names.push(norm(s.b[k].n)); });
+    keys.forEach(function (k) { if (k.indexOf('name:') === 0 && s.b[k] && s.b[k].n) names.push(label(s.b[k].n)); });
     var now = Date.now();
     if (names.length && now - SLOP.nameAt > 1000) { SLOP.nameAt = now; SLOP.nameHits = findTextAll(names, 80); }
     if (names.length) SLOP.nameHits.forEach(function (el) {
-      var it = el.isConnected && el.closest(sel);
+      var it = el.isConnected && itemForText(el, { container: sel });
       if (!it) return;
       var ir = it.getBoundingClientRect(), er = el.getBoundingClientRect();
       if (er.top - ir.top <= (+rule.header || 90)) hideItem(it, 'slop', false);
@@ -10469,11 +10853,11 @@
     changed();
   });
   if (S.site === 'youtube') setupPullDown();
-  if (R().doubleTapLike) setupDoubleTap();
-  if (S.site === 'instagram' && !cfg.mini) setupVideoBar();
-  if (S.site === 'instagram' && !cfg.mini) setupKeepSound();
+  if (dtRule()) setupDoubleTap();
+  if ((S.site === 'instagram' || (S.site === 'facebook' && R().videoBar)) && !cfg.mini) setupVideoBar();
+  if ((S.site === 'instagram' || (S.site === 'facebook' && R().keepSound)) && !cfg.mini) setupKeepSound();
   if (S.site === 'instagram' && !cfg.mini) setupProfilePhoto();
-  if (S.site === 'instagram' && !cfg.mini && !cfg.sheet) setupPhotoZoom();
+  if ((S.site === 'instagram' || (S.site === 'facebook' && R().photoZoom)) && !cfg.mini && !cfg.sheet) setupPhotoZoom();
   if (S.site === 'instagram' && !cfg.mini && !cfg.sheet) setupCommentsSheet();
   if (S.site === 'instagram' && cfg.sheet) setupSheetPage();
   if (S.site === 'instagram' && cfg.sheet && cfg.share) setupShareSheetPage();
@@ -10516,7 +10900,7 @@
   new MutationObserver(function (records) {
     try { quickScan(records); } catch (e) { /* never break the page */ }
     if (S.site === 'facebook' && FBL.ended) try { flQuick(records); } catch (e) { noteError('post limit', e); }
-    if (S.site === 'instagram' && !cfg.mini) {
+    if (HOLD_SITE) {
       ACT.at = Date.now();
       if (HOLD.el || HOLD.raf) holdSafe();   // Instagram changed the feed: the post you're on stays put
       holdWake();
@@ -10530,6 +10914,7 @@
   window.addEventListener('scroll', edgesSoon, { passive: true, capture: true });
   window.addEventListener('scroll', settleEnd, { passive: true });
   window.addEventListener('scroll', function () {
+    if (FBS.nudging) return;   // the app asking Facebook's list to look again, not a scroll
     var now = Date.now(), y = window.scrollY || 0;
     var se = document.scrollingElement || document.documentElement, h = se ? se.scrollHeight : 0;
     // big jumps between two scroll events close together, for the diagnostics (with the page's
@@ -10538,7 +10923,7 @@
       // and whether a script asked for it just before (who), or nothing did (the browser itself)
       var ask = SG.last && now - SG.last.at < 150 ? ', ' + SG.last.who + ' ' + SG.last.kind + (SG.last.block ? ' (blocked)' : '') + ' just before' : ', no script scroll';
       (S.jumps = S.jumps || []).push(new Date().toTimeString().slice(0, 8) + ' ' + Math.round(S.scrollY) + ' -> ' + Math.round(y) +
-        ' (page ' + Math.round(S.docH || 0) + ' -> ' + Math.round(h) + ' tall, ' + document.getElementsByTagName('article').length + ' posts' +
+        ' (page ' + Math.round(S.docH || 0) + ' -> ' + Math.round(h) + ' tall, ' + postCount() + ' posts' +
         (endSettle.touching ? ', finger down' : '') + ask + ')');
       if (S.jumps.length > 12) S.jumps.shift();
     }
@@ -10558,10 +10943,10 @@
   var SW = { el: null, y: 0, sy: 0, h: 0, n: 0, shown: 0, kept: 0, log: [] };
   function shiftWatch() {
     // (resting while nothing happens, or while Instagram isn't the site you're on: build 451)
-    if (S.site !== 'instagram' || S.lastPage !== 'home' || document.hidden || miniMode || S.away || Date.now() - ACT.at > 3000) { SW.el = null; return; }
+    if (S.site === 'youtube' || S.lastPage !== 'home' || document.hidden || miniMode || S.away || Date.now() - ACT.at > 3000) { SW.el = null; return; }
     var sy = window.scrollY || 0, vh = window.innerHeight || 800, vw = window.innerWidth || 390;
     var se = document.scrollingElement || document.documentElement, h = se ? se.scrollHeight : 0;
-    var n = document.getElementsByTagName('article').length;
+    var n = postCount();
     var r = SW.el && SW.el.isConnected ? SW.el.getBoundingClientRect() : null;
     if (r && r.height > 0) {
       var moved = r.top + sy - SW.y, seen = moved - (sy - SW.sy);
@@ -10579,7 +10964,7 @@
     if (!r || r.height <= 0 || r.bottom < vh * 0.2 || r.top > vh * 0.8) {
       var hit = null;
       try { hit = document.elementFromPoint(vw / 2, vh / 2); } catch (e) { hit = null; }
-      var art = hit && hit.closest ? hit.closest('article') : null;
+      var art = postOf(hit);
       SW.el = art && !art.closest('[' + HIDDEN + '],[data-detox-veil]') ? art : null;
       r = SW.el ? SW.el.getBoundingClientRect() : null;
     }
@@ -10591,7 +10976,7 @@
     SW.shown = S.shownAgain || 0;
     SW.kept = S.keptCount || 0;
   }
-  if (S.site === 'instagram') setInterval(function () { try { shiftWatch(); } catch (e) { /* diagnostics only */ } }, 250);
+  if (S.site === 'instagram' || (S.site === 'facebook' && R().holdPost)) setInterval(function () { try { shiftWatch(); } catch (e) { /* diagnostics only */ } }, 250);
 
   // ---- Instagram: back to where you were on the feed
   // Coming back from a profile (or a post, or stories) showed the top of the feed (Yali on 361).
@@ -10602,20 +10987,23 @@
   // that post where it was on the screen as soon as it's on the page (checked every 100 ms, for up
   // to 8 s, then kept there for 1.5 s while the feed settles). Touching the screen stops it: you've
   // started from where you are. Near the top (under 150 px) there's nothing to put back.
+  // On Facebook too since 721. Its posts have no addresses to know them by, but it keeps the feed's
+  // screen while another one shows: the post itself is remembered.
   function noteSpot() {
     if (S.lastPage !== 'home' || document.hidden) return;
     var sy = window.scrollY || 0, vh = window.innerHeight || 800, vw = window.innerWidth || 390;
     if (sy < 150) { BACK.spot = null; return; }
     var hit = null;
     try { hit = document.elementFromPoint(vw / 2, vh * 0.4); } catch (e) { hit = null; }
-    var art = hit && hit.closest ? hit.closest('article') : null;
+    var art = postOf(hit), fb = S.site === 'facebook';
     if (!art || art.closest('[' + HIDDEN + '],[data-detox-veil]')) return;
     var key = itemKey(art);
-    if (!key || key.charAt(0) !== '/') return;
-    BACK.spot = { key: key, top: art.getBoundingClientRect().top, y: sy, at: Date.now() };
+    if (!key || (!fb && key.charAt(0) !== '/')) return;
+    BACK.spot = { key: key, el: fb ? art : null, top: art.getBoundingClientRect().top, y: sy, at: Date.now() };
   }
 
-  function backFind(key) {
+  function backFind(key, el) {
+    if (S.site === 'facebook') return holdUsable(el) ? el : null;
     var links = qsa('article a[href]');
     for (var i = 0; i < links.length; i++) {
       if (links[i].getAttribute('href') !== key) continue;
@@ -10641,7 +11029,7 @@
     if (S.lastPage !== 'home') { backStop('left the feed'); return; }
     if (run.okAt && now - run.okAt > 1500) { backStop(null); return; }   // placed, and it stayed there
     if (now - run.t0 > 8000) { backStop(run.okAt ? null : 'the post never came back'); return; }
-    var el = backFind(run.spot.key);
+    var el = backFind(run.spot.key, run.spot.el);
     var r = el && el.getBoundingClientRect();
     if (!r || r.height <= 0) return;
     var off = r.top - run.spot.top;
@@ -10679,10 +11067,10 @@
   // by the same amount before the screen is drawn (after each change to the page, and each frame).
   // Scrolling, yours or a script's, doesn't change a post's place in the page, so it's left alone;
   // a script scroll that already made up for the change counts against it ("holdPost" in the
-  // filters, Instagram's home feed only; not at the very top, nor while the app is putting you
-  // back where you were).
+  // filters, the home feed only; not at the very top, nor while the app is putting you back where
+  // you were). On Facebook too since 721: it empties and removes posts far above the screen as you go.
   function holdOn() {
-    return S.site === 'instagram' && !cfg.mini && !!R().holdPost && S.lastPage === 'home' && !document.hidden;
+    return S.site !== 'youtube' && !cfg.mini && !!R().holdPost && S.lastPage === 'home' && !document.hidden;
   }
 
   function holdUsable(el) {
@@ -10694,7 +11082,7 @@
     for (var i = 0; i < spots.length; i++) {
       var hit = null;
       try { hit = document.elementFromPoint(vw / 2, vh * spots[i]); } catch (e) { hit = null; }
-      var art = hit && hit.closest ? hit.closest('article') : null;
+      var art = postOf(hit);
       if (holdUsable(art) && art.getBoundingClientRect().height > 0) return art;
     }
     return null;
@@ -10716,7 +11104,7 @@
         HOLD.count++;
         HOLD.total += Math.abs(fix);
         if (Math.abs(fix) >= 100) {
-          var h1 = se ? se.scrollHeight : 0, n1 = document.getElementsByTagName('article').length;
+          var h1 = se ? se.scrollHeight : 0, n1 = postCount();
           HOLD.log.push(sgTime() + ' ' + (fix > 0 ? '+' : '') + Math.round(fix) + ' (page ' + Math.round(h0) + ' -> ' + Math.round(h1) +
             ' tall, ' + n0 + ' -> ' + n1 + ' posts' + (endSettle.touching ? ', finger down' : '') + ')');
           if (HOLD.log.length > 10) HOLD.log.shift();
@@ -10743,7 +11131,7 @@
     HOLD.key = key && key.charAt(0) === '/' ? key : '';
     HOLD.y = r ? r.top + sy : 0;
     HOLD.h = se ? se.scrollHeight : 0;
-    HOLD.n = document.getElementsByTagName('article').length;
+    HOLD.n = postCount();
     HOLD.scripted = 0;
   }
 
@@ -10758,6 +11146,7 @@
   // a scroll, a change to the page, a video or a picture loading wakes it, and it goes back to
   // sleep 1.5 s after the last of those; a single check a second stays while you're on the feed.
   // Never on other pages, nor while Instagram isn't the site you're on.
+  var HOLD_SITE = !cfg.mini && (S.site === 'instagram' || (S.site === 'facebook' && !!(R().holdPost || R().closeItems)));
   function holdLoopOK() {
     return holdOn() && !S.away;
   }
@@ -10781,10 +11170,10 @@
 
   function activity() {
     ACT.at = Date.now();
-    if (S.site === 'instagram' && !cfg.mini) holdWake();
+    if (HOLD_SITE) holdWake();
   }
 
-  if (S.site === 'instagram' && !cfg.mini) {
+  if (HOLD_SITE) {
     holdWake();
     setInterval(function () { if (!HOLD.raf && holdLoopOK()) holdSafe(); }, 1000);
     window.addEventListener('scroll', activity, { passive: true });
@@ -10804,6 +11193,7 @@
       new MutationObserver(function (records) {
         for (var i = 0; i < records.length; i++) {
           var t = records[i].target, id = (t && t.id) || '';
+          if (t && t.hasAttribute && t.hasAttribute(SHUT)) { fbKeepShut(t); continue; }
           if (id.indexOf('detox-') !== 0 && !(t.closest && t.closest('[id^="detox-"]'))) { activity(); return; }
         }
       }).observe(document.documentElement, { attributes: true, attributeFilter: ['style'], subtree: true });
@@ -10813,7 +11203,7 @@
   window.addEventListener('touchstart', function () {
     endSettle.touching = true;
     clearTimeout(endSettle.timer);
-    if (S.site === 'instagram') {
+    if (HOLD_SITE) {
       if (BACK.run) backStop('you touched the screen');
       else try { noteSpot(); } catch (e) { /* ignore */ }
     }

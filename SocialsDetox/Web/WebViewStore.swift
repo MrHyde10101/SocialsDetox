@@ -139,6 +139,9 @@ final class WebViewStore: NSObject, ObservableObject {
     private var lastNativeRedirect: (url: URL, time: Date)?
     private let selection = UISelectionFeedbackGenerator()
     private(set) var activeSite: Site?
+    /// This launch's name, for the pages: Instagram's and Facebook's sound starts off in each launch
+    /// and stays as you set it until the next one (detox.js, `SND`; Yali, Dec 26). Since 721.
+    private(set) var launchID = UUID().uuidString
     private var videoFullscreen = false
     /// the page whose video is fullscreen, and the window WebKit shows it in, once it's been seen
     private weak var fullscreenView: WKWebView?
@@ -217,7 +220,15 @@ final class WebViewStore: NSObject, ObservableObject {
     private func extras(for site: Site, sheet: Bool = false, share: Bool = false) -> String {
         let zoom = site == .facebook ? Self.facebookZoom : 1
         let bottom = Self.bottomInset / zoom
-        return "{\"insetBottom\": \(Int(bottom.rounded())), \"sheet\": \(sheet), \"share\": \(share)}"
+        return "{\"insetBottom\": \(Int(bottom.rounded())), \"sheet\": \(sheet), \"share\": \(share), \"launch\": \"\(launchID)\"}"
+    }
+
+    /// iOS had closed the app by itself in the background and you came back: for you that's no new
+    /// launch, so the pages get the earlier one's name. Called before any page loads.
+    func continueLaunch(_ id: String) {
+        guard !id.isEmpty, id != launchID else { return }
+        launchID = id
+        for entry in allViews { installScripts(in: entry) }
     }
 
     private static var bottomInset: CGFloat {
@@ -1455,13 +1466,17 @@ final class WebViewStore: NSObject, ObservableObject {
         return "Filters are up to date (v\(filters.version))"
     }
 
+    private func installScripts(in entry: (site: Site, view: WKWebView, mini: Bool)) {
+        let controller = entry.view.configuration.userContentController
+        controller.removeAllUserScripts()
+        for script in filters.userScripts(site: entry.site, prefsJSON: prefs.json, extraJSON: extras(for: entry.site), mini: entry.mini) {
+            controller.addUserScript(script)
+        }
+    }
+
     private func reinstallScripts() {
         for entry in allViews {
-            let controller = entry.view.configuration.userContentController
-            controller.removeAllUserScripts()
-            for script in filters.userScripts(site: entry.site, prefsJSON: prefs.json, extraJSON: extras(for: entry.site), mini: entry.mini) {
-                controller.addUserScript(script)
-            }
+            installScripts(in: entry)
             if !entry.mini && entry.view !== miniView {
                 run("window.__detox && window.__detox.update && window.__detox.update(\(filters.rulesJSON), \(prefs.json));", in: entry.view)
             } else {
