@@ -16,7 +16,7 @@ object Extras {
     }
 
     fun extraHolders(a: MainActivity): List<MainActivity.Holder> =
-        listOfNotNull(CommentsSheet.holder, MiniPlayer.holder, MiniPlayer.parked)
+        listOfNotNull(CommentsSheet.holder, MiniPlayer.holder) + MiniPlayer.under
 
     fun message(a: MainActivity, h: MainActivity.Holder, type: String, body: JSONObject): Boolean {
         if (CommentsSheet.message(a, h, type, body)) return true

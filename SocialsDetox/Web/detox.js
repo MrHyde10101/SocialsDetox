@@ -7,6 +7,7 @@
 (function () {
   'use strict';
   if (window.__detox) return;
+  if (location.pathname === '/detox-spare') return;   // the app's empty page, waiting for the next video
 
   var cfg = window.__detoxConfig || {};
   var HIDDEN = 'data-detox-hidden';
@@ -46,6 +47,8 @@
   // Video fullscreen, as last told to the app (see "video fullscreen" below). Declared here because
   // foregrounded() reads it in the separate mini page too, which never gets that far.
   var FS = { on: false, at: 0, seen: false, video: null, resetAt: 0, tries: 0, own: false, timer: null, wait: null, log: [] };
+  // A YouTube video opening over the page it was tapped on (see "a video opens over the page").
+  var OV = { start: null, opened: 0, inside: 0, last: 0, said: '', log: [] };
   function vl(msg) {
     if (S.site !== 'youtube') return;
     vlog.push(new Date().toISOString().slice(11, 23) + ' ' + msg);
@@ -3074,6 +3077,7 @@
         }
         line('comment translation: ' + trDescribe());
         line('playback in feeds: ' + nfpDescribe());
+        line('videos open over the page: ' + safe(ovDescribe));
         line('autoplay next video: ' + safe(apDescribe));
         line('player once its video has ended: ' + safe(peDescribe));
         line('captions drawn by iOS: ' + safe(ctDescribe));
@@ -3360,8 +3364,8 @@
   }
 
   function enterMini() {
-    var v = mainVideo();
-    if (!v) return 'none';
+    var v = mainVideo(), starting = !!OV.start;
+    if (!v && !starting) return 'none';   // (still loading: its video is taken up below, once it's there)
     exitMini();
     var st = document.createElement('style');
     st.id = 'detox-mini-mode';
@@ -3370,15 +3374,16 @@
     document.documentElement.classList.add('detox-mini');
     var state = { style: st, video: null, saved: [], timer: null };
     miniMode = state;
-    S.miniPaused = !!v.paused;   // a paused video stays paused in the mini player
-    adoptMiniVideo(v);
+    S.miniPaused = !!v && !!v.paused && !starting;   // a paused video stays paused in the mini player
+    if (v) adoptMiniVideo(v);
     state.timer = setInterval(function () {
       var cur = mainVideo();
       if (cur && cur !== state.video) adoptMiniVideo(cur);
-      var vid = state.video;
-      if (!vid) return;
       // whatever YouTube rewrote in the meantime goes back
       if (!state.style.isConnected) (document.head || document.documentElement).appendChild(state.style);
+      var vid = state.video;
+      if (!vid) return;
+      if (!state.told && !vid.paused && vid.currentTime > 0) { state.told = true; post({ type: 'miniPlaying' }); }
       if (!vid.hasAttribute('data-detox-mini')) vid.setAttribute('data-detox-mini', '1');
       if (!document.documentElement.classList.contains('detox-mini')) document.documentElement.classList.add('detox-mini');
       fitMiniVideo(vid);
@@ -3404,6 +3409,169 @@
     return 'ok';
   }
 
+  // ---- A video opens over the page you tapped it on (since 731)
+  // Yali, Dec 27: "when I first open it and I click on a video and then immediately throw it back to
+  // the mini player, the home screen reloads and I get new recommendations ... I would like it to be
+  // over the home screen." YouTube's site turns the page you're on into the video's page, so home was
+  // gone, and minimizing had to load a new one. Now a tap on a video on any page that isn't a video's
+  // (home, subscriptions, a channel, search) goes to the app ("openVideo"), which opens it in a page
+  // of its own over this one; this one stays as it is underneath. A video tapped on a video's page
+  // (the list under it) opens in place, as before.
+  // Only where the app says it can (cfg.openOver). Filters: "youtube": {"openOver": true}; absent = off.
+  function ovOn() {
+    return S.site === 'youtube' && !cfg.mini && !cfg.sheet && cfg.openOver === true && !!R().openOver;
+  }
+  function ovNote(msg) {
+    OV.log.push(new Date().toTimeString().slice(0, 8) + ' ' + msg);
+    if (OV.log.length > 8) OV.log.shift();
+    vl('video over the page: ' + msg);
+  }
+
+  // the video a link opens (a Short: the video page it's redirected to), or null
+  function ovTarget(href) {
+    var u;
+    try { u = new URL(redirectTarget(href) || href, location.href); } catch (e) { return null; }
+    if (u.origin !== location.origin || !/^\/watch/.test(u.pathname)) return null;
+    var id = u.searchParams.get('v');
+    return id && /^[\w-]{5,20}$/.test(id) ? { id: id, url: u.href } : null;
+  }
+
+  // The tapped video's title and picture, shown by the app while its page loads: from the biggest
+  // box around the link that's still about this video alone.
+  function ovTile(a, id) {
+    var out = { title: '', image: '' };
+    for (var el = a, i = 0; el && el !== document.body && i < 8; el = el.parentElement, i++) {
+      var links = qsa('a[href*="/watch?"], a[href*="/shorts/"]', el), other = false;
+      for (var k = 0; k < links.length && k < 12 && !other; k++) {
+        var t = ovTarget(links[k].getAttribute('href'));
+        other = !!t && t.id !== id;
+      }
+      if (other) break;
+      if (!out.title) {
+        var h = el.querySelector('h1, h2, h3, h4, [role="heading"]');
+        if (h) out.title = norm(h.textContent).slice(0, 200);
+      }
+      if (!out.image) {
+        var pics = qsa('img', el);
+        for (var p = 0; p < pics.length && !out.image; p++) {
+          var src = pics[p].currentSrc || pics[p].src || '';
+          if (/^https:\/\/[\w.-]+\.ytimg\.com\/(vi|vi_webp|an_webp)\//.test(src)) out.image = src;
+        }
+      }
+      if (out.title && out.image) break;
+    }
+    return out;
+  }
+
+  // a tap on a link: true if the app opens it over this page
+  function ovTap(href, a) {
+    if (!href || !ovOn() || /^\/watch/.test(location.pathname)) return false;
+    var t = ovTarget(href);
+    if (!t) return false;
+    var now = Date.now();
+    if (now - OV.last < 700) return true;   // a double tap: once
+    OV.last = now;
+    OV.opened++;
+    var tile = {};
+    try { tile = ovTile(a, t.id); } catch (e) { noteError('openOver', e); }
+    ovNote(t.id + ' opened from ' + pageOf(location.pathname));
+    post({ type: 'openVideo', id: t.id, url: t.url, title: tile.title || '', image: tile.image || '' });
+    return true;
+  }
+
+  // The new page: its video plays, with sound, as if you had tapped it here. (On a page that has
+  // just loaded YouTube may wait for a tap, or play silently: only its own page had your tap.)
+  // Until it has played for a second, or you pause it, go elsewhere, or 25 s have passed.
+  // Meanwhile the app shows the video's picture and title over the page; "videoUp" takes that away:
+  // the video plays, or the page has been up for a while without it.
+  var OV_PLAY = '.ytp-large-play-button, .ytp-cued-thumbnail-overlay button, .ytmCuedOverlayPlayButton, button[class*="large-play-button"], button[class*="CuedOverlay"]';
+  function ovStart() {
+    if (!ovOn() || !/^\/watch/.test(location.pathname) || !watchId()) return;
+    var type = '';
+    try {
+      var nav = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+      type = nav && nav.type ? nav.type : ['navigate', 'reload', 'back_forward'][performance.navigation.type];
+    } catch (e) { /* as a plain load */ }
+    if (type === 'back_forward' || type === 'reload') return;
+    var st = OV.start = { id: watchId(), at: Date.now(), tries: 0, triedAt: 0, seenAt: 0, playAt: 0, upAt: 0, shown: false, timer: 0 };
+    st.timer = setInterval(function () { try { ovTick(st); } catch (e) { noteError('openOver', e); } }, 100);
+  }
+  function ovUp(st, how) {
+    if (st.shown) return;
+    st.shown = true;
+    OV.said = how + ' after ' + ((Date.now() - st.at) / 1000).toFixed(1) + ' s';
+    ovNote('page shown: ' + OV.said);
+    post({ type: 'videoUp' });
+  }
+  function ovDone(how) {
+    var st = OV.start;
+    if (!st) return;
+    OV.start = null;
+    clearInterval(st.timer);
+    ovUp(st, how);
+    ovNote('start over: ' + how + (st.tries ? ', asked to play ' + st.tries + 'x' : ''));
+    var v = mainVideo();
+    if (miniMode && (!v || v.paused)) {   // the mini player shows it as it is: not playing
+      S.miniPaused = true;
+      post({ type: 'miniPlaying' });
+      post({ type: 'miniState', paused: true });
+    }
+  }
+  function ovTick(st) {
+    if (OV.start !== st) { clearInterval(st.timer); return; }
+    var now = Date.now(), v = mainVideo();
+    if (S.closed) return ovDone('closed');
+    if (watchId() !== st.id) return ovDone('another page');
+    // another site in the app: it starts there only if videos are to play on there (Settings)
+    if ((S.awayAt || 0) >= st.at && !S.prefs.pip) return ovDone('you went to another site');
+    if (now - st.at > 25000) return ovDone('gave up');
+    if (S.inBackground) return;
+    if (SLOP.wcover) return ovDone('covered (AI slop)');
+    if (document.querySelector('.ad-showing, .ad-interrupting')) return;   // the ad shield's
+    if (v && !v.paused && v.currentTime > 0) {
+      if (!st.playAt) st.playAt = now;
+      var player = document.getElementById('movie_player');
+      if (v.muted) {
+        try { if (player && typeof player.unMute === 'function') player.unMute(); } catch (e) { /* ignore */ }
+        if (v.muted) v.muted = false;
+      }
+      ovUp(st, 'playing');
+      if (now - st.playAt > 1000 && !v.muted) ovDone('playing');
+      return;
+    }
+    if (v && v.ended) return ovDone('ended');
+    // it has played and you paused it (a tap just before), or its button in the mini player or the
+    // lock screen's did: it stays paused
+    if (st.playAt && v && v.paused && now - (BGP.touchAt || 0) < 1500) return ovDone('you paused it');
+    if ((miniMode && S.miniPaused) || (S.remoteAt || 0) > st.at) return ovDone('you paused it');
+    if (!st.upAt) {
+      var hs = qsa('h1, h2');
+      for (var i = 0; i < hs.length && i < 10; i++) {
+        var r = hs[i].getBoundingClientRect();
+        if (r.height > 0 && r.top > 100 && norm(hs[i].textContent)) { st.upAt = now; break; }
+      }
+    } else if (now - st.upAt > 1500) ovUp(st, 'page there, video not playing yet');
+    if (!v) return;
+    if (!st.seenAt) st.seenAt = now;
+    // (loaded and waiting: asked to play almost at once; not even loading: YouTube gets a moment more)
+    if (now - st.seenAt < (v.readyState >= 2 ? 150 : 600) || now - st.triedAt < 900) return;
+    st.triedAt = now;
+    st.tries++;
+    if (v.readyState >= 2) { resume(v, 'opened'); return; }
+    // not even loading: YouTube's player is asked, then its own play button
+    var mp = document.getElementById('movie_player');
+    if (st.tries % 2 && mp && typeof mp.playVideo === 'function') { mp.playVideo(); return; }
+    var b = v.closest('#player-container-id, .html5-video-player') || document;
+    b = b.querySelector(OV_PLAY);
+    if (b && b.getClientRects().length) b.click(); else resume(v, 'opened');
+  }
+
+  function ovDescribe() {
+    if (!ovOn()) return 'off' + (cfg.openOver ? ' (filters)' : ' (not in this app)');
+    return 'on; opened from this page ' + OV.opened + 'x, inside it (not a link the app caught) ' + OV.inside + 'x' +
+      (OV.start ? '; starting now' : '') + (OV.said ? '; this page: ' + OV.said : '') + (OV.log.length ? '; latest: ' + OV.log.join(' | ') : '');
+  }
+
   // ---- Shrinking a playing video into the mini player
   function watchId() {
     try { return new URLSearchParams(location.search).get('v'); } catch (e) { return null; }
@@ -3417,7 +3585,8 @@
     if (!v || !id) return false;
     var time = v.currentTime || 0;
     if (swap) {
-      post({ type: 'minimize', id: id, time: time, swap: true, paused: !!v.paused });
+      var loading = !!OV.start && !!v.paused;   // opened a moment ago, not playing yet: it will be
+      post({ type: 'minimize', id: id, time: time, swap: true, paused: !!v.paused && !loading, loading: loading });
       return true;
     }
     asApp('pause', function () { try { v.pause(); } catch (e) { /* ignore */ } });
@@ -3425,10 +3594,12 @@
     return true;
   }
 
-  // swiping back from a playing video shrinks it instead (from a paused one: plain back)
-  function minimizeOrBack() {
+  // swiping back from a playing video shrinks it instead (from a paused one: plain back; with
+  // nothing to go back to in this page, canBack false, it closes over the page it was opened from)
+  function minimizeOrBack(canBack) {
     var v = mainVideo();
     if (S.prefs.miniPlayer && /^\/watch/.test(location.pathname) && v && !v.paused && minimizeNow(true)) return 'mini';
+    if (canBack === false && cfg.openOver) { ovDone('closed'); post({ type: 'closeVideo' }); return 'close'; }
     if (history.length > 1) history.back(); else location.assign('/');
     return 'back';
   }
@@ -10839,6 +11010,10 @@
         if (target && target.origin === location.origin) {
           if (swipeLocked(location.pathname, target.pathname)) { location.replace(location.href); return; }
           if (redirect(target.href, name === 'replaceState')) return;
+          if (name === 'pushState' && ovOn() && /^\/watch/.test(target.pathname) && !/^\/watch/.test(location.pathname)) {
+            OV.inside++;
+            ovNote('a video opened inside ' + pageOf(location.pathname) + ', not over it');
+          }
           leavingWatch(location.pathname, target.pathname, S.watchId);
         }
       }
@@ -10889,6 +11064,12 @@
       post({ type: 'expandMini' });
       return;
     }
+    // any other video: over this page, which stays as it is underneath (since 731)
+    if (ovTap(href, a)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
     if (!href || !redirectTarget(href)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -10897,6 +11078,7 @@
 
   installStyle();
   changed();
+  ovStart();
   new MutationObserver(function (records) {
     try { quickScan(records); } catch (e) { /* never break the page */ }
     if (S.site === 'facebook' && FBL.ended) try { flQuick(records); } catch (e) { noteError('post limit', e); }

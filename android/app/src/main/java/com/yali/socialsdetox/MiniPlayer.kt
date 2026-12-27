@@ -1,7 +1,9 @@
 package com.yali.socialsdetox
 
 import android.annotation.SuppressLint
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -12,7 +14,9 @@ import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.TextView
 import org.json.JSONObject
 import kotlin.math.abs
 
@@ -21,6 +25,10 @@ import kotlin.math.abs
  * Pulling a playing video down, or Back on it: the video page itself shrinks into the corner
  * (nothing reloads) and the page you came from takes its place. Tap it to make it big again,
  * drag it around, throw it down to close it.
+ *
+ * And YouTube videos over the page they were tapped on (the iPhone app's openVideo, since 731): a
+ * tapped video gets a page of its own, and the page you were on stays as it was underneath, so
+ * pulling the video down (or Back) shows it again with nothing reloaded.
  */
 object MiniPlayer {
     private class State(val videoId: String, val swapped: Boolean) {
@@ -30,8 +38,12 @@ object MiniPlayer {
 
     /** The page shown in the mini player. */
     var holder: MainActivity.Holder? = null; private set
-    /** The browse page kept behind a video made big again (Back returns to it with nothing reloaded). */
-    var parked: MainActivity.Holder? = null; private set
+    /** YouTube's pages under the one showing, the one right under it last. */
+    val under = ArrayList<MainActivity.Holder>()
+    /** The picture and title over a video's page while it loads. */
+    private var opening: View? = null
+    private var openingToken = 0
+    private var openedOver = 0
     private var state: State? = null
     private var controls: FrameLayout? = null
     private var playIcon: ImageView? = null
@@ -55,7 +67,7 @@ object MiniPlayer {
             if (type == "miniState") showPaused(body.optBoolean("paused"))
             return true
         }
-        if (h === parked) {
+        if (isUnder(h)) {
             if (type == "page") h.page = body.optString("page")
             return true
         }
@@ -68,11 +80,11 @@ object MiniPlayer {
             }
             "watching" -> { close(a); return true }
             "expandMini" -> { if (state != null) expand(a); return true }
-            "page" -> {
-                // left the video page you came back to: the page parked behind it isn't needed
-                if (body.optString("page") != "watch") releaseParked(a)
-                return false
-            }
+            "openVideo" -> { openVideo(a, body.optString("url"), body.optString("title"), body.optString("image")); return true }
+            "videoUp" -> { endOpening(a); return true }
+            "closeVideo" -> { closeVideo(a); return true }
+            // YouTube's Home, from a page over your home page: that one, as you left it
+            "page" -> return body.optString("page") == "home" && returnHome(a)
         }
         return false
     }
@@ -95,14 +107,12 @@ object MiniPlayer {
 
     private fun swap(a: MainActivity, id: String, paused: Boolean) {
         val player = a.holders[Site.YOUTUBE] ?: return
+        endOpening(a)
         if (state != null) close(a)
-        val browse = parked?.also { parked = null } ?: a.makeHolder(Site.YOUTUBE, MainActivity.Role.SITE).also {
+        val browse = popUnder() ?: a.makeHolder(Site.YOUTUBE, MainActivity.Role.SITE).also {
             it.web.loadUrl(browseUrl(player.web) ?: Site.YOUTUBE.homeUrl)
         }
-        a.addSiteView(browse)
-        browse.refresh.visibility = if (a.activeSite == Site.YOUTUBE && !a.chooserShowing) View.VISIBLE else View.INVISIBLE
-        browse.web.onResume()
-        a.holders[Site.YOUTUBE] = browse
+        surface(a, browse)
         holder = player
         player.refresh.isEnabled = false
         a.run(player.web, "window.__detox && window.__detox.enterMini && window.__detox.enterMini();")
@@ -113,6 +123,142 @@ object MiniPlayer {
         showControls(a)
         layout(a)
         syncMiniVideo(a)
+    }
+
+    // MARK: - Videos over the page they were tapped on
+
+    fun isUnder(h: MainActivity.Holder) = under.any { it === h }
+
+    private fun popUnder(): MainActivity.Holder? = if (under.isEmpty()) null else under.removeAt(under.size - 1)
+
+    private fun pushUnder(a: MainActivity, h: MainActivity.Holder) {
+        under.add(h)
+        // three pages at most; the first one, home as a rule, always stays
+        if (under.size > 3) drop(a, under.removeAt(1))
+    }
+
+    private fun drop(a: MainActivity, h: MainActivity.Holder) {
+        a.webArea.removeView(h.refresh)
+        runCatching { h.web.destroy() }
+    }
+
+    private fun shown(a: MainActivity) = a.activeSite == Site.YOUTUBE && !a.chooserShowing
+
+    /** A page from underneath (or a new one) is the one showing. */
+    private fun surface(a: MainActivity, h: MainActivity.Holder) {
+        a.addSiteView(h)
+        h.refresh.visibility = if (shown(a)) View.VISIBLE else View.INVISIBLE
+        h.web.onResume()
+        a.holders[Site.YOUTUBE] = h
+        a.run(h.web, "window.__detox && window.__detox.edgesAgain && window.__detox.edgesAgain();")
+    }
+
+    /** Can a link to a video open over the page showing? (Not over a video's page: that one goes on to it.) */
+    fun canOpenOver(a: MainActivity, url: String): Boolean {
+        val h = a.holders[Site.YOUTUBE] ?: return false
+        if (opening != null || h.page == "watch") return false
+        val uri = android.net.Uri.parse(url)
+        val path = uri.path ?: ""
+        return uri.host?.endsWith("youtu.be") == true || path.startsWith("/watch") || path.startsWith("/shorts/") || path.startsWith("/live/")
+    }
+
+    fun openVideo(a: MainActivity, url: String, title: String = "", image: String = "") {
+        val browse = a.holders[Site.YOUTUBE] ?: return
+        if (opening != null || Site.owner(android.net.Uri.parse(url).host ?: "") != Site.YOUTUBE) return
+        if (state != null) close(a)
+        val h = a.makeHolder(Site.YOUTUBE, MainActivity.Role.SITE)
+        pushUnder(a, browse)
+        a.addSiteView(h)                    // behind the page you're on, which goes once the video's is up
+        h.refresh.visibility = browse.refresh.visibility
+        h.refresh.isEnabled = false
+        a.holders[Site.YOUTUBE] = h
+        h.web.loadUrl(url)
+        openedOver++
+        a.note("video opened over the ${browse.page} page")
+        showOpening(a, title, image)
+    }
+
+    private fun showOpening(a: MainActivity, title: String, image: String) {
+        val night = (a.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val dark = Color.rgb(15, 15, 15)
+        val width = a.webArea.width
+        val box = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(if (night) dark else Color.WHITE)
+            isClickable = true
+            elevation = dp(a, 8f)
+        }
+        box.addView(View(a).apply { setBackgroundColor(dark) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(a, 48f).toInt()))
+        val picture = ImageView(a).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(Color.BLACK) }
+        val player = FrameLayout(a).apply {
+            addView(picture, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(ProgressBar(a), FrameLayout.LayoutParams(dp(a, 36f).toInt(), dp(a, 36f).toInt(), Gravity.CENTER))
+        }
+        box.addView(player, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, width * 9 / 16))
+        if (title.isNotEmpty()) box.addView(TextView(a).apply {
+            text = title
+            textSize = 18f
+            maxLines = 2
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(if (night) Color.WHITE else dark)
+            val pad = dp(a, 12f).toInt()
+            setPadding(pad, pad, pad, pad)
+        })
+        a.webArea.addView(box, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        opening = box
+        val token = ++openingToken
+        box.translationY = a.webArea.height.toFloat()
+        box.animate().translationY(0f).setDuration(240).start()
+        if (image.startsWith("https://")) Thread {
+            val bitmap = runCatching { java.net.URL(image).openStream().use { BitmapFactory.decodeStream(it) } }.getOrNull()
+            if (bitmap != null) a.main.post { if (opening === box) picture.setImageBitmap(bitmap) }
+        }.start()
+        a.main.postDelayed({ if (openingToken == token) endOpening(a) }, 9000)
+    }
+
+    /** The video's page is up (or the video was put away): the picture goes, and the page under it. */
+    private fun endOpening(a: MainActivity) {
+        val box = opening ?: return
+        opening = null
+        openingToken++
+        box.animate().cancel()
+        a.webArea.removeView(box)
+        under.lastOrNull()?.let {
+            it.refresh.visibility = View.INVISIBLE
+            it.web.onPause()
+        }
+    }
+
+    /** Back from a video that isn't playing: its page goes, the one under it is as you left it. */
+    fun closeVideo(a: MainActivity) {
+        endOpening(a)
+        val player = a.holders[Site.YOUTUBE] ?: return
+        val browse = popUnder()
+        if (browse == null) { player.web.loadUrl(Site.YOUTUBE.homeUrl); return }
+        surface(a, browse)
+        drop(a, player)
+        syncMiniVideo(a)
+    }
+
+    /** The page showing went to YouTube's home while your home page is still there underneath. */
+    private fun returnHome(a: MainActivity): Boolean {
+        val home = under.firstOrNull() ?: return false
+        if (home.page != "home") return false
+        endOpening(a)
+        val left = under.drop(1) + listOfNotNull(a.holders[Site.YOUTUBE])
+        under.clear()
+        surface(a, home)
+        left.forEach { drop(a, it) }
+        syncMiniVideo(a)
+        return true
+    }
+
+    fun releaseUnder(a: MainActivity) {
+        endOpening(a)
+        val pages = under.toList()
+        under.clear()
+        pages.forEach { drop(a, it) }
     }
 
     /** The video page is already going elsewhere: the video starts again in a separate mini page. */
@@ -147,8 +293,7 @@ object MiniPlayer {
             a.run(player.web, "window.__detox && window.__detox.exitMini && window.__detox.exitMini();")
             val browse = a.holders[Site.YOUTUBE]
             if (browse != null && browse !== player) {
-                releaseParked(a)
-                parked = browse
+                pushUnder(a, browse)
                 browse.refresh.visibility = View.INVISIBLE
             }
             fullSize(player)
@@ -184,13 +329,6 @@ object MiniPlayer {
             a.webArea.removeView(h.refresh)
             runCatching { h.web.destroy() }
         }
-    }
-
-    private fun releaseParked(a: MainActivity) {
-        val p = parked ?: return
-        parked = null
-        a.webArea.removeView(p.refresh)
-        runCatching { p.web.destroy() }
     }
 
     private fun fullSize(h: MainActivity.Holder) {
@@ -386,14 +524,16 @@ object MiniPlayer {
         // Back on a video page: a playing video shrinks into the mini player, a paused one goes back
         if (a.chooserShowing || a.activeSite != Site.YOUTUBE) return false
         val h = a.holders[Site.YOUTUBE] ?: return false
+        if (opening != null) { closeVideo(a); return true }   // still loading: back to where you were
         if (h.page != "watch") return false
-        a.evaluate(h.web, "window.__detox && window.__detox.minimize ? window.__detox.minimize() : ''") { result ->
+        a.evaluate(h.web, "window.__detox && window.__detox.minimize ? window.__detox.minimize(${h.web.canGoBack()}) : ''") { result ->
             if (result.isEmpty()) { if (h.web.canGoBack()) h.web.goBack() else a.showChooser() }
         }
         return true
     }
 
     fun siteShown(a: MainActivity, site: Site, previous: Site?) {
+        if (site != Site.YOUTUBE) endOpening(a)
         val h = holder ?: return
         if (site == Site.YOUTUBE) {
             a.run(h.web, "window.__detox && window.__detox.cameBack && window.__detox.cameBack();")
@@ -413,17 +553,19 @@ object MiniPlayer {
 
     fun viewDied(a: MainActivity, h: MainActivity.Holder) {
         if (h === holder) close(a)
-        if (h === parked) releaseParked(a)
+        if (under.removeAll { it === h }) drop(a, h)
     }
 
     fun diagnostics(): List<String> {
-        val st = state ?: return listOf("mini player: none (opened $opened)")
-        return listOf("mini player: video ${st.videoId}, ${if (st.swapped) "the video page itself" else "a separate page"}, started ${st.started}, paused ${st.paused}; parked page: ${parked != null}")
+        val pages = "videos over the page: opened ${openedOver}x; under the page showing: ${if (under.isEmpty()) "nothing" else under.joinToString(", ") { it.page }}"
+        val st = state ?: return listOf(pages, "mini player: none (opened $opened)")
+        return listOf(pages, "mini player: video ${st.videoId}, ${if (st.swapped) "the video page itself" else "a separate page"}, started ${st.started}, paused ${st.paused}")
     }
 
     fun reset() {
         holder = null
-        parked = null
+        under.clear()
+        opening = null
         state = null
         controls = null
     }

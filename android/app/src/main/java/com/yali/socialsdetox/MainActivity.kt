@@ -192,7 +192,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Extra values for the page script. */
     fun extras(sheet: Boolean = false, share: Boolean = false): String =
-        "{\"insetBottom\": 0, \"sheet\": $sheet, \"share\": $share, \"platform\": \"android\", \"launch\": \"$launchId\"}"
+        "{\"insetBottom\": 0, \"sheet\": $sheet, \"share\": $share, \"platform\": \"android\", \"openOver\": true, \"launch\": \"$launchId\"}"
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     fun makeHolder(site: Site, role: Role, share: Boolean = false): Holder {
@@ -338,6 +338,7 @@ class MainActivity : AppCompatActivity() {
 
     fun goHome(site: Site) {
         loaded.add(site)
+        if (site == Site.YOUTUBE) MiniPlayer.releaseUnder(this)   // a fresh home page, not the one underneath
         holders[site]?.web?.loadUrl(site.homeUrl)
     }
 
@@ -353,9 +354,12 @@ class MainActivity : AppCompatActivity() {
 
     /** Opens a link in the site it belongs to and switches to it. */
     fun open(url: String, site: Site) {
-        loaded.add(site)
-        holders[site]?.web?.loadUrl(url)
+        val isNew = loaded.add(site)
+        // a YouTube video: over the page you're on there, as if you had tapped it on it
+        val over = site == Site.YOUTUBE && !isNew && MiniPlayer.canOpenOver(this, url)
+        if (!over) holders[site]?.web?.loadUrl(url)
         show(site)
+        if (over) MiniPlayer.openVideo(this, url)
     }
 
     private fun openOutside(url: Uri) {
@@ -593,8 +597,9 @@ class MainActivity : AppCompatActivity() {
     /** A page's process ended (memory, a crash): a fresh view in its place, at home. */
     private fun replaceDeadView(h: Holder) {
         note("${h.site.title} page process ended (${h.role})")
-        if (h.role != Role.SITE) { Extras.viewDied(this, h); return }
+        if (h.role != Role.SITE || h === MiniPlayer.holder || MiniPlayer.isUnder(h)) { Extras.viewDied(this, h); return }
         if (holders[h.site] !== h) return
+        if (h.page == "watch" && MiniPlayer.under.isNotEmpty()) { MiniPlayer.closeVideo(this); return }
         val wasShown = h.refresh.visibility == View.VISIBLE
         webArea.removeView(h.refresh)
         runCatching { h.web.destroy() }

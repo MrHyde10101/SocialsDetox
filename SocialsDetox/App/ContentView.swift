@@ -28,7 +28,7 @@ struct ContentView: View {
                     // A site resting (Instagram or Facebook, a while after you left it) is out of the
                     // window: WebKit suspends it until it's opened again (build 451).
                     let owner = store
-                    WebViewContainer(webView: store.webView(for: s), resting: store.isResting(s), owns: { [weak owner] view in
+                    WebViewContainer(webView: store.webView(for: s), behind: store.webViewBehind(for: s), resting: store.isResting(s), owns: { [weak owner] view in
                         owner?.webView(for: s) === view
                     })
                         .ignoresSafeArea(.container, edges: edgeToEdge && !store.fitSafeArea.contains(s) ? [.bottom] : [])
@@ -45,18 +45,28 @@ struct ContentView: View {
 
                 // the loading cover until a site's first page is in, and over any page that's
                 // loading with nothing drawn yet; the loading bar under the clock (since 611)
-                if let s = current {
+                // (not while a video opens: its picture is up, over the page you were on)
+                if let s = current, s != .youtube || store.opening == nil {
                     PageLoadingView(loading: store.loading, site: s, ready: store.ready.contains(s))
+                }
+
+                // a tapped YouTube video on its way up over the page (since 731)
+                if current == .youtube, let video = store.opening {
+                    VideoOpeningView(video: video)
+                        .transition(.asymmetric(insertion: .move(edge: .bottom), removal: .opacity))
+                        .zIndex(1)
                 }
 
                 if current == .youtube, store.mini != nil {
                     MiniPlayerView()
                         .transition(.scale(scale: 0.6, anchor: .bottomTrailing).combined(with: .opacity))
+                        .zIndex(2)
                 }
 
                 if current == nil {
                     ChooserView(lastSite: lastSite, onChoose: open, onSettings: { showSettings = true })
                         .transition(.opacity)
+                        .zIndex(3)
                 }
             }
             // Instagram's comments over the feed (since 541): the video above keeps playing
@@ -245,6 +255,72 @@ struct PageLoadingView: View {
     }
 }
 
+/// A YouTube video you tapped, sliding up over the page it was on, as in YouTube's app: its picture
+/// and title where its page will have them, until that page has drawn (a second or two). It follows
+/// a finger pulling it down: let go past 70 pt and it goes to the mini player, where the video
+/// starts. A swipe in from the left edge closes it. Since 731.
+struct VideoOpeningView: View {
+    @EnvironmentObject private var store: WebViewStore
+    @Environment(\.colorScheme) private var colorScheme
+    let video: WebViewStore.VideoOpening
+    @State private var pull: CGFloat = 0
+
+    private static let dark = Color(red: 15 / 255, green: 15 / 255, blue: 15 / 255)
+
+    var body: some View {
+        GeometryReader { geo in
+            VStack(alignment: .leading, spacing: 0) {
+                Self.dark.frame(height: 48)          // YouTube's top bar
+                ZStack {
+                    Color.black
+                    if let image = video.image {
+                        AsyncImage(url: image) { picture in
+                            picture.resizable().scaledToFill()
+                        } placeholder: {
+                            Color.black
+                        }
+                    }
+                    ProgressView()
+                        .controlSize(.large)
+                        .tint(.white)
+                        .shadow(color: .black.opacity(0.5), radius: 6)
+                }
+                .frame(width: geo.size.width, height: geo.size.width * 9 / 16)
+                .clipped()
+                if !video.title.isEmpty {
+                    Text(video.title)
+                        .font(.system(size: 18, weight: .bold))
+                        .lineLimit(2)
+                        .padding(.horizontal, 12)
+                        .padding(.top, 12)
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(colorScheme == .dark ? Self.dark : Color.white)
+            .contentShape(Rectangle())
+            .offset(y: pull)
+            .gesture(
+                DragGesture(minimumDistance: 8, coordinateSpace: .global)
+                    .onChanged { value in
+                        pull = value.startLocation.x < 24 ? 0 : max(0, value.translation.height)
+                    }
+                    .onEnded { value in
+                        let across = value.translation.width, down = value.translation.height
+                        if value.startLocation.x < 24, across > 60, across > abs(down) {
+                            store.closeVideo("while it was loading")
+                        } else if down > 70, down > abs(across) {
+                            store.minimizeOpening()
+                        } else {
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { pull = 0 }
+                        }
+                    }
+            )
+        }
+        .ignoresSafeArea(.container, edges: .bottom)
+    }
+}
+
 private struct LoadingBar: View {
     let site: Site
     let progress: Double
@@ -279,6 +355,8 @@ private struct StatusBarStrip: View {
 /// went on over a white screen).
 struct WebViewContainer: UIViewRepresentable {
     let webView: WKWebView
+    /// A YouTube video's page, loading behind the page it was tapped on (since 731).
+    var behind: WKWebView? = nil
     /// Set for the mini player: the page keeps a phone-wide layout and is drawn scaled down.
     var designWidth: CGFloat? = nil
     /// Out of the window for now: a site you're not using, put to rest (WebKit suspends a web view
@@ -290,7 +368,7 @@ struct WebViewContainer: UIViewRepresentable {
         let host = WebHostView()
         host.backgroundColor = .clear
         host.designWidth = designWidth
-        if !resting, owns(webView) { host.attach(webView) }
+        if !resting, owns(webView) { host.attach(webView, behind: behind) }
         return host
     }
 
@@ -301,8 +379,8 @@ struct WebViewContainer: UIViewRepresentable {
         }
         if resting {
             if webView.superview === host { webView.removeFromSuperview() }
-        } else if webView.superview !== host, owns(webView) {
-            host.attach(webView)
+        } else if webView.superview !== host || host.behind !== behind, owns(webView) {
+            host.attach(webView, behind: behind)
         }
     }
 }
@@ -314,13 +392,24 @@ struct WebViewContainer: UIViewRepresentable {
 /// band at the top, through four tries at fixing it from inside the page.)
 final class WebHostView: UIView {
     var designWidth: CGFloat?
+    private(set) weak var behind: WKWebView?
 
-    func attach(_ webView: WKWebView) {
+    func attach(_ webView: WKWebView, behind: WKWebView? = nil) {
         // a web view that moved elsewhere (YouTube video ↔ mini player) leaves this holder
-        for old in subviews where old !== webView { old.removeFromSuperview() }
-        webView.removeFromSuperview()
-        webView.transform = .identity
-        addSubview(webView)
+        for old in subviews where old !== webView && old !== behind { old.removeFromSuperview() }
+        self.behind = behind
+        if let behind, behind.superview !== self {
+            behind.removeFromSuperview()
+            behind.transform = .identity
+            insertSubview(behind, at: 0)
+            place(behind)
+        }
+        if webView.superview !== self {
+            webView.removeFromSuperview()
+            webView.transform = .identity
+            addSubview(webView)
+        }
+        bringSubviewToFront(webView)
         place(webView)
     }
 

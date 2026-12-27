@@ -129,9 +129,40 @@ final class WebViewStore: NSObject, ObservableObject {
     static let restAfter: TimeInterval = 20
     private var views: [Site: WKWebView] = [:]
     private var miniView: WKWebView?
-    /// The YouTube page you were browsing, kept while a video is open full size again
-    /// (pulling the video down returns to it instantly).
-    private var parkedView: WKWebView?
+    /// YouTube's pages under the one showing, the one right under it last. A video opens in a page of
+    /// its own over the page you tapped it on, which stays as it was: pulling the video down, or back,
+    /// shows it again with nothing reloaded (Yali, Dec 27: "the home screen reloads and I get new
+    /// recommendations ... I would like it to be over the home screen"). Since 731; before that, only
+    /// the page behind a video made big again was kept.
+    private var underViews: [WKWebView] = []
+    /// pages under the top whose process iOS ended meanwhile: loaded again when they show
+    private var deadPages: Set<ObjectIdentifier> = []
+    /// A YouTube web view ready for the next video, so opening one doesn't wait for a new process.
+    private var spareView: WKWebView?
+    private var spareToken = 0
+    private static let sparePath = "/detox-spare"
+    /// A video on its way up over the page: its picture and title show until its page does.
+    struct VideoOpening: Equatable {
+        let videoID: String
+        let title: String
+        let image: URL?
+    }
+    @Published private(set) var opening: VideoOpening?
+    private var openingToken = 0
+    /// a video's page on its first load: no loading bar over it (the picture is there instead)
+    private weak var quietLoad: WKWebView?
+    /// The page the opening video slides up over: still the one drawn until the video's page has
+    /// something to show. That one loads right behind it (in the window, so it really runs).
+    private var slidingOver: WKWebView?
+    /// Each YouTube page's own colours and layout: a page only reports them when they change, so
+    /// they're put back when it shows again.
+    private struct PageLook {
+        var edges = EdgeColors()
+        var fit = false
+    }
+    private var looks: [ObjectIdentifier: PageLook] = [:]
+    /// for the diagnostics
+    private var openedOver = 0
     private var loaded: Set<Site> = []
     private var observations: [ObjectIdentifier: [NSKeyValueObservation]] = [:]
     private var refreshControls: [ObjectIdentifier: UIRefreshControl] = [:]
@@ -185,6 +216,7 @@ final class WebViewStore: NSObject, ObservableObject {
         center.addObserver(self, selector: #selector(appWillResignActive), name: UIApplication.willResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(appDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(appDidEnterBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        center.addObserver(self, selector: #selector(memoryShort), name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
         for name in [UIResponder.keyboardWillShowNotification, UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardWillHideNotification] {
             center.addObserver(self, selector: #selector(keyboardMoves(_:)), name: name, object: nil)
         }
@@ -220,7 +252,7 @@ final class WebViewStore: NSObject, ObservableObject {
     private func extras(for site: Site, sheet: Bool = false, share: Bool = false) -> String {
         let zoom = site == .facebook ? Self.facebookZoom : 1
         let bottom = Self.bottomInset / zoom
-        return "{\"insetBottom\": \(Int(bottom.rounded())), \"sheet\": \(sheet), \"share\": \(share), \"launch\": \"\(launchID)\"}"
+        return "{\"insetBottom\": \(Int(bottom.rounded())), \"sheet\": \(sheet), \"share\": \(share), \"openOver\": true, \"launch\": \"\(launchID)\"}"
     }
 
     /// iOS had closed the app by itself in the background and you came back: for you that's no new
@@ -305,6 +337,8 @@ final class WebViewStore: NSObject, ObservableObject {
         observations[id] = nil
         refreshControls[id] = nil
         pages[id] = nil
+        looks[id] = nil
+        deadPages.remove(id)
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "detox")
         webView.navigationDelegate = nil
         webView.uiDelegate = nil
@@ -402,7 +436,8 @@ final class WebViewStore: NSObject, ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 guard let self, self.audioToken == token else { return }
                 var pages = Array(self.views.values)
-                for extra in [self.miniView, self.parkedView, self.commentsView] {
+                pages += self.underViews
+                for extra in [self.miniView, self.commentsView] {
                     if let extra { pages.append(extra) }
                 }
                 for page in pages {
@@ -412,7 +447,16 @@ final class WebViewStore: NSObject, ObservableObject {
         }
     }
 
-    func webView(for site: Site) -> WKWebView { views[site]! }
+    /// The web view drawn for a site (while a video opens, still the page it was tapped on).
+    func webView(for site: Site) -> WKWebView {
+        if site == .youtube, let slidingOver { return slidingOver }
+        return views[site]!
+    }
+
+    /// The page of a video that's opening, loading behind the page still drawn.
+    func webViewBehind(for site: Site) -> WKWebView? {
+        site == .youtube && slidingOver != nil ? views[site] : nil
+    }
 
     func background(for site: Site) -> Color {
         Color(uiColor: backgrounds[site] ?? .systemBackground)
@@ -461,7 +505,7 @@ final class WebViewStore: NSObject, ObservableObject {
                 loading.hide(site)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
                     guard let self, self.loadToken[site, default: 0] == token,
-                          let view = self.views[site], view.isLoading else { return }
+                          let view = self.views[site], view.isLoading, view !== self.quietLoad else { return }
                     self.loadsShown += 1
                     self.loading.show(site, view.estimatedProgress)
                 }
@@ -585,14 +629,17 @@ final class WebViewStore: NSObject, ObservableObject {
     }
 
     private func site(of webView: WKWebView) -> Site? {
-        if webView === miniView || webView === parkedView { return .youtube }
+        if webView === miniView || isUnder(webView) { return .youtube }
         return views.first { $0.value === webView }?.key
     }
+
+    private func isUnder(_ webView: WKWebView) -> Bool { underViews.contains { $0 === webView } }
 
     /// Every live web view, and whether it runs the mini player page script.
     private var allViews: [(site: Site, view: WKWebView, mini: Bool)] {
         var all = views.map { (site: $0.key, view: $0.value, mini: false) }
-        if let parkedView { all.append((site: .youtube, view: parkedView, mini: false)) }
+        all += underViews.map { (site: .youtube, view: $0, mini: false) }
+        if let spareView { all.append((site: .youtube, view: spareView, mini: false)) }
         if let miniView { all.append((site: .youtube, view: miniView, mini: mini?.swapped != true)) }
         return all
     }
@@ -678,6 +725,7 @@ final class WebViewStore: NSObject, ObservableObject {
         updateMediaHold()
         if site != .youtube, previous == .youtube { note("switched to \(site.title): \(prefs.pip ? "a playing video plays on" : "video paused")") }
         checkAlive(site)
+        if site == .youtube { spareSoon(2) }
     }
 
     // MARK: - Resting (Instagram and Facebook out of the window while you're elsewhere)
@@ -706,6 +754,7 @@ final class WebViewStore: NSObject, ObservableObject {
 
     func goHome(_ site: Site) {
         loaded.insert(site)
+        if site == .youtube { endOpening(); releaseUnder() }   // a fresh home page, not the one underneath
         views[site]?.load(URLRequest(url: site.homeURL))
     }
 
@@ -731,8 +780,14 @@ final class WebViewStore: NSObject, ObservableObject {
 
     /// Opens a link that belongs to another site in that site's view and switches to it.
     func open(_ url: URL, in site: Site) {
-        loaded.insert(site)
-        views[site]?.load(URLRequest(url: url))
+        let isNew = loaded.insert(site).inserted
+        // a YouTube video: over the page you're on there, as if you had tapped it on it
+        if site == .youtube, !isNew, let id = Self.videoID(of: url), let page = views[site],
+           pages[ObjectIdentifier(page)] != "watch", opening == nil {
+            openVideo(url, id: id, title: "", image: Self.picture(of: id))
+        } else {
+            views[site]?.load(URLRequest(url: url))
+        }
         requestedSite = site
     }
 
@@ -800,7 +855,7 @@ final class WebViewStore: NSObject, ObservableObject {
         let dx = gesture.translation(in: window).x
         let vx = gesture.velocity(in: window).x
         guard dx > 60 || vx > 500 else { return }
-        run("window.__detox && window.__detox.minimize && window.__detox.minimize();", in: webView)
+        run("window.__detox && window.__detox.minimize && window.__detox.minimize(\(canGoBack(webView)));", in: webView)
     }
 
     /// Dragging the open dock back toward the edge (0 = fully open, positive = pushed right).
@@ -964,35 +1019,209 @@ final class WebViewStore: NSObject, ObservableObject {
     var miniDisplayView: WKWebView? { miniView }
 
     /// Pulling a video down: this very page moves into the mini player and the page you came
-    /// from takes its place. Nothing reloads, so the video never stops.
-    private func swapToMini(id: String, paused: Bool) {
+    /// from takes its place. Nothing reloads, so the video never stops, and the page is as you left
+    /// it. `started`: false for a video still loading.
+    private func swapToMini(id: String, paused: Bool, started: Bool = true) {
         guard let player = views[.youtube] else { return }
+        endOpening()
         if mini != nil { closeMini() }
         let browse: WKWebView
-        if let parked = parkedView {
-            browse = parked
-            parkedView = nil
+        let kept = underViews.popLast()
+        if let kept {
+            browse = kept
         } else {
             browse = makeWebView(site: .youtube)
             browse.load(URLRequest(url: Self.browseURL(before: player) ?? Site.youtube.homeURL))
         }
-        browse.isUserInteractionEnabled = true
-        browse.scrollView.scrollsToTop = activeSite == .youtube
         player.isUserInteractionEnabled = false
         player.scrollView.scrollsToTop = false
         run("window.__detox && window.__detox.enterMini && window.__detox.enterMini();", in: player)
         Self.fitToMini(player)
         miniView = player
         views[.youtube] = browse
-        viewGeneration += 1
-        loadViewSwapped(.youtube)
+        surface(browse)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        note("video moved into the mini player")
+        note("video moved into the mini player, over \(kept == nil ? "a new page (nothing was under it)" : "the page it was opened from")")
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-            mini = MiniPlayer(videoID: id, paused: paused, started: true, swapped: true)
+            mini = MiniPlayer(videoID: id, paused: paused, started: started, swapped: true)
         }
         syncMiniVideoID()
+        spareSoon(3)
     }
+
+    // MARK: - YouTube videos over the page they were tapped on (since 731)
+
+    /// Opens a video in a page of its own over the YouTube page showing, which stays as it is
+    /// underneath. Its picture and title slide up at once and stay until its page has drawn
+    /// (`VideoOpeningView`; "videoUp" from the page, or 9 s).
+    private func openVideo(_ url: URL, id: String, title: String, image: URL?) {
+        guard opening == nil, let browse = views[.youtube] else { return }
+        closeMini("another video opened")
+        let player = takeSpare(like: browse)
+        browse.scrollView.scrollsToTop = false
+        browse.isUserInteractionEnabled = false
+        underViews.append(browse)
+        // three pages at most under a video; the first one, home as a rule, always stays
+        if underViews.count > 3 { discard(underViews.remove(at: 1)) }
+        player.scrollView.scrollsToTop = activeSite == .youtube
+        // YouTube's top bar is dark on a video's page; the rest as the page under it, until it reports
+        looks[ObjectIdentifier(player)] = PageLook(
+            edges: EdgeColors(top: UIColor(red: 15 / 255, green: 15 / 255, blue: 15 / 255, alpha: 1), bottom: edges[.youtube]?.bottom))
+        slidingOver = browse
+        quietLoad = player
+        views[.youtube] = player
+        player.load(URLRequest(url: url))
+        loadViewSwapped(.youtube)
+        openedOver += 1
+        note("video \(id) opened over the \(pages[ObjectIdentifier(browse)] ?? "?") page")
+        openingToken += 1
+        let token = openingToken
+        viewGeneration += 1
+        withAnimation(.easeOut(duration: 0.26)) { opening = VideoOpening(videoID: id, title: title, image: image) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            guard let self, self.openingToken == token else { return }
+            self.showLook(of: player)       // the strip behind the clock, as the picture gets there
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 9) { [weak self] in
+            guard let self, self.openingToken == token, self.opening != nil else { return }
+            self.note("the video's page took more than 9 s")
+            self.endOpening()
+        }
+    }
+
+    /// The video's page shows itself now (or the video was put away): the picture over it goes, and
+    /// the page under it is no longer drawn.
+    private func endOpening() {
+        guard opening != nil || slidingOver != nil else { return }
+        openingToken += 1
+        slidingOver = nil
+        viewGeneration += 1
+        if let page = views[.youtube] { showLook(of: page) }
+        withAnimation(.easeOut(duration: 0.18)) { opening = nil }
+    }
+
+    /// Pulled down while still loading: into the mini player, where it starts.
+    func minimizeOpening() {
+        guard let video = opening else { return }
+        swapToMini(id: video.videoID, paused: false, started: false)
+    }
+
+    /// Back from a video that isn't playing: its page goes, the one under it is as you left it.
+    func closeVideo(_ why: String = "back") {
+        endOpening()
+        guard let player = views[.youtube] else { return }
+        guard let browse = underViews.popLast() else {
+            player.load(URLRequest(url: Site.youtube.homeURL))
+            return
+        }
+        note("video page closed (\(why))")
+        views[.youtube] = browse
+        discard(player)
+        surface(browse)
+        spareSoon(3)
+    }
+
+    /// The page showing went to YouTube's home (its Home tab, its logo) while your home page is still
+    /// there underneath: that one shows, as you left it.
+    private func returnHome() -> Bool {
+        guard let home = underViews.first, pages[ObjectIdentifier(home)] == "home",
+              !deadPages.contains(ObjectIdentifier(home)) else { return false }
+        endOpening()
+        let left = Array(underViews.dropFirst()) + [views[.youtube]].compactMap { $0 }
+        underViews = []
+        views[.youtube] = home
+        left.forEach { discard($0) }
+        surface(home)
+        note("back on the home page that was underneath")
+        return true
+    }
+
+    /// A page from underneath is the one showing again.
+    private func surface(_ page: WKWebView) {
+        page.isUserInteractionEnabled = true
+        page.scrollView.scrollsToTop = activeSite == .youtube
+        viewGeneration += 1
+        loadViewSwapped(.youtube)
+        showLook(of: page)
+        updateBackground(.youtube)
+        syncMiniVideoID()
+        if deadPages.remove(ObjectIdentifier(page)) != nil {
+            note("the page underneath had been closed by iOS: loading it again")
+            page.reload()
+        } else {
+            run("window.__detox && window.__detox.edgesAgain && window.__detox.edgesAgain();", in: page)
+        }
+    }
+
+    private func showLook(of page: WKWebView) {
+        guard page === views[.youtube], let look = looks[ObjectIdentifier(page)] else { return }
+        if edges[.youtube] != look.edges { edges[.youtube] = look.edges }
+        if look.fit != fitSafeArea.contains(.youtube) {
+            if look.fit { fitSafeArea.insert(.youtube) } else { fitSafeArea.remove(.youtube) }
+        }
+    }
+
+    /// Something in this page's own history to go back to?
+    private func canGoBack(_ webView: WKWebView) -> Bool {
+        guard let item = webView.backForwardList.backItem else { return false }
+        return item.url.scheme?.hasPrefix("http") == true && item.url.path != Self.sparePath
+    }
+
+    /// The web view for the next video: the spare one, or a new one. The size of the page it goes
+    /// over from the start (YouTube sizes its player as the page loads).
+    private func takeSpare(like page: WKWebView) -> WKWebView {
+        let view = spareView ?? makeWebView(site: .youtube)
+        spareView = nil
+        spareToken += 1
+        if page.bounds.width > 0 { view.frame = CGRect(origin: .zero, size: page.bounds.size) }
+        return view
+    }
+
+    /// Gets the next video's web view ready a moment from now (an empty page at YouTube's address, so
+    /// its process is up and belongs to YouTube), while YouTube is the site you're on.
+    private func spareSoon(_ delay: TimeInterval) {
+        spareToken += 1
+        let token = spareToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, self.spareToken == token, self.spareView == nil, self.opening == nil,
+                  self.activeSite == .youtube, !self.appInactive, let page = self.views[.youtube] else { return }
+            // (not while you watch one: the videos under it open in its own page)
+            if self.pages[ObjectIdentifier(page)] == "watch" { return }
+            if page.isLoading { self.spareSoon(2); return }     // the page you're looking at comes first
+            let view = self.makeWebView(site: .youtube)
+            if page.bounds.width > 0 { view.frame = CGRect(origin: .zero, size: page.bounds.size) }
+            view.loadHTMLString("<!DOCTYPE html><html><body></body></html>", baseURL: URL(string: "https://m.youtube.com\(Self.sparePath)"))
+            self.spareView = view
+        }
+    }
+
+    @objc private func memoryShort() {
+        spareToken += 1
+        if let spare = spareView {
+            spareView = nil
+            discard(spare)
+        }
+        note("iOS is short of memory")
+    }
+
+    /// The video a YouTube link opens (/watch?v=…, /shorts/…, /live/…, youtu.be/…), if any.
+    private static func videoID(of url: URL) -> String? {
+        guard Site.owner(of: url.host ?? "") == .youtube else { return nil }
+        let parts = url.path.split(separator: "/").map(String.init)
+        var id: String?
+        if url.host?.lowercased().hasSuffix("youtu.be") == true {
+            id = parts.first
+        } else if parts.first == "watch" {
+            id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "v" }?.value
+        } else if parts.count > 1, ["shorts", "live"].contains(parts[0]) {
+            id = parts[1]
+        }
+        guard let id, (5...20).contains(id.count),
+              id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }) else { return nil }
+        return id
+    }
+
+    private static func picture(of id: String) -> URL? { URL(string: "https://i.ytimg.com/vi/\(id)/mqdefault.jpg") }
 
     /// The page you browse knows which video sits in the mini player: tapping that same video
     /// there makes the mini player big again instead of starting the video over.
@@ -1039,9 +1268,11 @@ final class WebViewStore: NSObject, ObservableObject {
         if current.swapped, let player = miniView {
             // the video page comes back full size, exactly where it was
             run("window.__detox && window.__detox.exitMini && window.__detox.exitMini();", in: player)
+            endOpening()
             if let browse = views[.youtube] {
                 browse.scrollView.scrollsToTop = false
-                parkedView = browse
+                underViews.append(browse)
+                if underViews.count > 3 { discard(underViews.remove(at: 1)) }
             }
             player.isUserInteractionEnabled = true
             player.scrollView.scrollsToTop = activeSite == .youtube
@@ -1051,6 +1282,7 @@ final class WebViewStore: NSObject, ObservableObject {
             miniView = nil
             viewGeneration += 1
             loadViewSwapped(.youtube)
+            showLook(of: player)
             withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) { mini = nil }
             // once it's full size again: out of mini mode for sure, re-measured, video fitted; and
             // really on screen (if it isn't, the site views are laid out again so it's put back)
@@ -1075,6 +1307,10 @@ final class WebViewStore: NSObject, ObservableObject {
             guard let self else { return }
             let seconds = Int(Double(value) ?? 0)
             if let url = URL(string: "https://m.youtube.com/watch?v=\(current.videoID)&t=\(seconds)s") {
+                if self.opening == nil {
+                    self.openVideo(url, id: current.videoID, title: "", image: Self.picture(of: current.videoID))
+                    return                                      // (it closes the mini player)
+                }
                 self.unmuteAfterLoad = true
                 self.views[.youtube]?.load(URLRequest(url: url))
             }
@@ -1097,10 +1333,10 @@ final class WebViewStore: NSObject, ObservableObject {
     /// iOS took the finger away in the middle of dragging the mini player: it went back to its place.
     func miniDragCut() { note("mini player: a drag was cut short by iOS, put back") }
 
-    private func releaseParked() {
-        guard let parked = parkedView else { return }
-        parkedView = nil
-        discard(parked)
+    private func releaseUnder() {
+        let under = underViews
+        underViews = []
+        under.forEach { discard($0) }
     }
 
     func toggleMiniPlayback() {
@@ -1252,7 +1488,8 @@ final class WebViewStore: NSObject, ObservableObject {
             }
             if !playing {
                 self.closeMini()
-                self.releaseParked()
+                self.endOpening()
+                self.releaseUnder()
             }
             self.closeDock()
             if !keepCurrent && !(playing && self.activeSite == .youtube) {
@@ -1326,6 +1563,7 @@ final class WebViewStore: NSObject, ObservableObject {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.probe(site, attempt: 5) }
             default:
                 // still blank, or the page's process is gone
+                if site == .youtube, !self.underViews.isEmpty { self.closeVideo("blank"); return }
                 webView.load(URLRequest(url: site.homeURL))
             }
         }
@@ -1550,6 +1788,10 @@ final class WebViewStore: NSObject, ObservableObject {
         if let mini {
             lines.append("mini player: video \(mini.videoID), \(mini.swapped ? "the video page itself" : "a separate page"), started \(mini.started), paused \(mini.paused)")
         }
+        if current == .youtube {
+            let under = underViews.map { "\(pages[ObjectIdentifier($0)] ?? "?")\(deadPages.contains(ObjectIdentifier($0)) ? " (closed by iOS)" : "")" }
+            lines.append("videos over the page: opened \(openedOver)x; under the page showing: \(under.isEmpty ? "nothing" : under.joined(separator: ", ")); opening now \(opening != nil), spare page \(spareView == nil ? "no" : "ready")")
+        }
         let lingering = discarded.allObjects.count
         if lingering > 0 { lines.append("closed video pages still in memory: \(lingering)") }
         var targets: [(String, WKWebView)] = []
@@ -1716,13 +1958,23 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
             setVideoFullscreen(false)
             return
         }
+        // YouTube's pages report their colours and layout only when they change: kept for each
+        if type == "edges" || type == "layout", webView !== miniView, site(of: webView) == .youtube {
+            var look = looks[ObjectIdentifier(webView)] ?? PageLook()
+            if type == "layout" {
+                look.fit = body["fit"] as? Bool ?? false
+            } else if !webView.scrollView.isPastEdges {
+                look.edges = EdgeColors(top: UIColor(css: body["top"] as? String ?? ""), bottom: UIColor(css: body["bottom"] as? String ?? ""))
+            }
+            looks[ObjectIdentifier(webView)] = look
+        }
         if webView === miniView {
-            if type == "miniPlaying", mini != nil { mini?.started = true }
+            if type == "miniPlaying", mini != nil, mini?.started != true { mini?.started = true }
             // its video ended and stays there (autoplay next video off): the button shows "play"
             if type == "miniState", mini != nil { mini?.paused = body["paused"] as? Bool ?? false }
             return
         }
-        if webView === parkedView {
+        if isUnder(webView) {
             if type == "page" { pages[ObjectIdentifier(webView)] = body["page"] as? String ?? "" }
             return
         }
@@ -1765,10 +2017,24 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
         case "minimize":
             let id = body["id"] as? String ?? ""
             if body["swap"] as? Bool == true, webView === views[.youtube] {
-                swapToMini(id: id, paused: body["paused"] as? Bool ?? false)
+                swapToMini(id: id, paused: body["paused"] as? Bool ?? false, started: body["loading"] as? Bool != true)
             } else {
                 startMini(id: id, time: body["time"] as? Double ?? 0)
             }
+        case "openVideo":
+            // a video tapped on a YouTube page that isn't a video's: over it
+            guard site == .youtube, webView === views[.youtube],
+                  let link = body["url"] as? String, let url = URL(string: link), let id = Self.videoID(of: url) else { break }
+            let image = (body["image"] as? String).flatMap { $0.isEmpty ? nil : URL(string: $0) } ?? Self.picture(of: id)
+            openVideo(url, id: id, title: body["title"] as? String ?? "", image: image)
+        case "videoUp":
+            if site == .youtube, webView === views[.youtube], opening != nil {
+                blankToken[.youtube, default: 0] += 1       // it's up: no blank-page cover either
+                loading.setBlank(.youtube, false)
+                endOpening()
+            }
+        case "closeVideo":
+            if site == .youtube, webView === views[.youtube] { closeVideo() }
         case "watching":
             // a new video opened full size replaces the mini player (tapping the mini player's own
             // video on the page is caught before it opens: the "expandMini" message)
@@ -1782,8 +2048,8 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
             let page = body["page"] as? String ?? ""
             pages[ObjectIdentifier(webView)] = page
             applyPageBehaviour(webView, site: site, page: page)
-            // left the video page you came back to: the page parked behind it is no longer needed
-            if site == .youtube, page != "watch", webView === views[.youtube] { releaseParked() }
+            // YouTube's Home, from a page over your home page: that one, as you left it
+            if site == .youtube, page == "home", webView === views[.youtube] { _ = returnHome() }
         case "commentLangs":
             // which YouTube comments get "Translate to English"
             let langs = translator.languages(of: body["items"] as? [[String: Any]] ?? [])
@@ -1875,7 +2141,7 @@ extension WebViewStore: WKNavigationDelegate, WKUIDelegate {
         guard scheme == "http" || scheme == "https" else { return .cancel }
 
         let host = url.host?.lowercased() ?? ""
-        if webView === miniView || webView === parkedView {
+        if webView === miniView || isUnder(webView) {
             return site.allows(host: host) ? .allow : .cancel
         }
         if site.allows(host: host) {
@@ -1895,6 +2161,31 @@ extension WebViewStore: WKNavigationDelegate, WKUIDelegate {
         return .cancel
     }
 
+    /// A video's page has only now arrived, and you've already gone on: into the mini player, to
+    /// another site, or out of the app. What its page was told then, the page before it heard.
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        if webView === miniView, mini?.swapped == true {
+            run("window.__detox && window.__detox.enterMini && window.__detox.enterMini();", in: webView)
+        }
+        guard webView === miniView || (webView === views[.youtube] && !underViews.isEmpty) else { return }
+        if activeSite != .youtube, !prefs.pip { run("window.__detox && window.__detox.leave && window.__detox.leave(false);", in: webView) }
+        if wentToBackground { run("window.__detox && window.__detox.enteredBackground && window.__detox.enteredBackground();", in: webView) }
+    }
+
+    /// A video's page that couldn't load at all (no connection): back to the page it was tapped on.
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        let problem = error as NSError
+        guard webView === quietLoad, problem.domain == NSURLErrorDomain, problem.code != NSURLErrorCancelled else { return }
+        if webView === miniView {
+            closeMini("its page didn't load")
+        } else if webView === views[.youtube], !underViews.isEmpty {
+            closeVideo("its page didn't load")
+        } else {
+            return
+        }
+        showToast("Couldn't open the video")
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         webView.scrollView.pinchGestureRecognizer?.isEnabled = false   // no pinch-zoom, like an app
         if webView === commentsView {
@@ -1902,11 +2193,15 @@ extension WebViewStore: WKNavigationDelegate, WKUIDelegate {
             return
         }
         if webView === fullscreenView { checkFullscreen("a new page loaded") }
-        if webView !== miniView, webView !== parkedView, let site = site(of: webView) {
+        if webView === quietLoad { quietLoad = nil }
+        if webView !== miniView, !isUnder(webView), let site = site(of: webView) {
             markReady(site)
             if site != activeSite { restLater(site) }   // loaded behind the chooser or another site
         }
-        if webView === views[.youtube], mini != nil { syncMiniVideoID() }
+        if webView === views[.youtube] {
+            if mini != nil { syncMiniVideoID() }
+            spareSoon(3)
+        }
         if unmuteAfterLoad, webView === views[.youtube] {
             unmuteAfterLoad = false
             run("window.__detox && window.__detox.unmuteSoon && window.__detox.unmuteSoon();", in: webView)
@@ -1933,8 +2228,10 @@ extension WebViewStore: WKNavigationDelegate, WKUIDelegate {
         if webView === fullscreenView { setVideoFullscreen(false) }
         if webView === commentsView { closeComments(); return }
         if webView === miniView { closeMini(); return }          // the video went with its page
-        if webView === parkedView { releaseParked(); return }
+        if webView === spareView { spareView = nil; discard(webView); return }
+        if isUnder(webView) { deadPages.insert(ObjectIdentifier(webView)); return }     // again when it shows
         guard let site = site(of: webView) else { return }
+        if site == .youtube, !underViews.isEmpty, webView.url?.path.hasPrefix("/watch") == true { closeVideo("its page ended"); return }
         // A YouTube video page reloaded by itself would start playing again: go home instead.
         if webView.url == nil || webView.url?.scheme == "about" ||
             (site == .youtube && webView.url?.path.hasPrefix("/watch") == true) {
