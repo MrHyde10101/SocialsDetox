@@ -264,7 +264,7 @@ def ensure_bundle(identifier, name, what):
 
 def ensure_push(bundle_resource_id):
     """Push notifications switched on for the app's bundle ID (its profile then carries aps-environment)."""
-    st, r = api("GET", f"/v1/bundleIds/{bundle_resource_id}/bundleIdCapabilities?limit=50")
+    st, r = api("GET", f"/v1/bundleIds/{bundle_resource_id}/bundleIdCapabilities")
     require(st, r, "look up the app's capabilities")
     if any(c["attributes"].get("capabilityType") == "PUSH_NOTIFICATIONS" for c in r.get("data", [])):
         return
