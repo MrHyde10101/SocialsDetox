@@ -3,7 +3,7 @@ name: TestFlight
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "filters/**", "android/**", ".github/workflows/android*"]
+    paths-ignore: ["**.md", "filters/**", "android/**", ".github/workflows/android*", "relay/**", "ci/relay.py", ".github/workflows/relay.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -41,6 +41,14 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --quiet pyjwt cryptography
           echo "PY=$RUNNER_TEMP/venv/bin/python" >> "$GITHUB_ENV"
+
+      # the notifications' decryption against known messages, on the Mac itself (no phone needed)
+      - name: Test opening notifications
+        id: pushtest
+        run: |
+          set -o pipefail
+          swiftc -o "$RUNNER_TEMP/pushtest" Shared/PushCrypto.swift tests/push/main.swift 2>&1 | tee "$RUNNER_TEMP/pushtest.log"
+          "$RUNNER_TEMP/pushtest" tests/push/vectors.json 2>&1 | tee -a "$RUNNER_TEMP/pushtest.log"
 
       - name: Prepare API key
         id: key
@@ -81,7 +89,7 @@ jobs:
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="$TEAM_ID" \
             CODE_SIGN_IDENTITY="Apple Distribution" \
-            APP_PROFILE="$PROFILE_NAME" EXT_PROFILE="$EXT_PROFILE_NAME" \
+            APP_PROFILE="$PROFILE_NAME" EXT_PROFILE="$EXT_PROFILE_NAME" NOTIFY_PROFILE="$NOTIFY_PROFILE_NAME" \
             OTHER_CODE_SIGN_FLAGS="--keychain $KEYCHAIN_PATH" \
             > build/archive.log 2>&1
           STATUS=$?
@@ -123,5 +131,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           JOB_STATUS: ${{ job.status }}
-          OUTCOMES: "key=${{ steps.key.outcome }} adblock=${{ steps.adblock.outcome }} signing=${{ steps.signing.outcome }} project=${{ steps.project.outcome }} archive=${{ steps.archive.outcome }} export=${{ steps.export.outcome }} upload=${{ steps.upload.outcome }} testflight=${{ steps.testers.outcome }}"
+          OUTCOMES: "pushtest=${{ steps.pushtest.outcome }} key=${{ steps.key.outcome }} adblock=${{ steps.adblock.outcome }} signing=${{ steps.signing.outcome }} project=${{ steps.project.outcome }} archive=${{ steps.archive.outcome }} export=${{ steps.export.outcome }} upload=${{ steps.upload.outcome }} testflight=${{ steps.testers.outcome }}"
         run: bash ci/report.sh

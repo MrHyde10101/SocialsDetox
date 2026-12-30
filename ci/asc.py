@@ -35,6 +35,8 @@ API = "https://api.appstoreconnect.apple.com"
 BUNDLE_ID = os.environ.get("BUNDLE_ID", "com.yali.SocialsDetox")
 # the Share-sheet extension ("Socials" in the share sheet), signed with its own profile
 EXT_BUNDLE_ID = os.environ.get("EXT_BUNDLE_ID", BUNDLE_ID + ".Share")
+# opens Instagram's encrypted notifications before they're shown (since 741), its own profile too
+NOTIFY_BUNDLE_ID = os.environ.get("NOTIFY_BUNDLE_ID", BUNDLE_ID + ".Notify")
 TEAM_ID = os.environ.get("TEAM_ID", "MAYMH8P9BH")
 TMP = Path(os.environ.get("RUNNER_TEMP", "/tmp"))
 STATE = TMP / "asc_state.json"
@@ -248,6 +250,32 @@ def find_bundle(identifier):
     return next((b for b in r.get("data", []) if b["attributes"]["identifier"] == identifier), None)
 
 
+def ensure_bundle(identifier, name, what):
+    """An extension's bundle ID, registered on first use."""
+    found = find_bundle(identifier)
+    if found:
+        return found
+    st, r = api("POST", "/v1/bundleIds", {
+        "data": {"type": "bundleIds", "attributes": {"identifier": identifier, "name": name, "platform": "IOS"}}})
+    require(st, r, f"register the {what}'s bundle ID")
+    log(f"Registered the {what}'s bundle ID")
+    return r["data"]
+
+
+def ensure_push(bundle_resource_id):
+    """Push notifications switched on for the app's bundle ID (its profile then carries aps-environment)."""
+    st, r = api("GET", f"/v1/bundleIds/{bundle_resource_id}/bundleIdCapabilities?limit=50")
+    require(st, r, "look up the app's capabilities")
+    if any(c["attributes"].get("capabilityType") == "PUSH_NOTIFICATIONS" for c in r.get("data", [])):
+        return
+    st, r = api("POST", "/v1/bundleIdCapabilities", {
+        "data": {"type": "bundleIdCapabilities",
+                 "attributes": {"capabilityType": "PUSH_NOTIFICATIONS", "settings": []},
+                 "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bundle_resource_id}}}}})
+    require(st, r, "switch on push notifications for the app's bundle ID")
+    log("Switched on push notifications for the app's bundle ID")
+
+
 def make_profile(name, bundle_resource_id, cert_id):
     """Create an App Store profile for one bundle ID, install it, return its id."""
     st, r = api("POST", "/v1/profiles", {
@@ -277,14 +305,9 @@ def setup_signing():
     bundle = find_bundle(BUNDLE_ID)
     if not bundle:
         die(f"Bundle ID {BUNDLE_ID} is not registered in the developer portal")
-    ext_bundle = find_bundle(EXT_BUNDLE_ID)
-    if not ext_bundle:
-        st, r = api("POST", "/v1/bundleIds", {
-            "data": {"type": "bundleIds",
-                     "attributes": {"identifier": EXT_BUNDLE_ID, "name": "SocialsDetox Share", "platform": "IOS"}}})
-        require(st, r, "register the share extension's bundle ID")
-        ext_bundle = r["data"]
-        log("Registered the share extension's bundle ID")
+    ext_bundle = ensure_bundle(EXT_BUNDLE_ID, "SocialsDetox Share", "share extension")
+    notify_bundle = ensure_bundle(NOTIFY_BUNDLE_ID, "SocialsDetox Notify", "notification extension")
+    ensure_push(bundle["id"])
 
     # 2. distribution certificate: reuse the saved one, or create (and save) a new one
     cert_id, p12_bytes, p12_pw = None, None, None
@@ -368,12 +391,14 @@ def setup_signing():
     if n == 0:
         die("Certificate imported but no valid signing identity found")
 
-    # 4. App Store provisioning profiles (app + share extension)
+    # 4. App Store provisioning profiles (app + its two extensions)
     run_id = os.environ.get('GITHUB_RUN_ID', int(time.time()))
     name = f"SocialsDetox CI {run_id}"
     ext_name = f"SocialsDetox Share CI {run_id}"
+    notify_name = f"SocialsDetox Notify CI {run_id}"
     save_state(profile_id=make_profile(name, bundle["id"], cert_id))
     save_state(ext_profile_id=make_profile(ext_name, ext_bundle["id"], cert_id))
+    save_state(notify_profile_id=make_profile(notify_name, notify_bundle["id"], cert_id))
     log("Installed provisioning profiles")
 
     # 5. export options
@@ -383,7 +408,7 @@ def setup_signing():
         "signingStyle": "manual",
         "teamID": TEAM_ID,
         "signingCertificate": "Apple Distribution",
-        "provisioningProfiles": {BUNDLE_ID: name, EXT_BUNDLE_ID: ext_name},
+        "provisioningProfiles": {BUNDLE_ID: name, EXT_BUNDLE_ID: ext_name, NOTIFY_BUNDLE_ID: notify_name},
         "manageAppVersionAndBuildNumber": False,
         "uploadSymbols": True,
     }
@@ -392,6 +417,7 @@ def setup_signing():
 
     gh_env("PROFILE_NAME", name)
     gh_env("EXT_PROFILE_NAME", ext_name)
+    gh_env("NOTIFY_PROFILE_NAME", notify_name)
     gh_env("KEYCHAIN_PATH", str(kc))
 
 
@@ -478,7 +504,7 @@ def finish():
 
 def cleanup_signing():
     s = load_state()
-    for key in ("profile_id", "ext_profile_id"):
+    for key in ("profile_id", "ext_profile_id", "notify_profile_id"):
         if s.get(key):
             st, r = api("DELETE", f"/v1/profiles/{s[key]}")
             log("Deleted temporary profile" if st in (200, 204) else f"Profile delete failed: {errors(r)}")

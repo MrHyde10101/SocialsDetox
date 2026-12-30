@@ -17,9 +17,19 @@ targets:
     platform: iOS
     sources:
       - path: SocialsDetox
+      - path: Shared
       - path: filters
     dependencies:
       - target: SocialsShare
+      - target: SocialsNotify
+    # notifications of Instagram messages (741): Apple's push, and a keychain corner shared with the
+    # SocialsNotify extension (the only group, so it's the default one for both)
+    entitlements:
+      path: Config/App.entitlements
+      properties:
+        aps-environment: production
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.yali.SocialsDetox.shared
     info:
       path: Config/Info.plist
       properties:
@@ -90,3 +100,31 @@ targets:
         CODE_SIGN_STYLE: Automatic
         SKIP_INSTALL: YES
         PROVISIONING_PROFILE_SPECIFIER: $(EXT_PROFILE)
+  # opens Instagram's encrypted notifications before iOS shows them (relay/worker.js brings them)
+  SocialsNotify:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: SocialsNotify
+      - path: Shared
+    entitlements:
+      path: Config/Notify.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.yali.SocialsDetox.shared
+    info:
+      path: Config/Notify-Info.plist
+      properties:
+        CFBundleDisplayName: Socials
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.yali.SocialsDetox.Notify
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        SKIP_INSTALL: YES
+        PROVISIONING_PROFILE_SPECIFIER: $(NOTIFY_PROFILE)

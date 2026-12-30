@@ -220,6 +220,7 @@ final class WebViewStore: NSObject, ObservableObject {
         for name in [UIResponder.keyboardWillShowNotification, UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardWillHideNotification] {
             center.addObserver(self, selector: #selector(keyboardMoves(_:)), name: name, object: nil)
         }
+        MessageAlerts.shared.store = self
         setUpAdBlocking()
         Task { await self.refreshFilters(force: true) }
     }
@@ -1449,6 +1450,8 @@ final class WebViewStore: NSObject, ObservableObject {
         for webView in [views[.youtube], miniView] {
             run("window.__detox && window.__detox.foregrounded && window.__detox.foregrounded();", in: webView)
         }
+        MessageAlerts.shared.looked()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { MessageAlerts.shared.sync("back in the app") }
         let returning = wentToBackground
         wentToBackground = false
         let awayFor = backgroundedAt.map { Date().timeIntervalSince($0) } ?? 0
@@ -1699,6 +1702,7 @@ final class WebViewStore: NSObject, ObservableObject {
         }
         if await filters.refresh() {
             reinstallScripts()
+            MessageAlerts.shared.sync("new filters")   // the relay's address may have come with them
             return "Updated to filters v\(filters.version)"
         }
         return "Filters are up to date (v\(filters.version))"
@@ -1812,6 +1816,7 @@ final class WebViewStore: NSObject, ObservableObject {
             lines.append("==== Instagram sheet (latest)")
             lines += sheetNotes
         }
+        if current == .instagram || prefs.messageAlerts { lines += await MessageAlerts.shared.report() }
         if current == .youtube || mini != nil {
             lines.append("")
             lines.append("==== App video log (latest)")
@@ -2050,6 +2055,7 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
             applyPageBehaviour(webView, site: site, page: page)
             // YouTube's Home, from a page over your home page: that one, as you left it
             if site == .youtube, page == "home", webView === views[.youtube] { _ = returnHome() }
+            if site == .instagram { MessageAlerts.shared.looked() }
         case "commentLangs":
             // which YouTube comments get "Translate to English"
             let langs = translator.languages(of: body["items"] as? [[String: Any]] ?? [])
@@ -2197,6 +2203,10 @@ extension WebViewStore: WKNavigationDelegate, WKUIDelegate {
         if webView !== miniView, !isUnder(webView), let site = site(of: webView) {
             markReady(site)
             if site != activeSite { restLater(site) }   // loaded behind the chooser or another site
+            if site == .instagram {
+                // Instagram is told again now and then where to send message notifications (741)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4) { MessageAlerts.shared.sync("Instagram's page loaded") }
+            }
         }
         if webView === views[.youtube] {
             if mini != nil { syncMiniVideoID() }

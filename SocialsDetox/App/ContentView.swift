@@ -4,6 +4,7 @@ import WebKit
 struct ContentView: View {
     @EnvironmentObject private var store: WebViewStore
     @ObservedObject private var quick = QuickActions.shared
+    @ObservedObject private var push = PushCenter.shared
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage("site") private var lastSiteRaw: String = Site.instagram.rawValue
@@ -107,10 +108,12 @@ struct ContentView: View {
             // before any page loads: is this the launch you left, or a new one?
             if launchName.isEmpty { launchName = store.launchID } else { store.continueLaunch(launchName) }
             // the site you'll most likely open loads first (a quick action's, or the last one used)
-            store.preloadAll(first: quick.requested ?? lastSite)
+            store.preloadAll(first: quick.requested ?? (push.link == nil ? lastSite : .instagram))
             takeQuickAction()
+            takeNotification()
         }
         .onChange(of: quick.requested) { takeQuickAction() }
+        .onChange(of: push.link) { takeNotification() }
         .onChange(of: store.requestedSite) {
             if let site = store.requestedSite {
                 store.requestedSite = nil
@@ -175,6 +178,15 @@ struct ContentView: View {
         lastSiteRaw = site.rawValue
         store.activate(site)
         current = site
+    }
+
+    /// A notification you tapped: its chat, in Instagram.
+    private func takeNotification() {
+        guard let url = push.link else { return }
+        push.link = nil
+        showSettings = false
+        if store.comments != nil { store.closeComments() }
+        store.openExternal(url)
     }
 
     private func takeQuickAction() {

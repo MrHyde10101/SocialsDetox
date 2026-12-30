@@ -171,6 +171,8 @@ struct SettingsSheet: View {
     /// The site under the sheet (nil on the app chooser), for the diagnostics report.
     let current: Site?
     @State private var note: String?
+    /// what's in the way of message notifications, if something is
+    @State private var alertsNote: String?
 
     var body: some View {
         NavigationStack {
@@ -185,8 +187,16 @@ struct SettingsSheet: View {
                     }
                     Toggle("Reels from people I follow", isOn: $store.prefs.followedReels)
                     Toggle("Explore grid", isOn: $store.prefs.exploreGrid)
+                    Toggle("Message notifications", isOn: Binding(
+                        get: { store.prefs.messageAlerts },
+                        set: { on in
+                            alertsNote = nil
+                            Task { alertsNote = await MessageAlerts.shared.set(on) }
+                        }))
                 } header: {
                     Text("Instagram")
+                } footer: {
+                    if let alertsNote { Text(alertsNote) }
                 }
 
                 Section {

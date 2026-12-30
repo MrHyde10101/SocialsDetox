@@ -32,6 +32,9 @@ struct Prefs: Codable, Equatable {
     /// Facebook's home feed: at most this many posts (0 = no limit), then "You're all caught up"
     /// (build 461, Yali: "put a cap on how many Facebook posts I see, like insta").
     var fbFeedMax = 0
+    /// Notifications of Instagram messages, through the relay (build 741). Off until you turn it on:
+    /// iOS asks for permission then.
+    var messageAlerts = false
 
     init() {}
 
@@ -49,6 +52,7 @@ struct Prefs: Codable, Equatable {
         edgeToEdge = try c.decodeIfPresent(Bool.self, forKey: .edgeToEdge) ?? d.edgeToEdge
         feedMax = try c.decodeIfPresent(Int.self, forKey: .feedMax) ?? d.feedMax
         fbFeedMax = try c.decodeIfPresent(Int.self, forKey: .fbFeedMax) ?? d.fbFeedMax
+        messageAlerts = try c.decodeIfPresent(Bool.self, forKey: .messageAlerts) ?? d.messageAlerts
     }
 
     private static let key = "prefs.v1"

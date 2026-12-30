@@ -1,0 +1,99 @@
+import UIKit
+import UserNotifications
+
+/// The phone's side of notifications (build 741): permission, Apple's token for this phone, what to do
+/// with a notification while the app is open, and what a tap opens. Who sends them: MessageAlerts.
+@MainActor
+final class PushCenter: NSObject, ObservableObject {
+    static let shared = PushCenter()
+
+    /// The chat of a notification you tapped (ContentView opens it).
+    @Published var link: URL?
+    /// Apple's address for this phone, given at each launch while the setting is on.
+    private(set) var token: String?
+    private(set) var tokenProblem: String?
+    /// for the diagnostics
+    private(set) var tapped = 0
+    /// Instagram's messages are on the screen: a banner over them would only be in the way.
+    var messagesShowing: () -> Bool = { false }
+    var onToken: () -> Void = {}
+
+    private var center: UNUserNotificationCenter { .current() }
+
+    /// At launch, before iOS hands over the notification that opened the app.
+    func start() {
+        center.delegate = self
+        if Prefs.load().messageAlerts { UIApplication.shared.registerForRemoteNotifications() }
+    }
+
+    /// Asks once; after that iOS answers with what you chose.
+    func ask() async -> Bool {
+        let allowed = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+        if allowed { UIApplication.shared.registerForRemoteNotifications() }
+        return allowed
+    }
+
+    /// Apple forgets the token, the relay tells Instagram the address is gone.
+    func stop() {
+        UIApplication.shared.unregisterForRemoteNotifications()
+        token = nil
+    }
+
+    func got(_ data: Data) {
+        token = data.map { String(format: "%02x", $0) }.joined()
+        tokenProblem = nil
+        onToken()
+    }
+
+    func failed(_ error: Error) {
+        tokenProblem = error.localizedDescription
+        onToken()
+    }
+
+    /// You're reading your messages: what's left of them in Notification Center goes.
+    func clearMessages() {
+        center.getDeliveredNotifications { notifications in
+            let ids = notifications.filter { $0.request.content.userInfo["message"] as? Bool != false }.map(\.request.identifier)
+            if !ids.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids) }
+        }
+    }
+
+    func permission() async -> String {
+        let settings = await center.notificationSettings()
+        switch settings.authorizationStatus {
+        case .notDetermined: return "not asked"
+        case .denied: return "denied"
+        case .authorized: return "allowed, banners \(settings.alertSetting == .enabled ? "on" : "off"), sound \(settings.soundSetting == .enabled ? "on" : "off")"
+        case .provisional: return "quiet"
+        default: return "other (\(settings.authorizationStatus.rawValue))"
+        }
+    }
+}
+
+extension PushCenter: UNUserNotificationCenterDelegate {
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        let quiet = notification.request.content.userInfo["message"] as? Bool == false
+        Task { @MainActor in
+            if quiet {
+                completionHandler([.list])
+            } else {
+                completionHandler(PushCenter.shared.messagesShowing() ? [] : [.banner, .list, .sound])
+            }
+        }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
+        let open = response.notification.request.content.userInfo["open"] as? String
+        let dismissed = response.actionIdentifier == UNNotificationDismissActionIdentifier
+        Task { @MainActor in
+            if !dismissed {
+                PushCenter.shared.tapped += 1
+                // one that couldn't be read still opens the messages
+                PushCenter.shared.link = open.flatMap { URL(string: $0) } ?? Site.instagram.inboxURL
+            }
+            completionHandler()
+        }
+    }
+}
