@@ -40,6 +40,8 @@ object MessageAlerts {
     private var lastTry = 0L
     private var status = "nothing yet"
     @Volatile var lastMessage = 0L
+    /** For the emulator test: answers in place of Instagram's website on the hidden page. */
+    @Volatile internal var standIn: ((WebResourceRequest) -> WebResourceResponse?)? = null
 
     private class Rules(o: JSONObject) {
         val path: String = o.optString("path", "/api/v1/web/push/register/")
@@ -175,7 +177,7 @@ object MessageAlerts {
                     request.isForMainFrame && !(request.url.scheme == "https" && Site.matches(request.url.host?.lowercase() ?: "", listOf("instagram.com")))
 
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-                    if (request.isForMainFrame || request.url.path?.startsWith("/api/v1/web/") == true) null else a.ads.emptyResponse()
+                    standIn?.invoke(request) ?: if (request.isForMainFrame || request.url.path?.startsWith("/api/v1/web/") == true) null else a.ads.emptyResponse()
 
                 override fun onPageFinished(view: WebView, url: String?) {
                     if (ran || this@SignUpPage.done == null) return

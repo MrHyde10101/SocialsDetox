@@ -14,6 +14,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Shader
+import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
@@ -102,6 +103,7 @@ object MessageLook {
         }
     }
 
+    /** Not on the main thread. */
     @SuppressLint("MissingPermission")
     fun message(c: Context, tag: String, sender: String, id: String, group: String?, words: String, time: Long, face: ByteArray?,
                 url: String, hint: ChatHint, again: Boolean = false) {
@@ -119,17 +121,25 @@ object MessageLook {
         val b = builder(c, MESSAGES, url, hint, tag).setStyle(style).setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setWhen(time).setOnlyAlertOnce(again).setPriority(NotificationCompat.PRIORITY_HIGH)
         if (picture != null) b.setLargeIcon(picture)
-        // Android 13 and later show the person in place of the app when the chat is known as one; it's kept
-        // out of the menu behind the app's icon. Older versions show the picture on the right
-        runCatching {
+        // Android 11 and later show the person in place of the app if the chat has a shortcut (older versions
+        // show the picture on the right). It's taken back once Android has kept a copy for the notification:
+        // names have no place in the menu behind the app's icon
+        val asPerson = Build.VERSION.SDK_INT >= 30 && runCatching {
             ShortcutManagerCompat.pushDynamicShortcut(c, ShortcutInfoCompat.Builder(c, tag)
-                .setShortLabel(group ?: sender).setLongLived(true).setExcludedFromSurfaces(ShortcutInfoCompat.SURFACE_LAUNCHER)
+                .setShortLabel(group ?: sender).setLongLived(true)
                 .setIntent(open(c, url, hint)).setPerson(person)
                 .setIcon(face?.let { f -> round(f, true) }?.let { IconCompat.createWithAdaptiveBitmap(it) } ?: IconCompat.createWithResource(c, R.mipmap.ic_launcher))
                 .build())
             b.setShortcutId(tag)
-        }
+        }.isSuccess
         post(c, tag, b)
+        if (!asPerson) return
+        for (i in 1..20) {
+            Thread.sleep(100)
+            if (runCatching { manager.activeNotifications.any { it.tag == tag && it.notification.`when` == time } }.getOrDefault(true)) break
+        }
+        Thread.sleep(300)
+        runCatching { ShortcutManagerCompat.removeDynamicShortcuts(c, listOf(tag)) }
     }
 
     private fun open(c: Context, url: String, hint: ChatHint) = Intent(c, MainActivity::class.java).setAction(MessageAlerts.OPEN)

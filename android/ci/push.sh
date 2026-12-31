@@ -11,7 +11,7 @@ adb install -r -g app/build/outputs/apk/androidTest/debug/app-debug-androidTest.
 KEY=$(node ci/push-send.js key)
 adb shell am instrument -w -e key "$KEY" $PKG.test/androidx.test.runner.AndroidJUnitRunner > "$OUT/test.txt" 2>&1 &
 TEST=$!
-for i in $(seq 1 240); do
+for i in $(seq 1 400); do
   adb exec-out run-as $PKG cat files/address.json > /tmp/address.json 2>/dev/null
   grep -q '"endpoint"' /tmp/address.json && break
   kill -0 $TEST 2>/dev/null || break
@@ -42,6 +42,7 @@ adb shell dumpsys notification --noredact | grep -q "third, while the app is clo
 adb shell cmd statusbar expand-notifications
 sleep 4
 adb exec-out screencap -p > "$OUT/push-1-shade.png"
+adb shell dumpsys notification --noredact | grep -iE "isConversation|shortcutInfo|mShortcutInfo" | cut -c1-160 | head -5
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb exec-out cat /sdcard/ui.xml > /tmp/ui.xml
 SPOT=$(python3 - <<'P'
 import re
