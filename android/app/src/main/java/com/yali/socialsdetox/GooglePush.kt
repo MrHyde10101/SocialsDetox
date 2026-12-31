@@ -22,7 +22,17 @@ object GooglePush {
     const val SUBTYPE = "wp:socials"
 
     /** Asks for the address, or gives it up. Hands back the address, or what went wrong. Main thread. */
-    fun ask(context: Context, key: String, giveUp: Boolean = false, done: (address: String?, problem: String) -> Unit) {
+    fun ask(context: Context, key: String, giveUp: Boolean = false, tries: Int = 3, done: (address: String?, problem: String) -> Unit) {
+        once(context, key, giveUp) { address, problem ->
+            // (Google's services are now and then "not available" for a moment)
+            if (address != null || giveUp || tries <= 1 || problem == NONE) done(address, problem)
+            else Handler(Looper.getMainLooper()).postDelayed({ ask(context, key, false, tries - 1, done) }, 4000)
+        }
+    }
+
+    const val NONE = "no Google Play services"
+
+    private fun once(context: Context, key: String, giveUp: Boolean, done: (address: String?, problem: String) -> Unit) {
         val app = context.applicationContext
         val timer = Handler(Looper.getMainLooper())
         var link: ServiceConnection? = null
@@ -63,7 +73,7 @@ object GooglePush {
         val there = runCatching {
             app.bindService(Intent("com.google.android.c2dm.intent.REGISTER").setPackage("com.google.android.gms"), connection, Context.BIND_AUTO_CREATE)
         }.getOrDefault(false)
-        if (!there) return finish(null, "no Google Play services")
-        timer.postDelayed({ finish(null, "no answer in 25 seconds") }, 25_000)
+        if (!there) return finish(null, NONE)
+        timer.postDelayed({ finish(null, "no answer in 15 seconds") }, 15_000)
     }
 }

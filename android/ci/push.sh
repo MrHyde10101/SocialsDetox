@@ -9,9 +9,12 @@ ok=0
 adb install -r -g app/build/outputs/apk/debug/app-debug.apk || exit 1
 adb install -r -g app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk || exit 1
 KEY=$(node ci/push-send.js key)
+# a fresh emulator introduces itself to Google in its first minutes, and addresses from before that don't last
+adb shell am broadcast -a android.server.checkin.CHECKIN com.google.android.gms >/dev/null
+sleep 90
 adb shell am instrument -w -e key "$KEY" $PKG.test/androidx.test.runner.AndroidJUnitRunner > "$OUT/test.txt" 2>&1 &
 TEST=$!
-for i in $(seq 1 400); do
+for i in $(seq 1 500); do
   adb exec-out run-as $PKG cat files/address.json > /tmp/address.json 2>/dev/null
   grep -q '"endpoint"' /tmp/address.json && break
   kill -0 $TEST 2>/dev/null || break

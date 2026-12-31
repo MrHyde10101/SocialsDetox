@@ -112,7 +112,7 @@ object MessageAlerts {
         fun over(text: String, problem: String?) { working = false; status = "$text on $time ($why)"; done(problem) }
         GooglePush.ask(a, rules.key) { endpoint, trouble ->
             if (endpoint == null) return@ask over("no address from Google: $trouble",
-                if (trouble.startsWith("no Google")) "This phone has no Google Play services, which notifications need." else "Google didn't answer. It's tried again the next time you open Instagram.")
+                if (trouble == GooglePush.NONE) "This phone has no Google Play services, which notifications need." else "Google didn't answer. It's tried again the next time you open Instagram.")
             if (a.isDestroyed || !a.prefs.messageAlerts) return@ask over("stopped", null)
             SignUpPage(a, agent).run({
                 val jar = cookies()   // read here: loading the page can renew it

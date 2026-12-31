@@ -61,9 +61,13 @@ class PushOnPhoneTest {
             }
             Thread.sleep(4000)
             var problem: String? = "nothing said"
-            val wait = CountDownLatch(1)
-            scenario.onActivity { a -> MessageAlerts.set(a, true) { problem = it; wait.countDown() } }
-            wait.await(80, TimeUnit.SECONDS)
+            for (attempt in 1..5) {
+                val wait = CountDownLatch(1)
+                scenario.onActivity { a -> MessageAlerts.set(a, true) { problem = it; wait.countDown() } }
+                wait.await(120, TimeUnit.SECONDS)
+                if (problem?.startsWith("Google didn't") != true) break
+                Thread.sleep(10_000)   // (a fresh emulator needs a while until Google knows it)
+            }
             var said = ""
             scenario.onActivity { a -> said = MessageAlerts.diagnostics(a).joinToString("\n") }
             assertNull("$said\n$asked", problem)
@@ -92,7 +96,7 @@ class PushOnPhoneTest {
         for (attempt in 1..6) {   // (a fresh emulator needs a while until Google knows it)
             val wait = CountDownLatch(1)
             InstrumentationRegistry.getInstrumentation().runOnMainSync { GooglePush.ask(app, key) { a, t -> address = a; trouble = t; wait.countDown() } }
-            wait.await(30, TimeUnit.SECONDS)
+            wait.await(60, TimeUnit.SECONDS)
             if (address != null) break
             Thread.sleep(10_000)
         }
