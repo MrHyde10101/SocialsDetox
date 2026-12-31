@@ -22,7 +22,9 @@ data class Prefs(
     /** Instagram's home feed: at most this many posts (0 = no limit). */
     val feedMax: Int = 0,
     /** Facebook's home feed: at most this many posts (0 = no limit). */
-    val fbFeedMax: Int = 0
+    val fbFeedMax: Int = 0,
+    /** Notifications of new Instagram messages (MessageAlerts). */
+    val messageAlerts: Boolean = false
 ) {
     /** What the page gets. The mini player is always on (as on the iPhone); pages never run under the bars. */
     fun json(): String = JSONObject()
@@ -37,6 +39,7 @@ data class Prefs(
         .put("edgeToEdge", false)
         .put("feedMax", feedMax)
         .put("fbFeedMax", fbFeedMax)
+        .put("messageAlerts", messageAlerts)
         .toString()
 
     /** For native redirects (ifPref / unlessPref). */
@@ -72,7 +75,8 @@ data class Prefs(
                     pip = o.optBoolean("pip", d.pip),
                     autoplayNext = o.optBoolean("autoplayNext", d.autoplayNext),
                     feedMax = o.optInt("feedMax", d.feedMax),
-                    fbFeedMax = o.optInt("fbFeedMax", d.fbFeedMax)
+                    fbFeedMax = o.optInt("fbFeedMax", d.fbFeedMax),
+                    messageAlerts = o.optBoolean("messageAlerts", d.messageAlerts)
                 )
             } catch (e: Exception) {
                 Prefs()

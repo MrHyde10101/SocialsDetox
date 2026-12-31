@@ -6,6 +6,8 @@ on:
     paths:
       - "android/**"
       - "SocialsDetox/Web/detox.js"
+      - "SocialsDetox/Web/push-register.js"
+      - "SocialsDetox/Web/inbox-look.js"
       - ".github/workflows/android.yml"
   workflow_dispatch:
 
@@ -58,7 +60,7 @@ jobs:
           BUILD_NUMBER=$(( GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT ))
           echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
           export BUILD_NUMBER
-          gradle -p android --no-daemon --stacktrace assembleRelease
+          gradle -p android --no-daemon --stacktrace testReleaseUnitTest assembleRelease
           mkdir -p out
           cp android/app/build/outputs/apk/release/app-release.apk out/Socials.apk
 

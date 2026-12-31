@@ -89,6 +89,28 @@ object SettingsDialog {
         picker("Home: at most", { it.feedMax }) { x, n -> x.copy(feedMax = n) }
         toggle("Reels from people I follow", p.followedReels) { x, on -> x.copy(followedReels = on) }
         toggle("Explore grid", p.exploreGrid) { x, on -> x.copy(exploreGrid = on) }
+        // what's in the way of message notifications, if something is
+        val alertsNote = TextView(a).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(secondary)
+            visibility = View.GONE
+        }
+        list.addView(SwitchCompat(a).apply {
+            text = "Message notifications"
+            isChecked = p.messageAlerts
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            minHeight = dp(48f)
+            setOnCheckedChangeListener { _, on ->
+                if (on == a.prefs.messageAlerts) return@setOnCheckedChangeListener
+                alertsNote.visibility = View.GONE
+                MessageAlerts.set(a, on) { problem ->
+                    alertsNote.text = problem ?: ""
+                    alertsNote.visibility = if (problem == null) View.GONE else View.VISIBLE
+                    isChecked = a.prefs.messageAlerts
+                }
+            }
+        })
+        list.addView(alertsNote)
         section("YouTube")
         toggle("Autoplay next video", p.autoplayNext) { x, on -> x.copy(autoplayNext = on) }
         toggle("Shorts from my subscriptions", p.subscriptionShorts) { x, on -> x.copy(subscriptionShorts = on) }

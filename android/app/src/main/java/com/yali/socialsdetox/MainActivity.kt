@@ -1,5 +1,6 @@
 package com.yali.socialsdetox
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -7,6 +8,7 @@ import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -29,6 +31,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -89,6 +92,20 @@ class MainActivity : AppCompatActivity() {
     private val fileChooser = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         filePathCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data))
         filePathCallback = null
+    }
+
+    private var askedForNotifications: ((Boolean) -> Unit)? = null
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        askedForNotifications?.invoke(granted)
+        askedForNotifications = null
+    }
+
+    /** May the app show notifications? Android 13 and later ask you. */
+    fun askForNotifications(done: (Boolean) -> Unit) {
+        if (NotificationManagerCompat.from(this).areNotificationsEnabled()) return done(true)
+        if (Build.VERSION.SDK_INT < 33) return done(false)
+        askedForNotifications = done
+        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     private val documentStart by lazy { WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) }
@@ -387,6 +404,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleIntent(intent: Intent?) {
         intent ?: return
+        if (intent.action == MessageAlerts.OPEN) { MessageAlerts.open(this, intent); return }
         // socials://diagnostics: the diagnostics into the log (for checking the app on an emulator over adb)
         if (intent.action == Intent.ACTION_VIEW && intent.data?.scheme == "socials" && intent.data?.host == "diagnostics") {
             main.postDelayed({
@@ -460,6 +478,7 @@ class MainActivity : AppCompatActivity() {
             "holdScroll" -> h.refresh.isEnabled = !body.optBoolean("on") && h.page != "stories"
             "unread" -> if (site == Site.INSTAGRAM) {
                 val count = maxOf(0, body.optInt("count", 0))
+                MessageAlerts.unread(this, unread[site], count)
                 unread[site] = count
                 chooser.setUnread(site, count)
             }

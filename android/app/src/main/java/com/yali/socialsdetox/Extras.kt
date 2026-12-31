@@ -5,7 +5,7 @@ import org.json.JSONObject
 
 /**
  * The extras on top of the basic app: the comments/share sheet, YouTube's mini player, comment
- * translation, the dock, and sound in the background. MainActivity calls these hooks.
+ * translation, the dock, sound in the background, and message notifications. MainActivity calls these hooks.
  */
 object Extras {
     private var soundCheck = 0
@@ -22,6 +22,7 @@ object Extras {
         if (CommentsSheet.message(a, h, type, body)) return true
         if (MiniPlayer.message(a, h, type, body)) return true
         if (Translator.message(a, h, type, body)) return true
+        if (MessageAlerts.message(a, h, type, body)) return true
         if (type == "page") a.main.post { Dock.update(a) }
         return false
     }
@@ -31,6 +32,7 @@ object Extras {
     fun siteShown(a: MainActivity, site: Site, previous: Site?) {
         if (site != Site.INSTAGRAM) CommentsSheet.close(a)
         MiniPlayer.siteShown(a, site, previous)
+        MessageAlerts.looked(a)
         Dock.update(a)
     }
 
@@ -54,11 +56,15 @@ object Extras {
         }
     }
 
-    fun pageFinished(a: MainActivity, h: MainActivity.Holder) = MiniPlayer.pageFinished(a, h)
+    fun pageFinished(a: MainActivity, h: MainActivity.Holder) {
+        MiniPlayer.pageFinished(a, h)
+        MessageAlerts.pageFinished(a, h)
+    }
 
     // MARK: - Leaving the app and coming back
 
     fun appPausing(a: MainActivity) {
+        MessageAlerts.appPausing(a)
         for ((site, h) in a.holders) {
             if (site != Site.YOUTUBE) h.web.onPause()
         }
@@ -111,6 +117,7 @@ object Extras {
             a.run(h.web, "window.__detox && window.__detox.foregrounded && window.__detox.foregrounded();")
         }
         if (site != null && !a.chooserShowing) a.holders[site]?.refresh?.visibility = View.VISIBLE
+        MessageAlerts.appResumed(a)
     }
 
     fun destroy(a: MainActivity) {
@@ -123,5 +130,5 @@ object Extras {
 
     fun diagnostics(a: MainActivity): List<String> =
         MiniPlayer.diagnostics() + Translator.diagnostics() + CommentsSheet.diagnostics() +
-            listOf("sound service: ${if (SoundService.running) "running" else "off"}")
+            listOf("sound service: ${if (SoundService.running) "running" else "off"}") + MessageAlerts.diagnostics(a)
 }

@@ -9,6 +9,8 @@ val sharedAssetsDir = layout.buildDirectory.dir("generated/sharedAssets").get().
 val copySharedAssets by tasks.registering(Copy::class) {
     from(rootProject.file("../SocialsDetox/Web/detox.js"))
     from(rootProject.file("../filters/filters.json"))
+    from(rootProject.file("../SocialsDetox/Web/push-register.js"))
+    from(rootProject.file("../SocialsDetox/Web/inbox-look.js"))
     into(sharedAssetsDir)
 }
 
@@ -27,6 +29,7 @@ android {
         targetSdk = 35
         versionCode = buildNumber
         versionName = "1.0 ($buildNumber)"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -57,6 +60,9 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
     lint {
         checkReleaseBuilds = false
         abortOnError = false
@@ -71,4 +77,8 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
