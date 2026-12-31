@@ -152,8 +152,8 @@ export default {
 // (the same one each time, unless Mozilla gives a new one), GET -> how it's going. ?key=<Instagram's public
 // key> makes an address that only Instagram can send to, as a browser does.
 
-const PING = 4 * 60 * 1000;     // Mozilla closes a connection that's pinged more than once a minute
-const LOOK = 45 * 1000;         // how often it's checked that the connection is there
+const PING = 59 * 1000;         // a silent connection is cut after about 2 minutes; Mozilla wants a minute between pings
+const LOOK = 30 * 1000;         // how often it's checked that the connection is there
 const MOST = 3;                 // phones listened for at the same time
 
 export class Listener {
@@ -228,6 +228,8 @@ export class Listener {
       if (this.lines.get(token) === line) this.lines.delete(token);
       line.failed(new Error(why));
       try { line.ws && line.ws.close(); } catch {}
+      // one that worked is made again at once
+      if (Date.now() - line.since > 10000) await this.state.storage.setAlarm(Date.now() + 500);
       const entry = await this.state.storage.get("t:" + token);
       const ends = [...((entry && entry.ends) || []), `${why} after ${Math.round((Date.now() - line.since) / 1000)} s`].slice(-8);
       if (entry) await this.state.storage.put("t:" + token, { ...entry, drops: (entry.drops || 0) + 1, ends });
