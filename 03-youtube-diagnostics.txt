@@ -1,0 +1,76 @@
+--------- beginning of main
+Socials diagnostics, Android app 1.0 (221), Android 14 (API 34), Google sdk_gphone64_x86_64
+12-31 06:51:56.044  3422  3422 I SocialsDiag: time: Thu Dec 31 06:51:55 UTC 2026
+12-31 06:51:56.044  3422  3422 I SocialsDiag: web view: com.google.android.webview 113.0.5672.136, document-start scripts: true
+12-31 06:51:56.044  3422  3422 I SocialsDiag: screen: 1080x2209 px, density 2.625, light mode
+12-31 06:51:56.044  3422  3422 I SocialsDiag: settings: {"followedReels":true,"exploreGrid":false,"followingOnly":false,"subscriptionShorts":true,"blockAds":true,"pip":true,"autoplayNext":false,"miniPlayer":true,"edgeToEdge":false,"feedMax":0,"fbFeedMax":0,"messageAlerts":false}
+12-31 06:51:56.044  3422  3422 I SocialsDiag: filters: v53 (built-in), ad hosts: 102528
+12-31 06:51:56.044  3422  3422 I SocialsDiag: showing: YouTube
+12-31 06:51:56.044  3422  3422 I SocialsDiag: YouTube: https://m.youtube.com/ (page "home", visible)
+12-31 06:51:56.044  3422  3422 I SocialsDiag: Facebook: https://m.facebook.com/?wtsid=rdr_1Yo9UrLa7dyT42WHV (page "home", hidden)
+12-31 06:51:56.044  3422  3422 I SocialsDiag: Instagram: https://www.instagram.com/ (page "home", hidden)
+12-31 06:51:56.044  3422  3422 I SocialsDiag: videos over the page: opened 0x; under the page showing: nothing
+12-31 06:51:56.044  3422  3422 I SocialsDiag: mini player: none (opened 0)
+12-31 06:51:56.044  3422  3422 I SocialsDiag: comment translation: offered 0, translated 0, failed 0
+12-31 06:51:56.044  3422  3422 I SocialsDiag: comments sheet: opened 0, closed
+12-31 06:51:56.044  3422  3422 I SocialsDiag: sound service: off
+12-31 06:51:56.044  3422  3422 I SocialsDiag: message notifications: off, Android: allowed, keys no
+12-31 06:51:56.044  3422  3422 I SocialsDiag:   sign-up: nothing yet
+12-31 06:51:56.044  3422  3422 I SocialsDiag:   chats: not looked yet, kept 0; last tapped: none
+12-31 06:51:56.044  3422  3422 I SocialsDiag:   came in: messages 0, others 0, couldn't be opened 0
+12-31 06:51:56.044  3422  3422 I SocialsDiag: 
+12-31 06:51:56.044  3422  3422 I SocialsDiag: ==== App log (latest)
+12-31 06:51:56.044  3422  3422 I SocialsDiag: 
+12-31 06:51:56.044  3422  3422 I SocialsDiag: 
+12-31 06:51:56.044  3422  3422 I SocialsDiag: ==== YouTube page
+12-31 06:51:56.044  3422  3422 I SocialsDiag: page: youtube / (home)
+12-31 06:51:56.044  3422  3422 I SocialsDiag: rules v53, hidden now: 1
+12-31 06:51:56.044  3422  3422 I SocialsDiag: viewport: inner 412x842, visual 412x842 scale 1.00 offset 0,0, client 412x842, dpr 2.625, scroll 0,0 of 842
+12-31 06:51:56.044  3422  3422 I SocialsDiag: meta viewport: width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, | color-scheme: none | dark phone: false
+12-31 06:51:56.044  3422  3422 I SocialsDiag: colours: html background-color:rgb(255, 255, 255); color-scheme:normal | body background-color:rgba(0, 0, 0, 0); padding-bottom:0px | page rgb(255, 255, 255) | top rgb(255, 255, 255) | bottom rgba(255, 255, 255, 0.9) | bar 
+12-31 06:51:56.044  3422  3422 I SocialsDiag: at the top: ytm-app#app.sticky-player < body < html
+12-31 06:51:56.044  3422  3422 I SocialsDiag: at the bottom: div.pivot-bar-item-tab.pivot-you[role=tab] < ytm-pivot-bar-item-renderer < ytm-pivot-bar-renderer.frosted-glass[role=tablist] < ytm-app#app.sticky-player < body | 206,786 206x56
+12-31 06:51:56.044  3422  3422 I SocialsDiag: sound and other apps: left to WebKit (no "audioSession" in the filters)
+12-31 06:51:56.044  3422  3422 I SocialsDiag: another app's sound (recording, call): the phone's sound is "not known" (never seen active); stopped for another app 0x, kept from starting 0x, YouTube refused 0x
+12-31 06:51:56.044  3422  3422 I SocialsDiag: video fullscreen: told the app off, WebKit says off
+12-31 06:51:56.044  3422  3422 I SocialsDiag: AI slop: on; your list 0 keys, allowed 0; community list 8989 channels; held 0x, blocked 0x, unblocked 0x, allowed 0x; out of the data: 0 yours, 0 community, 0 AI-labelled (2 responses looked into); covered 0x, shown anyway 0x; on the page now: 0 covers, 0 hidden
+12-31 06:51:56.044  3422  3422 I SocialsDiag:   AI label words on the page now: 0
+12-31 06:51:56.044  3422  3422 I SocialsDiag:   AI-labelled videos seen in feeds 0, video owners known 0, channel names paired 0
+12-31 06:51:56.044  3422  3422 I SocialsDiag: 
+12-31 06:51:56.044  3422  3422 I SocialsDiag: == YouTube
+12-31 06:51:56.044  3422  3422 I SocialsDiag: mini mode: off, style none, html class ""
+12-31 06:51:56.044  3422  3422 I SocialsDiag: video 0: video.video-stream.html5-main-video 0,0 0x0 intrinsic 0x0 ready 0 paused
+12-31 06:51:56.044  3422  3422 I SocialsDiag:   computed: position:absolute; top:0px; left:0px; width:100%; height:100%; object-fit:contain; visibility:hidden; display:block; transform:none; z-index:auto
+12-31 06:51:56.044  3422  3422 I SocialsDiag:   inline: 
+12-31 06:51:56.044  3422  3422 I SocialsDiag:   up 0: div.html5-video-container 0,0 0x0 | position:relative; transform:n
+one; overflow:visible; contain:none; visibility:hidden; display:block
+12-31 06:51:56.046  3422  3422 I SocialsDiag:   up 1: div#movie_player.html5-video-player.ytp-transparent.ytp-hide-contro[aria-label=YouTube Video Player] 0,0 0x0 | position:absolute; transform:none; overflow:hidden; contain:none; visibility:hidden; display:block
+12-31 06:51:56.046  3422  3422 I SocialsDiag:   up 2: div#player.player-api.player-size 0,0 0x0 | position:relative; transform:none; overflow:hidden; contain:none; visibility:hidden; display:none
+12-31 06:51:56.046  3422  3422 I SocialsDiag:   up 3: div#player-container-id.player-container.sticky-player 0,48 412x0 | position:fixed; transform:none; overflow:visible; contain:none; visibility:visible; display:block
+12-31 06:51:56.046  3422  3422 I SocialsDiag:   up 4: body 0,0 412x467 | position:static; transform:none; overflow:hidden auto; contain:none; visibility:visible; display:block
+12-31 06:51:56.046  3422  3422 I SocialsDiag: point 0.5,0.05: ytm-app#app.sticky-player 0,0 412x467 | visibility:visible; background-color:rgba(0, 0, 0, 0)
+12-31 06:51:56.046  3422  3422 I SocialsDiag: point 0.5,0.25: div.search-bar-entry-point-button.search-bar-entry-poi[role=button][aria-label=Search YouTube] 71,179 270x40 | visibility:visible; background-color:rgba(29, 29, 32, 0.05)
+12-31 06:51:56.046  3422  3422 I SocialsDiag: point 0.5,0.5: ytm-app#app.sticky-player 0,0 412x467 | visibility:visible; background-color:rgba(0, 0, 0, 0)
+12-31 06:51:56.046  3422  3422 I SocialsDiag: point 0.5,0.75: html 0,0 412x467 | visibility:visible; background-color:rgb(255, 255, 255)
+12-31 06:51:56.046  3422  3422 I SocialsDiag: point 0.5,0.95: div.pivot-bar-item-tab.pivot-you[role=tab] 206,786 206x56 | visibility:visible; background-color:rgba(0, 0, 0, 0)
+12-31 06:51:56.046  3422  3422 I SocialsDiag: point 0.1,0.5: ytm-app#app.sticky-player 0,0 412x467 | visibility:visible; background-color:rgba(0, 0, 0, 0)
+12-31 06:51:56.046  3422  3422 I SocialsDiag: point 0.9,0.5: ytm-app#app.sticky-player 0,0 412x467 | visibility:visible; background-color:rgba(0, 0, 0, 0)
+12-31 06:51:56.046  3422  3422 I SocialsDiag: comment translation: on, 0 comments and 0 comment texts on the page now; sent 0 to the app, 0 got the button, translated 0, failed 0
+12-31 06:51:56.046  3422  3422 I SocialsDiag: playback in feeds: off: 0 play() held back, 0 paused after starting by themselves (nothing plays on this page)
+12-31 06:51:56.046  3422  3422 I SocialsDiag: videos open over the page: on; opened from this page 0x, inside it (not a link the app caught) 0x
+12-31 06:51:56.046  3422  3422 I SocialsDiag: autoplay next video: off; YouTube's switch: not found, in its data 0x (changed 0x); videos ended 0, countdowns cancelled 0, held 0
+12-31 06:51:56.046  3422  3422 I SocialsDiag: top bar on a video page: as YouTube draws it, darkened 0 parts; in it 4 svg, 0 img
+12-31 06:51:56.046  3422  3422 I SocialsDiag: player once its video has ended: pinned by YouTube (top 48, 221 high); went up 0x, pinned for something under it 0x; bars moved up: none; top bar: ytm-mobile-topbar-renderer#header-bar.sticky-player fixed, 0px, z 4, rgb(255, 255, 255), touches none
+12-31 06:51:56.046  3422  3422 I SocialsDiag: captions drawn by iOS: on, centred 0 (put back by iOS and centred again 0x), left at a side 0, shown twice 0x, watching no; tracks: none
+12-31 06:51:56.046  3422  3422 I SocialsDiag: site style from the filters: in page, 7352 chars
+12-31 06:51:56.046  3422  3422 I SocialsDiag: past searches' arrow: on (page marked), filled 0x, held 0x, removed 0x, swipe on (Delete shown 0x, deleted by swiping 0x)
+12-31 06:51:56.046  3422  3422 I SocialsDiag: search list: not recorded yet (tap YouTube's search first)
+12-31 06:51:56.046  3422  3422 I SocialsDiag: page video log (latest):
+12-31 06:51:56.046  3422  3422 I SocialsDiag:   06:51:55.483 leaving the app: nothing playing
+12-31 06:51:56.046  3422  3422 I SocialsDiag:   06:51:55.484 app in background: no video
+12-31 06:51:56.046  3422  3422 I SocialsDiag: == video log
+12-31 06:51:56.046  3422  3422 I SocialsDiag: page /
+12-31 06:51:56.046  3422  3422 I SocialsDiag: video 0: undefined paused t=0 pip=?
+12-31 06:51:56.046  3422  3422 I SocialsDiag: 06:51:55.483 leaving the app: nothing playing
+12-31 06:51:56.046  3422  3422 I SocialsDiag: 06:51:55.484 app in bac
+kground: no video

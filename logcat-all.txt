@@ -1,0 +1,1450 @@
+--------- beginning of system
+12-31 06:53:01.970   520   949 W ActivityTaskManager: callingPackage for (uid=2000, pid=6599) has no WPC
+--------- beginning of main
+12-31 06:53:01.972   834   851 D KeyguardService: setOccluded(false)
+12-31 06:53:01.972   834   851 D KeyguardViewMediator: setOccluded(false)
+12-31 06:53:01.972   834   834 D KeyguardViewMediator: handleSetOccluded(false)
+12-31 06:53:01.973   834   869 D WindowManagerShell: onActivityRestartAttempt: ComponentInfo{com.yali.socialsdetox/com.yali.socialsdetox.MainActivity}
+12-31 06:53:01.973   520   949 I ActivityTaskManager: START u0 {act=android.intent.action.VIEW dat=socials://diagnostics/... flg=0x10000000 pkg=com.yali.socialsdetox cmp=com.yali.socialsdetox/.MainActivity} with LAUNCH_SINGLE_TASK from uid 2000 (BAL_ALLOW_PERMISSION) result code=3
+12-31 06:53:02.025  3422  3512 D EGL_emulation: app_time_stats: avg=11430.22ms min=154.36ms max=22706.08ms count=2
+12-31 06:53:02.410   520   611 D ActivityManager: freezing 4352 com.google.android.gm
+12-31 06:53:02.480  3422  3422 I SocialsDiag: [0] Socials diagnostics, Android app 1.0 (221), Android 14 (API 34), Google sdk_gphone64_x86_64
+12-31 06:53:02.480  3422  3422 I SocialsDiag: time: Thu Dec 31 06:53:02 UTC 2026
+12-31 06:53:02.480  3422  3422 I SocialsDiag: web view: com.google.android.webview 113.0.5672.136, document-start scripts: true
+12-31 06:53:02.480  3422  3422 I SocialsDiag: screen: 1080x2209 px, density 2.625, light mode
+12-31 06:53:02.480  3422  3422 I SocialsDiag: settings: {"followedReels":true,"exploreGrid":false,"followingOnly":false,"subscriptionShorts":true,"blockAds":true,"pip":true,"autoplayNext":false,"miniPlayer":true,"edgeToEdge":false,"feedMax":0,"fbFeedMax":0,"messageAlerts":false}
+12-31 06:53:02.480  3422  3422 I SocialsDiag: filters: v53 (built-in), ad hosts: 102528
+12-31 06:53:02.480  3422  3422 I SocialsDiag: showing: Instagram
+12-31 06:53:02.480  3422  3422 I SocialsDiag: YouTube: https://m.youtube.com/ (page "home", hidden)
+12-31 06:53:02.480  3422  3422 I SocialsDiag: Facebook: https://m.facebook.com/?wtsid=rdr_1Yo9UrLa7dyT42WHV (page "home", hidden)
+12-31 06:53:02.480  3422  3422 I SocialsDiag: Instagram: https://www.instagram.com/ (page "home", visible)
+12-31 06:53:02.480  3422  3422 I SocialsDiag: videos over the page: opened 1x; under the page showing: nothing
+12-31 06:53:02.480  3422  3422 I SocialsDiag: mini player: none (opened 0)
+12-31 06:53:02.480  3422  3422 I SocialsDiag: comment translation: offered 0, translated 0, failed 0
+12-31 06:53:02.480  3422  3422 I SocialsDiag: comments sheet: opened 0, closed
+12-31 06:53:02.480  3422  3422 I SocialsDiag: sound service: off
+12-31 06:53:02.480  3422  3422 I SocialsDiag: message notifications: off, Android: allowed, keys no
+12-31 06:53:02.480  3422  3422 I SocialsDiag:   sign-up: nothing yet
+12-31 06:53:02.480  3422  3422 I SocialsDiag:   chats: not looked yet, kept 0; last tapped: none
+12-31 06:53:02.480  3422  3422 I SocialsDiag:   came in: messages 0, others 0, couldn't be opened 0
+12-31 06:53:02.480  3422  3422 I SocialsDiag: 
+12-31 06:53:02.480  3422  3422 I SocialsDiag: ==== App log (latest)
+12-31 06:53:02.480  3422  3422 I SocialsDiag: 06:51:56 video opened over the home page
+12-31 06:53:02.480  3422  3422 I SocialsDiag: 
+12-31 06:53:02.480  3422  3422 I SocialsDiag: ==== Instagram page
+12-31 06:53:02.480  3422  3422 I SocialsDiag: page: instagram / (home)
+12-31 06:53:02.480  3422  3422 I SocialsDiag: rules v53, hidden now: 1
+12-31 06:53:02.480  3422  3422 I SocialsDiag: viewport: inner 412x842, visual 412x842 scale 1.00 offset 0,0, client 412x842, dpr 2.625, scroll 0,0 of 887
+12-31 06:53:02.480  3422  3422 I SocialsDiag: meta viewport: width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, viewport-fit=cover | color-scheme: light | dark phone: false
+12-31 06:53:02.480  3422  3422 I SocialsDiag: colours: html background-color:rgba(0, 0, 0, 0); color-scheme:light | body background-color:rgb(255, 255, 255); padding-bottom:0px | page rgb(255, 255, 255) | top rgb(255, 255, 255) | bottom rgb(255, 255, 255) | bar 
+12-31 06:53:02.480  3422  3422 I SocialsDiag: at the top: main.xvbhtw8.x78zum5.xdt5ytf[role=main] < section.x78zum5.xdt5ytf.x1iyjqo2 < div.xvc5jky.xh8yej3.x10o80wk < div.html-div.xdj266r.x14z9mp < div.x78zum5.xdt5ytf.x1t2pt76
+12-31 06:53:02.480  3422  3422 I SocialsDiag: at the bottom: div.html-div.xdj266r.x14z9mp < div.html-div.xdj266r.x14z9mp < div.x1qjc9v5.x972fbf.x10w94by < div._abpb < div.xstkc06.x178q6ik | 174,798 63x44
+12-31 06:53:02.480  3422  3422 I SocialsDiag: sound and other apps: left to WebKit (no "audioSession" in the filters)
+12-31 06:53:02.480  3422  3422 I SocialsDiag: video fullscreen: told the app off, WebKit says off
+12-31 06:53:02.480  3422  3422 I SocialsDiag: videos off the screen: on: paused 0, left alone 0; videos on the page 0, playing now 0 (0 off the screen)
+12-31 06:53:02.480  3422  3422 I SocialsDiag: Hebrew/Arabic text on the right: on: 1 texts matched, none with Hebrew/Arabic; last scan 0 ms
+12-31 06:53:02.480  3422  3422 I SocialsDiag: AI slop: on; your list 0 keys, allowed 0; held 0x, blocked 0x, unblocked 0x, allowed 0x; out of the data: 0 yours, 0 community, 0 AI-labelled; covered 0x, shown anyway 0x; on the page now: 0 covers, 0 hidden
+12-31 06:53:02.480  3422  3422 I SocialsDiag:   AI label words on the page now: 0
+12-31 06:53:02.480  3422  3422 I SocialsDiag:   AI fields in the feed data: none seen; posts marked AI by their data 0
+12-31 06:53:02.480  3422  3422 I SocialsDiag: 
+12-31 06:53:02.480  3422  3422 I SocialsDiag: live connection: left alone; open now 0, closed 0, held off 0
+12-31 06:53:02.480  3422  3422 I SocialsDiag: comments sheet: on: opened 0, comment icons on the page now 0, closed by scrolling 0 (under 35% of the post showing), by a tap outside 0, page "home"
+12-31 06:53:02.480  3422  3422 I SocialsDiag: share sheet: on: opened 0, share icons in posts now 0; icons in the
+12-31 06:53:02.480  3422  3422 I SocialsDiag: [1]  post on the screen: Instagram
+12-31 06:53:02.480  3422  3422 I SocialsDiag: double tap to like: liked 0x; taps on videos wait 250 ms: held 0, passed on 0, dropped (double taps) 0, paused or played anyway 0
+12-31 06:53:02.480  3422  3422 I SocialsDiag: story reply: on, bar moved above the keyboard 0x, scrolled instead 0x, page put back 0x last time; keyboard now 0, last none
+12-31 06:53:02.480  3422  3422 I SocialsDiag: caption tap: on, opened 0, no "more" found 0
+12-31 06:53:02.480  3422  3422 I SocialsDiag: 
+12-31 06:53:02.480  3422  3422 I SocialsDiag: == Instagram profile pictures
+12-31 06:53:02.480  3422  3422 I SocialsDiag: hold to see it big: opened 0, bigger picture 0, failed 0, pinched 0x (most 1.0x)
+12-31 06:53:02.480  3422  3422 I SocialsDiag:   profile pictures on the screen now: 0
+12-31 06:53:02.480  3422  3422 I SocialsDiag: photo zoom: on, photos 0x, videos 0x (most 1.0x), two fingers with no photo under them 0x
+12-31 06:53:02.480  3422  3422 I SocialsDiag: 
+12-31 06:53:02.480  3422  3422 I SocialsDiag: == Instagram feed end
+12-31 06:53:02.480  3422  3422 I SocialsDiag: end: none | marker: -
+12-31 06:53:02.480  3422  3422 I SocialsDiag: made invisible on screen so far: 0, collapsed while still: 0, invisible now: 0
+12-31 06:53:02.480  3422  3422 I SocialsDiag: scroll anchoring: off (body none), guard on, blocked 0, shown again by the app 0, kept in place 0
+12-31 06:53:02.480  3422  3422 I SocialsDiag: post held in place: on, 0 times, 0 px in all | checked in 234 frames, awake, last activity 0 s ago
+12-31 06:53:02.480  3422  3422 I SocialsDiag: sound: off (muted: the app was just opened), set by the app 0 times (0 with Instagram's button)
+12-31 06:53:02.480  3422  3422 I SocialsDiag: feed data: on, no feed data seen yet
+12-31 06:53:02.480  3422  3422 I SocialsDiag: video bar: no video in view
+12-31 06:53:02.480  3422  3422 I SocialsDiag: 1 posts on the page:
+12-31 06:53:02.480  3422  3422 I SocialsDiag:   0 shown 0,40 412x708  [no picture yet]
+12-31 06:53:02.480  3422  3422 I SocialsDiag: [end]
+12-31 06:53:02.488  5782  5782 D BoundBrokerSvc: onUnbind: Intent { act=com.google.android.gms.chimera.container.moduleinstall.ModuleInstallService.START dat=chimera-action:/... cmp=com.google.android.gms/.chimera.GmsApiService }
+12-31 06:53:02.488  5782  5782 D BoundBrokerSvc: onUnbind: Intent { act=com.google.android.gms.ocr.service.internal.START dat=chimera-action:/... cmp=com.google.android.gms/.chimera.GmsInternalApiService }
+12-31 06:53:02.876   337   337 I netd    : setProcSysNet(4, 2, wlan0, retrans_time_ms, 750) <0.06ms>
+12-31 06:53:02.876   337   337 I netd    : setProcSysNet(4, 2, wlan0, ucast_solicit, 10) <0.01ms>
+12-31 06:53:02.876   337   337 I netd    : setProcSysNet(6, 2, wlan0, retrans_time_ms, 750) <0.02ms>
+12-31 06:53:02.876   337   337 I netd    : setProcSysNet(6, 2, wlan0, ucast_solicit, 10) <0.01ms>
+--------- beginning of kernel
+12-31 06:53:03.220     0     0 I logd    : logdr: UID=2000 GID=2000 PID=6602 n tail=0 logMask=99 pid=0 start=0ns deadline=0ns
+12-31 06:53:03.238     0     0 I logd    : logdr: UID=2000 GID=2000 PID=6605 n tail=0 logMask=99 pid=0 start=0ns deadline=0ns
+12-31 06:53:03.054   520   949 W ActivityTaskManager: callingPackage for (uid=2000, pid=6610) has no WPC
+12-31 06:53:03.056   520   949 I ActivityTaskManager: START u0 {act=android.intent.action.VIEW dat=https://m.facebook.com/... flg=0x10000000 pkg=com.yali.socialsdetox cmp=com.yali.socialsdetox/.MainActivity} with LAUNCH_SINGLE_TASK from uid 2000 (BAL_ALLOW_PERMISSION) result code=3
+12-31 06:53:03.056   834  1801 D KeyguardService: setOccluded(false)
+12-31 06:53:03.056   834  1801 D KeyguardViewMediator: setOccluded(false)
+12-31 06:53:03.057   834   869 D WindowManagerShell: onActivityRestartAttempt: ComponentInfo{com.yali.socialsdetox/com.yali.socialsdetox.MainActivity}
+12-31 06:53:03.057   834   834 D KeyguardViewMediator: handleSetOccluded(false)
+12-31 06:53:03.071  3422  3512 D EGL_emulation: app_time_stats: avg=522.81ms min=81.83ms max=963.78ms count=2
+12-31 06:53:03.482  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Feature xr-spatial-tracking's parameters are ignored.", source:  (0)
+12-31 06:53:03.482  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'attribution-reporting'.", source:  (0)
+12-31 06:53:03.482  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'bluetooth'.", source:  (0)
+12-31 06:53:03.482  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'browsing-topics'.", source:  (0)
+12-31 06:53:03.482  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'compute-pressure'.", source:  (0)
+12-31 06:53:03.482  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'hid'.", source:  (0)
+12-31 06:53:03.482  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'interest-cohort'.", source:  (0)
+12-31 06:53:03.482  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'local-fonts'.", source:  (0)
+12-31 06:53:03.482  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'otp-credentials'.", source:  (0)
+12-31 06:53:03.482  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'payment'.", source:  (0)
+12-31 06:53:03.482  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'private-state-token-issuance'.", source:  (0)
+12-31 06:53:03.482  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'serial'.", source:  (0)
+12-31 06:53:03.482  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'shared-storage'.", source:  (0)
+12-31 06:53:03.482  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'shared-storage-select-url'.", source:  (0)
+12-31 06:53:03.483  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'private-state-token-redemption'.", source:  (0)
+12-31 06:53:03.483  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'usb'.", source:  (0)
+12-31 06:53:03.483  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'unload'.", source:  (0)
+12-31 06:53:03.483  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'xr-spatial-tracking'.", source:  (0)
+12-31 06:53:03.483  3422  3422 I chromium: [INFO:CONSOLE(0)] "Document-Policy HTTP header: Unrecognized document policy feature name include-js-call-stacks-in-crash-reports.", source: https://m.facebook.com/unified/login_via/app/?lid=0ezHvfWdBLdaUu2mZ&lva_id=31ee2295-ae69-4c0c-8fe8-24ba53db5c4c&bn=Y29tLmFuZHJvaWQuY2hyb21l&lvafg=0&lvaar=0&tade=Q7fLBQJcs4wV%2BEWxpENPdKBdqQtsPXVu%2BpDqElBINNYB1gwDDjm6S64cxkbxhdagRcKpcgLbX38XyO9ATwFqpxk%2FX5EbVKTjL0uZdz%2BRAkaphF1gl00IMFOY3yVX9tCy92d0sdz4rw%3D%3D&lva_universal_aaid_exp=1&wtsid=rdr_0ezHvfWdBLdaUu2mZ (0)
+12-31 06:53:03.607   337  6615 I resolv  : GetAddrInfoHandler::run: {100 100 100 983140 10192 0}
+12-31 06:53:03.607   337  6616 I resolv  : res_nmkquery: (QUERY, IN, AAAA)
+12-31 06:53:03.614   337  6617 I resolv  : res_nmkquery: (QUERY, IN, A)
+12-31 06:53:03.621   337  6617 I resolv  : res_nsend: used send_dg 46 terrno: 0
+12-31 06:53:03.621   337  6617 I resolv  : doQuery: rcode=0, ancount=1, return value=46
+12-31 06:53:03.626   337  6618 I resolv  : GetAddrInfoHandler::run: {100 100 100 983140 10192 0}
+12-31 06:53:03.629   337  6619 I resolv  : res_nmkquery: (QUERY, IN, AAAA)
+12-31 06:53:03.630   337  6620 I resolv  : res_nmkquery: (QUERY, IN, A)
+12-31 06:53:03.633   337  6616 I resolv  : res_nsend: used send_dg 58 terrno: 0
+12-31 06:53:03.633   337  6616 I resolv  : doQuery: rcode=0, ancount=1, return value=58
+12-31 06:53:03.660   337  6620 I resolv  : res_nsend: used send_dg 80 terrno: 0
+12-31 06:53:03.660   337  6620 I resolv  : doQuery: rcode=0, ancount=2, return value=80
+12-31 06:53:03.683   337  6619 I resolv  : res_nsend: used send_dg 92 terrno: 0
+12-31 06:53:03.683   337  6619 I resolv  : doQuery: rcode=0, ancount=2, return value=92
+12-31 06:53:03.811  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Feature xr-spatial-tracking's parameters are ignored.", source:  (0)
+12-31 06:53:03.811  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'attribution-reporting'.", source:  (0)
+12-31 06:53:03.811  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'bluetooth'.", source:  (0)
+12-31 06:53:03.811  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'compute-pressure'.", source:  (0)
+12-31 06:53:03.811  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'hid'.", source:  (0)
+12-31 06:53:03.811  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'interest-cohort'.", source:  (0)
+12-31 06:53:03.811  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'local-fonts'.", source:  (0)
+12-31 06:53:03.811  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'otp-credentials'.", source:  (0)
+12-31 06:53:03.812  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'payment'.", source:  (0)
+12-31 06:53:03.812  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'private-state-token-issuance'.", source:  (0)
+12-31 06:53:03.812  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'serial'.", source:  (0)
+12-31 06:53:03.812  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'shared-storage'.", source:  (0)
+12-31 06:53:03.812  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'shared-storage-select-url'.", source:  (0)
+12-31 06:53:03.812  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'private-state-token-redemption'.", source:  (0)
+12-31 06:53:03.812  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'usb'.", source:  (0)
+12-31 06:53:03.812  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'unload'.", source:  (0)
+12-31 06:53:03.812  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'xr-spatial-tracking'.", source:  (0)
+12-31 06:53:03.813  3422  3422 I chromium: [INFO:CONSOLE(0)] "Document-Policy HTTP header: Unrecognized document policy feature name include-js-call-stacks-in-crash-reports.", source: https://www.fbsbx.com/paid_ads_pixel/iframe/?tag_ids%5B0%5D=AW-1032622309&labels%5B0%5D=6c_qCJOa36MaEOWhsuwD&sub_categories_ints=-5707957657942219787&funnel_id=be2e5d35-4b61-4df7-8e53-fbedccf6272a&caller=bloks&sem_pixel_category=33&is_remarketing&__cci=FQAREiIVABn1nQEC5AIU0gL6AiQuigM%2BQEZISkxOUFRYXF5gYmRoamxydHh6gAGCAYQBhgGIAYoBjAGMA5QBlgOcAZ4BoAGkAbgBzgHSAdoC2gHcAd4B4AHiAewC6gHsAe4B8AHyAfQB%2FgGAAoYClgKaAqACBIIDBgr4AgwOEBIWGBweICImKCosMDI2ODo8sgJCROoCZm5wdr4CfJoDjgGQAZQDwgKSAZYBmAGaAYQD5gKiAcgCugKoAawBrgGwAbIBtAHOAroBvgHWAsABwgHKAsYByAHKAcwBzALQAdQB2AHoAoYD1ALyAvAC5AH8AugB%2BAH6AeAC%2FAGKAsYCjAKOApAC2AKcA5gCogIYDEZhY2Vib29rSG9zdBgBbRgXWFdlYkxpdGVMb2dpbkNvbnRyb2xsZXIA.Aav2LDS8IosNfzghUSub97nscWsWb9nr8yqUlnNUw7FxD0M5 (0)
+12-31 06:53:03.987   337  6621 I resolv  : GetAddrInfoHandler::run: {100 100 100 983140 10192 0}
+12-31 06:53:03.988   337  6622 I resolv  : res_nmkquery: (QUERY, IN, AAAA)
+12-31 06:53:03.992   337  6623 I resolv  : res_nmkquery: (QUERY, IN, A)
+12-31 06:53:03.996   337  6622 I resolv  : res_nsend: used send_dg 67 terrno: 0
+12-31 06:53:03.996   337  6622 I resolv  : doQuery: rcode=0, ancount=1, return value=67
+12-31 06:53:04.003   337  6623 I resolv  : res_nsend: used send_dg 55 terrno: 0
+12-31 06:53:04.003   337  6623 I resolv  : doQuery: rcode=0, ancount=1, return value=55
+12-31 06:53:04.068  3422  3422 I chromium: [INFO:CONSOLE(62)] "Uncaught TypeError: Cannot read properties of undefined (reading 'getElementsByTagName')", source: https://z-m-static.xx.fbcdn.net/rsrc.php/v4/y_/r/ya9u255ge1x.js (62)
+12-31 06:53:04.108  3422  3512 D EGL_emulation: app_time_stats: avg=113.03ms min=11.60ms max=449.02ms count=9
+12-31 06:53:04.285  5690  6225 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.checkin.CheckinService started execution. cause:4 exec_start_elapsed_seconds: 173 [CONTEXT service_id=218 ]
+12-31 06:53:04.289  5690  5722 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.checkin.CheckinService finished executing. cause:4 result: 1 elapsed_millis: 9 uptime_millis: 9 exec_start_elapsed_seconds: 173 [CONTEXT service_id=218 ]
+12-31 06:53:05.849   520  1001 D OomAdjuster: Not killing cached processes
+12-31 06:53:05.854  5690  5690 D BoundBrokerSvc: onUnbind: Intent { act=com.google.android.gms.instantapps.START pkg=com.google.android.gms }
+12-31 06:53:06.973   520   542 E BLASTSyncEngine: WM sent Transaction to organized, but never received commit callback. Application ANR likely to follow.
+12-31 06:53:07.627  5782  5782 D BoundBrokerSvc: onUnbind: Intent { act=com.google.android.mdd.service.START dat=chimera-action:/... cmp=com.google.android.gms/.chimera.GmsBoundBrokerService }
+12-31 06:53:07.886   520   611 D ActivityManager: freezing 5919 com.google.android.gms.ui
+12-31 06:53:08.057   520   542 E BLASTSyncEngine: WM sent Transaction to organized, but never received commit callback. Application ANR likely to follow.
+12-31 06:53:08.380   834   834 D StatusBarIconController: ignoring old pipeline callbacks, because the new mobile icons are enabled
+12-31 06:53:09.188   834   834 D StatusBarIconController: ignoring old pipeline callback because the new wifi icon is enabled
+12-31 06:53:09.479  5782  5782 D BoundBrokerSvc: onUnbind: Intent { act=com.google.android.gms.auth.cryptauth.cryptauthservice.START dat=chimera-action:/... cmp=com.google.android.gms/.chimera.GmsBoundBrokerService }
+12-31 06:53:09.590  5690  5690 D BoundBrokerSvc: onUnbind: Intent { act=com.google.android.gms.tapandpay.service.BIND dat=chimera-action:/... cmp=com.google.android.gms/.chimera.PersistentApiService }
+12-31 06:53:09.874  5690  5690 D BoundBrokerSvc: onUnbind: Intent { act=com.google.android.gms.phenotype.service.START dat=chimera-action:/... cmp=com.google.android.gms/.chimera.PersistentApiService }
+12-31 06:53:11.986   520   611 D ActivityManager: freezing 1922 com.google.process.gapps
+12-31 06:53:12.192   834   834 D StatusBarIconController: ignoring old pipeline callback because the new wifi icon is enabled
+12-31 06:53:12.624   520  2269 D OomAdjuster: Not killing cached processes
+12-31 06:53:13.177  5690  5690 D BoundBrokerSvc: onUnbind: Intent { act=com.google.android.contextmanager.service.ContextManagerService.START pkg=com.google.android.gms }
+12-31 06:53:13.198  5690  5690 D BoundBrokerSvc: onUnbind: Intent { act=com.google.android.gms.clearcut.service.START dat=chimera-action:/... cmp=com.google.android.gms/.chimera.PersistentDirectBootAwareApiService }
+12-31 06:53:13.597   520   611 D ActivityManager: freezing 2111 com.google.android.contacts
+12-31 06:53:13.985  3201  3380 W NamedFutures: Timeout future task has been cancelled: 60000 milliseconds
+12-31 06:53:13.986  3201  3201 E A       : Task 255 failed or timed out. Client 14079945581909479 disconnecting from SearchService!
+12-31 06:53:13.986  3201  3201 E A       : java.util.concurrent.CancellationException: Task was cancelled.
+12-31 06:53:13.986  3201  3201 E A       : 	at com.google.common.util.concurrent.d.s(PG:3)
+12-31 06:53:13.986  3201  3201 E A       : 	at com.google.common.util.concurrent.d.get(PG:4)
+12-31 06:53:13.986  3201  3201 E A       : 	at com.google.common.util.concurrent.eb.a(PG:1)
+12-31 06:53:13.986  3201  3201 E A       : 	at com.google.common.util.concurrent.ci.r(PG:2)
+12-31 06:53:13.986  3201  3201 E A       : 	at com.google.common.util.concurrent.cb.run(PG:4)
+12-31 06:53:13.986  3201  3201 E A       : 	at com.google.android.apps.gsa.shared.util.c.a.ba.run(PG:1)
+12-31 06:53:13.986  3201  3201 E A       : 	at android.os.Handler.handleCallback(Handler.java:958)
+12-31 06:53:13.986  3201  3201 E A       : 	at android.os.Handler.dispatchMessage(Handler.java:99)
+12-31 06:53:13.986  3201  3201 E A       : 	at android.os.Looper.loopOnce(Looper.java:205)
+12-31 06:53:13.986  3201  3201 E A       : 	at android.os.Looper.loop(Looper.java:294)
+12-31 06:53:13.986  3201  3201 E A       : 	at android.app.ActivityThread.main(ActivityThread.java:8177)
+12-31 06:53:13.986  3201  3201 E A       : 	at java.lang.reflect.Method.invoke(Native Method)
+12-31 06:53:13.986  3201  3201 E A       : 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:552)
+12-31 06:53:13.986  3201  3201 E A       : 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:971)
+12-31 06:53:13.986  3201  3700 W SearchServiceCore: Abort, client detached.
+12-31 06:53:13.986  3201  5576 I BgTaskExecutorImpl: Starting NONEXCLUSIVE background task MDD_CELLULAR_CHARGING_TASK.
+12-31 06:53:13.990  3201  3489 E BgTaskExecutorImpl: PERIODIC background task MDD_CELLULAR_CHARGING_TASK was cancelled.
+12-31 06:53:13.990  3201  3489 E BgTaskExecutorImpl: java.util.concurrent.CancellationException: Task was cancelled.
+12-31 06:53:13.990  3201  3489 E BgTaskExecutorImpl: 	at com.google.common.util.concurrent.d.s(PG:3)
+12-31 06:53:13.990  3201  3489 E BgTaskExecutorImpl: 	at com.google.common.util.concurrent.d.get(PG:4)
+12-31 06:53:13.990  3201  3489 E BgTaskExecutorImpl: 	at com.google.common.util.concurrent.eb.a(PG:1)
+12-31 06:53:13.990  3201  3489 E BgTaskExecutorImpl: 	at com.google.common.util.concurrent.ci.r(PG:2)
+12-31 06:53:13.990  3201  3489 E BgTaskExecutorImpl: 	at com.google.common.util.concurrent.cb.run(PG:4)
+12-31 06:53:13.990  3201  3489 E BgTaskExecutorImpl: 	at com.google.android.apps.gsa.shared.util.c.a.cf.b(PG:1)
+12-31 06:53:13.990  3201  3489 E BgTaskExecutorImpl: 	at com.google.android.apps.gsa.shared.util.c.a.ci.run(PG:1)
+12-31 06:53:13.990  3201  3489 E BgTaskExecutorImpl: 	at com.google.android.libraries.i.ae.run(PG:1)
+12-31 06:53:13.990  3201  3489 E BgTaskExecutorImpl: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+12-31 06:53:13.990  3201  3489 E BgTaskExecutorImpl: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+12-31 06:53:13.990  3201  3489 E BgTaskExecutorImpl: 	at com.google.android.libraries.i.i.run(PG:2)
+12-31 06:53:13.990  3201  3489 E BgTaskExecutorImpl: 	at com.google.android.libraries.i.p.run(PG:4)
+12-31 06:53:13.990  3201  3489 E BgTaskExecutorImpl: 	at java.lang.Thread.run(Thread.java:1012)
+12-31 06:53:13.996  3201  3331 W A       : Corpus: GDD_APA_LIGHTWEIGHT_TOKENS is disabled
+12-31 06:53:13.997  3201  3350 I A       : Starting batch sync for corpora: [1014]
+12-31 06:53:14.001  3201  3349 I A       : Starting batch sync for corpora: [1015]
+12-31 06:53:14.003  3201  3351 I A       : Starting batch sync for corpora: [1004]
+12-31 06:53:14.012  3201  3350 I A       : Setting isLegacySQLite mode to false.
+12-31 06:53:14.068  3201  5576 I DeviceCapHelper: Adding surface identity to the device capabilities for surface OPA_AGSA.
+12-31 06:53:14.073  3201  3985 I DeviceCapHelper: Adding surface identity to the device capabilities for surface OPA_AGSA.
+12-31 06:53:14.075  3201  3489 I DeviceCapHelper: Adding surface identity to the device capabilities for surface OPA_AGSA.
+12-31 06:53:14.090  3201  3489 I A       : The GellerConfig is not present, defaulting isUploadEnabled for corpus GDD_APA_HEAD_SUGGEST to true.
+12-31 06:53:14.091  3201  3380 I A       : There are 0 elements to be updated on the server for corpus GDD_APA_HEAD_SUGGEST.
+12-31 06:53:14.091  3201  3380 I A       : There are 0 elements to delete from the server for corpus GDD_APA_HEAD_SUGGEST.
+12-31 06:53:14.091  3201  3985 I A       : No previous syncToken for corpus GDD_APA_HEAD_SUGGEST found.
+12-31 06:53:14.092  3201  3489 I A       : The GellerConfig is not present, defaulting isUploadEnabled for corpus GDD_APA_SMART_ACTION_MODELS to true.
+12-31 06:53:14.092  3201  3357 I A       : There are 0 elements to be updated on the server for corpus GDD_APA_SMART_ACTION_MODELS.
+12-31 06:53:14.092  3201  3357 I A       : There are 0 elements to delete from the server for corpus GDD_APA_SMART_ACTION_MODELS.
+12-31 06:53:14.092  3201  3489 I A       : The GellerConfig is not present, defaulting isUploadEnabled for corpus GDD_APA_BISTO to true.
+12-31 06:53:14.093  3201  3380 I A       : There are 0 elements to be updated on the server for corpus GDD_APA_BISTO.
+12-31 06:53:14.093  3201  3380 I A       : There are 0 elements to delete from the server for corpus GDD_APA_BISTO.
+12-31 06:53:14.094  3201  3985 I A       : No previous syncToken for corpus GDD_APA_SMART_ACTION_MODELS found.
+12-31 06:53:14.095  3201  5576 I A       : No previous syncToken for corpus GDD_APA_BISTO found.
+12-31 06:53:14.097   337  6628 I resolv  : GetAddrInfoHandler::run: {100 262244 100 983140 10132 0}
+12-31 06:53:14.097   337  6629 I resolv  : res_nmkquery: (QUERY, IN, AAAA)
+12-31 06:53:14.098   337  6631 I resolv  : GetAddrInfoHandler::run: {100 262244 100 983140 10132 0}
+12-31 06:53:14.098   337  6630 I resolv  : res_nmkquery: (QUERY, IN, A)
+12-31 06:53:14.099   337  6632 I resolv  : GetAddrInfoHandler::run: {100 262244 100 983140 10132 0}
+12-31 06:53:14.099   337  6636 I resolv  : res_nmkquery: (QUERY, IN, A)
+12-31 06:53:14.099   337  6636 I resolv  : resolv_cache_lookup: Waiting for previous request
+12-31 06:53:14.099   337  6633 I resolv  : res_nmkquery: (QUERY, IN, AAAA)
+12-31 06:53:14.099   337  6634 I resolv  : res_nmkquery: (QUERY, IN, A)
+12-31 06:53:14.100   337  6635 I resolv  : res_nmkquery: (QUERY, IN, AAAA)
+12-31 06:53:14.100   337  6633 I resolv  : resolv_cache_lookup: Waiting for previous request
+12-31 06:53:14.100   337  6634 I resolv  : resolv_cache_lookup: Waiting for previous request
+12-31 06:53:14.101   337  6635 I resolv  : resolv_cache_lookup: Waiting for previous request
+12-31 06:53:14.108   337  6629 I resolv  : res_nsend: used send_dg 266 terrno: 0
+12-31 06:53:14.108   337  6629 I resolv  : doQuery: rcode=0, ancount=8, return value=266
+12-31 06:53:14.109   337  6635 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x78434e520d90
+12-31 06:53:14.109   337  6633 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x78434e520d90
+12-31 06:53:14.109   337  6633 I resolv  : doQuery: rcode=0, ancount=8, return value=266
+12-31 06:53:14.109   337  6635 I resolv  : doQuery: rcode=0, ancount=8, return value=266
+12-31 06:53:14.116   337  6630 I resolv  : res_nsend: used send_dg 170 terrno: 0
+12-31 06:53:14.116   337  6630 I resolv  : doQuery: rcode=0, ancount=8, return value=170
+12-31 06:53:14.116   337  6634 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x78438e514a30
+12-31 06:53:14.116   337  6634 I resolv  : doQuery: rcode=0, ancount=8, return value=170
+12-31 06:53:14.117   337  6636 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x78438e514a30
+12-31 06:53:14.117   337  6636 I resolv  : doQuery: rcode=0, ancount=8, return value=170
+12-31 06:53:14.119  3201  5576 D TrafficStats: tagSocket(169) with statsTag=0x0, statsUid=-1
+12-31 06:53:14.120  3201  3985 D TrafficStats: tagSocket(172) with statsTag=0x0, statsUid=-1
+12-31 06:53:14.120  3201  3489 D TrafficStats: tagSocket(171) with statsTag=0x0, statsUid=-1
+12-31 06:53:14.191  3201  3487 I A       : Writing metadata key: _sync_timestamp_micros, corpus: GDD_APA_BISTO
+12-31 06:53:14.191  3201  3487 I A       : Writing metadata key: _sync_token, corpus: GDD_APA_BISTO
+12-31 06:53:14.195  3201  3985 I A       : Writing metadata key: _sync_timestamp_micros, corpus: GDD_APA_HEAD_SUGGEST
+12-31 06:53:14.195  3201  3985 I A       : Writing metadata key: _sync_token, corpus: GDD_APA_HEAD_SUGGEST
+12-31 06:53:14.205  3201  3489 I A       : Writing metadata key: _sync_timestamp_micros, corpus: GDD_APA_SMART_ACTION_MODELS
+12-31 06:53:14.206  3201  3489 I A       : Writing metadata key: _sync_token, corpus: GDD_APA_SMART_ACTION_MODELS
+12-31 06:53:14.207  3201  3380 W A       : onTaskDone() callback not found; batchId=1
+12-31 06:53:14.208  3201  3700 W SearchServiceCore: Abort, client detached.
+12-31 06:53:14.208  3201  3489 I BgTaskExecutorImpl: Starting NONEXCLUSIVE background task MDD_CELLULAR_CHARGING_TASK.
+12-31 06:53:14.210  3201  3351 I A       : Scheduling a pending sync for corpus: GDD_APA_BISTO
+12-31 06:53:14.211  3201  3380 I A       : Starting batch sync for corpora: [1004]
+12-31 06:53:14.211  3201  3349 W A       : Corpus: GDD_APA_LIGHTWEIGHT_TOKENS is disabled
+12-31 06:53:14.211  3201  3349 I A       : Scheduling a pending sync for corpus: GDD_APA_SMART_ACTION_MODELS
+12-31 06:53:14.212  3201  3357 I A       : Starting batch sync for corpora: [1015]
+12-31 06:53:14.212  3201  3350 I A       : Scheduling a pending sync for corpus: GDD_APA_HEAD_SUGGEST
+12-31 06:53:14.213  3201  3357 I A       : Starting batch sync for corpora: [1014]
+12-31 06:53:14.222  3201  3489 I DeviceCapHelper: Adding surface identity to the device capabilities for surface OPA_AGSA.
+12-31 06:53:14.225  3201  3985 I A       : The GellerConfig is not present, defaulting isUploadEnabled for corpus GDD_APA_SMART_ACTION_MODELS to true.
+12-31 06:53:14.225  3201  3357 I A       : There are 0 elements to be updated on the server for corpus GDD_APA_SMART_ACTION_MODELS.
+12-31 06:53:14.225  3201  3357 I A       : There are 0 elements to delete from the server for corpus GDD_APA_SMART_ACTION_MODELS.
+12-31 06:53:14.227  3201  3985 I A       : The syncToken for corpus GDD_APA_SMART_ACTION_MODELS is EgkIjvPj0Yf9mAM=.
+12-31 06:53:14.228  3201  3985 D TrafficStats: tagSocket(169) with statsTag=0x0, statsUid=-1
+12-31 06:53:14.233  3201  5576 I DeviceCapHelper: Adding surface identity to the device capabilities for surface OPA_AGSA.
+12-31 06:53:14.239  3201  3489 I DeviceCapHelper: Adding surface identity to the device capabilities for surface OPA_AGSA.
+12-31 06:53:14.243  3201  3489 I A       : The GellerConfig is not present, defaulting isUploadEnabled for corpus GDD_APA_BISTO to true.
+12-31 06:53:14.243  3201  3380 I A       : There are 0 elements to be updated on the server for corpus GDD_APA_BISTO.
+12-31 06:53:14.243  3201  3380 I A       : There are 0 elements to delete from the server for corpus GDD_APA_BISTO.
+12-31 06:53:14.244  3201  5576 I A       : The syncToken for corpus GDD_APA_BISTO is Ei4IluXj0Yf9mAPiPiIKIDZjNWQ2YjJjODVjZWJmOTFiZGRjMTViN2MzYTY1Njc5.
+12-31 06:53:14.245  3201  5576 D TrafficStats: tagSocket(172) with statsTag=0x0, statsUid=-1
+12-31 06:53:14.246  3201  3489 I A       : The GellerConfig is not present, defaulting isUploadEnabled for corpus GDD_APA_HEAD_SUGGEST to true.
+12-31 06:53:14.247  3201  3357 I A       : There are 0 elements to be updated on the server for corpus GDD_APA_HEAD_SUGGEST.
+12-31 06:53:14.247  3201  3357 I A       : There are 0 elements to delete from the server for corpus GDD_APA_HEAD_SUGGEST.
+12-31 06:53:14.247  3201  3489 I A       : The syncToken for corpus GDD_APA_HEAD_SUGGEST is EgkI+93j0Yf9mAM=.
+12-31 06:53:14.251  3201  3489 D TrafficStats: tagSocket(175) with statsTag=0x0, statsUid=-1
+12-31 06:53:14.286  3201  3489 I A       : Writing metadata key: _sync_timestamp_micros, corpus: GDD_APA_SMART_ACTION_MODELS
+12-31 06:53:14.286  3201  3489 I A       : Writing metadata key: _sync_token, corpus: GDD_APA_SMART_ACTION_MODELS
+12-31 06:53:14.292  3201  3489 I A       : Writing metadata key: _sync_timestamp_micros, corpus: GDD_APA_BISTO
+12-31 06:53:14.292  3201  3489 I A       : Writing metadata key: _sync_token, corpus: GDD_APA_BISTO
+12-31 06:53:14.301  3201  3489 I A       : Writing metadata key: _sync_timestamp_micros, corpus: GDD_APA_HEAD_SUGGEST
+12-31 06:53:14.301  3201  3489 I A       : Writing metadata key: _sync_token, corpus: GDD_APA_HEAD_SUGGEST
+12-31 06:53:14.303  3201  3357 I A       : Batch succeeded; batchId=2 taskId=-1000007
+12-31 06:53:14.304  3201  3700 W SearchServiceCore: Abort, client detached.
+12-31 06:53:14.323  3201  3484 D t       : Starting download: https://dl.google.com/mdi-serving/agsa-apa-bisto-hotword-models/24595/ed0f96777a389bea5994e7465ec7caca366d904a
+12-31 06:53:14.323  3201  3484 V t       : Is http uri, downloading (uri: https://dl.google.com/mdi-serving/agsa-apa-bisto-hotword-models/24595/ed0f96777a389bea5994e7465ec7caca366d904a)
+12-31 06:53:14.324  3201  5576 D t       : Starting download: https://dl.google.com/mdi-serving/agsa-apa-bisto-hotword-models/24595/0fad69316d6cfdbe6a541a278d2f18c3560eb959
+12-31 06:53:14.324  3201  5576 V t       : Is http uri, downloading (uri: https://dl.google.com/mdi-serving/agsa-apa-bisto-hotword-models/24595/0fad69316d6cfdbe6a541a278d2f18c3560eb959)
+12-31 06:53:14.327   520   604 D ActivityManager: sync unfroze 1964 android.process.media for 6
+12-31 06:53:14.329   520  2269 W JobScheduler: Job didn't exist in JobStore: 1c0c773 #u0a132/-1000007 com.google.android.googlequicksearchbox/com.google.android.apps.gsa.tasks.BackgroundTasksJobService
+12-31 06:53:14.330  3201  3201 I BgTaskExecutorImpl: Starting EXCLUSIVE background task UPLOAD_ASSISTANT_DEVICE_SETTINGS.
+12-31 06:53:14.333  3201  3985 I NetworkRecognitionRnr: Using pair HTTP connection
+12-31 06:53:14.333  3201  3970 W LocationOracle: getBestLocation(): no location is available
+12-31 06:53:14.335  3201  3750 I A       : [Upload] Connected
+12-31 06:53:14.338  3201  3380 W CronetNetworkRqstWrppr: Upload request without a content type.
+12-31 06:53:14.340  3201  3331 W LocationOracle: No location returned by GMS core getLastLocation()
+12-31 06:53:14.341  3201  3201 E A       : onError
+12-31 06:53:14.341  3201  3201 E A       : com.google.android.apps.gsa.shared.speech.a.m: errorCode: 65561, engine: 2
+12-31 06:53:14.341  3201  3201 E A       : 	at com.google.android.apps.gsa.staticplugins.dc.a.e.a(PG:3)
+12-31 06:53:14.341  3201  3201 E A       : 	at com.google.android.apps.gsa.s3.n.hh(PG:1)
+12-31 06:53:14.341  3201  3201 E A       : 	at com.google.cd.g.a.f.e(PG:2)
+12-31 06:53:14.341  3201  3201 E A       : 	at com.google.android.apps.gsa.speech.k.a.g.d(PG:22)
+12-31 06:53:14.341  3201  3201 E A       : 	at com.google.android.apps.gsa.speech.k.a.g.ks(PG:6)
+12-31 06:53:14.341  3201  3201 E A       : 	at com.google.android.apps.gsa.s3.o.e(PG:14)
+12-31 06:53:14.341  3201  3201 E A       : 	at com.google.android.apps.gsa.s3.p.run(PG:1)
+12-31 06:53:14.341  3201  3201 E A       : 	at java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:487)
+12-31 06:53:14.341  3201  3201 E A       : 	at java.util.concurrent.FutureTask.run(FutureTask.java:264)
+12-31 06:53:14.341  3201  3201 E A       : 	at com.google.android.apps.gsa.shared.util.c.a.e.run(PG:2)
+12-31 06:53:14.341  3201  3201 E A       : 	at com.google.android.apps.gsa.shared.util.c.a.bi.run(PG:1)
+12-31 06:53:14.341  3201  3201 E A       : 	at com.google.android.apps.gsa.shared.util.c.a.bi.run(PG:1)
+12-31 06:53:14.341  3201  3201 E A       : 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+12-31 06:53:14.341  3201  3201 E A       : 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+12-31 06:53:14.341  3201  3201 E A       : 	at java.lang.Thread.run(Thread.java:1012)
+12-31 06:53:14.341  3201  3201 E A       : 	at com.google.android.apps.gsa.shared.util.c.a.l.run(PG:5)
+12-31 06:53:14.341  3201  3201 E A       : Caused by: com.google.android.apps.gsa.shared.speech.a.o: errorCode: 65586, engine: 2
+12-31 06:53:14.341  3201  3201 E A       : 	... 15 more
+12-31 06:53:14.341  3201  3201 E A       : Caused by: com.google.android.apps.gsa.shared.speech.a.k: errorCode: 401, engine: 2
+12-31 06:53:14.341  3201  3201 E A       : 	at com.google.android.apps.gsa.assistant.shared.n.h.a(PG:5)
+12-31 06:53:14.341  3201  3201 E A       : 	at com.google.android.apps.gsa.s3.producers.j.hE(PG:2)
+12-31 06:53:14.341  3201  3201 E A       : 	at com.google.android.apps.gsa.speech.k.a.g.d(PG:16)
+12-31 06:53:14.341  3201  3201 E A       : 	... 12 more
+12-31 06:53:14.342  3201  3750 I NetworkRecognitionRnr: Using pair HTTP connection
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: Exception in upload method
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: com.google.android.apps.gsa.shared.r.d: Error code: 262182
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.android.apps.gsa.shared.ab.bk.d(PG:5)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.android.libraries.gsa.c.a.ar.d(PG:1)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.android.libraries.gsa.c.a.bo.b(PG:5)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.android.libraries.gsa.c.a.e.a(PG:2)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.android.libraries.gsa.c.a.a.run(PG:2)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.bf.execute(PG:1)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.d.i(PG:1)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.d.l(PG:12)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.d.cancel(PG:8)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.d.m(PG:2)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.j.a(PG:1)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.d.l(PG:3)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.d.cancel(PG:8)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.d.m(PG:2)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.j.a(PG:1)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.d.l(PG:3)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.d.cancel(PG:8)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.d.m(PG:2)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.j.a(PG:1)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.d.l(PG:3)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.d.cancel(PG:8)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.d.m(PG:2)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.j.a(PG:1)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.d.l(PG:3)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.d.cancel(PG:8)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.d.m(PG:2)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.c.a(PG:1)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.d.l(PG:3)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.d.cancel(PG:8)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.bu.cancel(PG:1)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.d.cancel(PG:17)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.android.apps.gsa.staticplugins.bk.b.h.run(PG:2)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.bf.execute(PG:1)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.d.i(PG:1)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.d.l(PG:12)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.d.cancel(PG:8)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.d.m(PG:2)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.j.a(PG:1)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.d.l(PG:3)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.d.cancel(PG:8)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.android.apps.gsa.shared.util.c.aj.a(PG:2)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.d.l(PG:3)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.d.cancel(PG:8)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.d.m(PG:2)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.c.a(PG:1)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.d.l(PG:3)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.common.util.concurrent.d.cancel(PG:8)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.android.apps.gsa.s3.o.c(PG:2)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.android.apps.gsa.s3.r.a(PG:1)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.android.apps.gsa.staticplugins.dc.a.c.e(PG:2)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.android.apps.gsa.staticplugins.dc.a.c.c(PG:3)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.android.apps.gsa.staticplugins.dc.a.e.a(PG:5)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.android.apps.gsa.s3.n.hh(PG:1)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.cd.g.a.f.e(PG:2)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.android.apps.gsa.speech.k.a.g.d(PG:22)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.android.apps.gsa.speech.k.a.g.ks(PG:6)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.android.apps.gsa.s3.o.e(PG:14)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.android.apps.gsa.s3.p.run(PG:1)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:487)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at java.util.concurrent.FutureTask.run(FutureTask.java:264)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.android.apps.gsa.shared.util.c.a.e.run(PG:2)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.android.apps.gsa.shared.util.c.a.bi.run(PG:1)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.android.apps.gsa.shared.util.c.a.bi.run(PG:1)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at java.lang.Thread.run(Thread.java:1012)
+12-31 06:53:14.347  3201  3380 E cr_CronetUrlRequestContext: 	at com.google.android.apps.gsa.shared.util.c.a.l.run(PG:5)
+12-31 06:53:14.348  3201  3970 I A       : [Upload] Connected
+12-31 06:53:14.350  3201  3350 W CronetNetworkRqstWrppr: Upload request without a content type.
+12-31 06:53:14.351  3201  3201 W A       : Failed to sync device settings.
+12-31 06:53:14.351  3201  3201 I A       : Retrying to sync device settings.
+12-31 06:53:14.357   520  2269 W JobScheduler: Job didn't exist in JobStore: 87c7cec #u0a132/-353 com.google.android.googlequicksearchbox/com.google.android.apps.gsa.tasks.BackgroundTasksJobService
+12-31 06:53:14.359  3201  3700 W SearchServiceCore: Abort, client detached.
+12-31 06:53:14.367  1964  6640 D DownloadManager: [9] Starting
+12-31 06:53:14.381   337  6641 I resolv  : GetAddrInfoHandler::run: {100 983140 100 983140 10087 0}
+12-31 06:53:14.382   337  6642 I resolv  : res_nmkquery: (QUERY, IN, AAAA)
+12-31 06:53:14.382   337  6642 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x78434e5219d0
+12-31 06:53:14.382   337  6642 I resolv  : doQuery: rcode=0, ancount=8, return value=255
+12-31 06:53:14.382   337  6643 I resolv  : res_nmkquery: (QUERY, IN, A)
+12-31 06:53:14.382   337  6643 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x78433e517330
+12-31 06:53:14.382   337  6643 I resolv  : doQuery: rcode=0, ancount=8, return value=159
+12-31 06:53:14.383  1964  6640 D TrafficStats: tagSocket(80) with statsTag=0xffffff01, statsUid=10132
+12-31 06:53:14.418  3201  3484 E MDD     : DownloadProgressMonitor: Can't find file group for uri: android://com.google.android.googlequicksearchbox/files/datadownload/shared/public/datadownloadfile_1798699906890
+12-31 06:53:14.419  3201  5576 E MDD     : DownloadProgressMonitor: Can't find file group for uri: android://com.google.android.googlequicksearchbox/files/datadownload/shared/public/datadownloadfile_1798699906891
+12-31 06:53:14.422  3201  3489 D t       : Starting download: https://dl.google.com/mdi-serving/agsa-apa-head-suggest/13542/4a4841d2932d2e54913c9bdb2c19268dda35e6ed
+12-31 06:53:14.422  3201  3489 V t       : Is http uri, downloading (uri: https://dl.google.com/mdi-serving/agsa-apa-head-suggest/13542/4a4841d2932d2e54913c9bdb2c19268dda35e6ed)
+12-31 06:53:14.425  3201  3484 D t       : Starting download: https://dl.google.com/mdi-serving/agsa-apa-smart-action-models/1129/093578cccafa7554c592b1756ecd6d0176942a9f
+12-31 06:53:14.425  3201  3484 V t       : Is http uri, downloading (uri: https://dl.google.com/mdi-serving/agsa-apa-smart-action-models/1129/093578cccafa7554c592b1756ecd6d0176942a9f)
+12-31 06:53:14.449  3201  3484 E MDD     : DownloadProgressMonitor: Can't find file group for uri: android://com.google.android.googlequicksearchbox/files/datadownload/shared/public/datadownloadfile_1798699906893
+12-31 06:53:14.520  3201  3489 E MDD     : DownloadProgressMonitor: Can't find file group for uri: android://com.google.android.googlequicksearchbox/files/datadownload/shared/public/datadownloadfile_1798699906892
+12-31 06:53:14.813  3201  3201 I BgTaskExecutorImpl: Starting EXCLUSIVE background task INTERNAL_PERIODIC_TASK_SYNC.
+12-31 06:53:14.824  3201  3700 W SearchServiceCore: Abort, client detached.
+12-31 06:53:14.825   520  2269 W JobScheduler: Job didn't exist in JobStore: ed63286 #u0a132/-49 com.google.android.googlequicksearchbox/com.google.android.apps.gsa.tasks.BackgroundTasksJobService
+12-31 06:53:15.196   834   834 D StatusBarIconController: ignoring old pipeline callback because the new wifi icon is enabled
+12-31 06:53:15.274  3201  5576 D t       : Starting download: https://dl.google.com/mdi-serving/agsa-apa-smart-action-models/1129/7c880c786013ae8631e40f5d800ff15a868d2929
+12-31 06:53:15.274  3201  5576 V t       : Is http uri, downloading (uri: https://dl.google.com/mdi-serving/agsa-apa-smart-action-models/1129/7c880c786013ae8631e40f5d800ff15a868d2929)
+12-31 06:53:15.349  3201  3357 I A       : NGA Sync: MDD Task: MDD.CELLULAR.CHARGING.PERIODIC.TASK done.
+12-31 06:53:15.353  3201  3357 I A       : NGA Sync: isNgaSyncEnabled: false; enableFileGroupPopulator: false; requiresMddAssets: false
+12-31 06:53:15.354  3201  3331 I A       : Refresh account policy.
+12-31 06:53:15.433  3201  5576 E MDD     : DownloadProgressMonitor: Can't find file group for uri: android://com.google.android.googlequicksearchbox/files/datadownload/shared/public/datadownloadfile_1798699906894
+12-31 06:53:15.630  3201  3489 D t       : Starting download: https://dl.google.com/mdi-serving/agsa-apa-smart-action-models/1129/265b5ad4cc2df325212297efbc5c8dd52681b24a
+12-31 06:53:15.631  3201  3489 V t       : Is http uri, downloading (uri: https://dl.google.com/mdi-serving/agsa-apa-smart-action-models/1129/265b5ad4cc2df325212297efbc5c8dd52681b24a)
+12-31 06:53:15.639  3201  3357 W NamedFutures: Timeout future task has been cancelled: 60000 milliseconds
+12-31 06:53:15.640  3201  3201 E A       : Task 255 failed or timed out. Client 14079945581909495 disconnecting from SearchService!
+12-31 06:53:15.640  3201  3201 E A       : java.util.concurrent.CancellationException: Task was cancelled.
+12-31 06:53:15.640  3201  3201 E A       : 	at com.google.common.util.concurrent.d.s(PG:3)
+12-31 06:53:15.640  3201  3201 E A       : 	at com.google.common.util.concurrent.d.get(PG:4)
+12-31 06:53:15.640  3201  3201 E A       : 	at com.google.common.util.concurrent.eb.a(PG:1)
+12-31 06:53:15.640  3201  3201 E A       : 	at com.google.common.util.concurrent.ci.r(PG:2)
+12-31 06:53:15.640  3201  3201 E A       : 	at com.google.common.util.concurrent.cb.run(PG:4)
+12-31 06:53:15.640  3201  3201 E A       : 	at com.google.android.apps.gsa.shared.util.c.a.ba.run(PG:1)
+12-31 06:53:15.640  3201  3201 E A       : 	at android.os.Handler.handleCallback(Handler.java:958)
+12-31 06:53:15.640  3201  3201 E A       : 	at android.os.Handler.dispatchMessage(Handler.java:99)
+12-31 06:53:15.640  3201  3201 E A       : 	at android.os.Looper.loopOnce(Looper.java:205)
+12-31 06:53:15.640  3201  3201 E A       : 	at android.os.Looper.loop(Looper.java:294)
+12-31 06:53:15.640  3201  3201 E A       : 	at android.app.ActivityThread.main(ActivityThread.java:8177)
+12-31 06:53:15.640  3201  3201 E A       : 	at java.lang.reflect.Method.invoke(Native Method)
+12-31 06:53:15.640  3201  3201 E A       : 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:552)
+12-31 06:53:15.640  3201  3201 E A       : 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:971)
+12-31 06:53:15.654  3201  3484 E BgTaskExecutorImpl: PERIODIC background task MDD_WIFI_CHARGING_TASK was cancelled.
+12-31 06:53:15.654  3201  3484 E BgTaskExecutorImpl: java.util.concurrent.CancellationException: Task was cancelled.
+12-31 06:53:15.654  3201  3484 E BgTaskExecutorImpl: 	at com.google.common.util.concurrent.d.s(PG:3)
+12-31 06:53:15.654  3201  3484 E BgTaskExecutorImpl: 	at com.google.common.util.concurrent.d.get(PG:4)
+12-31 06:53:15.654  3201  3484 E BgTaskExecutorImpl: 	at com.google.common.util.concurrent.eb.a(PG:1)
+12-31 06:53:15.654  3201  3484 E BgTaskExecutorImpl: 	at com.google.common.util.concurrent.ci.r(PG:2)
+12-31 06:53:15.654  3201  3484 E BgTaskExecutorImpl: 	at com.google.common.util.concurrent.cb.run(PG:4)
+12-31 06:53:15.654  3201  3484 E BgTaskExecutorImpl: 	at com.google.android.apps.gsa.shared.util.c.a.cf.b(PG:1)
+12-31 06:53:15.654  3201  3484 E BgTaskExecutorImpl: 	at com.google.android.apps.gsa.shared.util.c.a.ci.run(PG:1)
+12-31 06:53:15.654  3201  3484 E BgTaskExecutorImpl: 	at com.google.android.libraries.i.ae.run(PG:1)
+12-31 06:53:15.654  3201  3484 E BgTaskExecutorImpl: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+12-31 06:53:15.654  3201  3484 E BgTaskExecutorImpl: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+12-31 06:53:15.654  3201  3484 E BgTaskExecutorImpl: 	at com.google.android.libraries.i.i.run(PG:2)
+12-31 06:53:15.654  3201  3484 E BgTaskExecutorImpl: 	at com.google.android.libraries.i.p.run(PG:4)
+12-31 06:53:15.654  3201  3484 E BgTaskExecutorImpl: 	at java.lang.Thread.run(Thread.java:1012)
+12-31 06:53:15.660  3201  3489 E MDD     : DownloadProgressMonitor: Can't find file group for uri: android://com.google.android.googlequicksearchbox/files/datadownload/shared/public/datadownloadfile_1798699906895
+12-31 06:53:15.687   337   337 I netd    : tetherGetStats() -> {[]} <0.64ms>
+12-31 06:53:15.692   337   337 I netd    : bandwidthSetGlobalAlert(2097152) <0.12ms>
+12-31 06:53:15.695   337   337 I netd    : bandwidthRemoveInterfaceQuota(eth0) <0.62ms>
+12-31 06:53:15.695   337   337 I netd    : bandwidthSetInterfaceQuota(eth0, 9223372036854775807) <0.45ms>
+12-31 06:53:15.756  3201  3484 D t       : Starting download: https://dl.google.com/mdi-serving/agsa-apa-smart-action-models/1129/262d6f61914ff6e28557d9adfcb3632975ddf9d2
+12-31 06:53:15.756  3201  3484 V t       : Is http uri, downloading (uri: https://dl.google.com/mdi-serving/agsa-apa-smart-action-models/1129/262d6f61914ff6e28557d9adfcb3632975ddf9d2)
+12-31 06:53:15.784  3201  3484 E MDD     : DownloadProgressMonitor: Can't find file group for uri: android://com.google.android.googlequicksearchbox/files/datadownload/shared/public/datadownloadfile_1798699906896
+12-31 06:53:16.355   520  2269 D ConnectivityService: requestNetwork for uid/pid:10132/3201 activeRequest: null callbackRequest: 153 [NetworkRequest [ REQUEST id=153, [ Transports: CELLULAR Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VPN&NOT_VCN_MANAGED Uid: 10132 RequestorUid: 10132 RequestorPkg: com.google.android.googlequicksearchbox UnderlyingNetworks: Null] ]] callback flags: 0 order: 2147483647
+12-31 06:53:16.357   337   337 I netd    : networkSetPermissionForNetwork(101, 0) <1.31ms>
+12-31 06:53:16.368   520   765 D ConnectivityService: NetReassign [153 : null → 101] [c 0] [a 4] [i 9]
+12-31 06:53:16.368   520   765 D ConnectivityService: reportNetworkConnectivity(100, false) by 10132
+12-31 06:53:16.369  1007  1973 D NetworkMonitor/100: Forcing reevaluation for UID 10132. Dns signal count: 0
+12-31 06:53:16.370  1007  6646 D TrafficStats: tagSocket(6) with statsTag=0xffffff81, statsUid=-1
+12-31 06:53:16.371  1007  6647 D TrafficStats: tagSocket(106) with statsTag=0xffffff81, statsUid=-1
+12-31 06:53:16.375  1007  6647 D TrafficStats: tagSocket(106) with statsTag=0xffffff81, statsUid=-1
+12-31 06:53:16.375  1007  6646 D TrafficStats: tagSocket(6) with statsTag=0xffffff81, statsUid=-1
+12-31 06:53:16.378   337  6649 I resolv  : ResNSendHandler::run: 0 / {100 983140 100 983140 1073 1}
+12-31 06:53:16.380   337  6648 I resolv  : ResNSendHandler::run: 0 / {100 983140 100 983140 1073 1}
+12-31 06:53:16.380   337  6648 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x78431e511890
+12-31 06:53:16.381   337  6651 I resolv  : ResNSendHandler::run: 0 / {100 983140 100 983140 1073 1}
+12-31 06:53:16.383   337  6650 I resolv  : ResNSendHandler::run: 0 / {100 983140 100 983140 1073 1}
+12-31 06:53:16.383   337  6650 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x78431e511f90
+12-31 06:53:16.383  1007  1007 D TrafficStats: tagSocket(68) with statsTag=0xffffffff, statsUid=-1
+12-31 06:53:16.384  1007  1007 D TrafficStats: tagSocket(68) with statsTag=0xffffffff, statsUid=-1
+12-31 06:53:16.385  1007  6647 D NetworkMonitor/100: PROBE_DNS connectivitycheck.gstatic.com 13ms OK 142.251.150.120,2001:4860:4826:7800::
+12-31 06:53:16.387   337  6652 I resolv  : GetAddrInfoHandler::run: {100 983140 100 983140 1073 1}
+12-31 06:53:16.388   337  6653 I resolv  : res_nmkquery: (QUERY, IN, AAAA)
+12-31 06:53:16.388   337  6653 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x78431e511890
+12-31 06:53:16.388   337  6653 I resolv  : doQuery: rcode=0, ancount=1, return value=75
+12-31 06:53:16.392   337  6654 I resolv  : res_nmkquery: (QUERY, IN, A)
+12-31 06:53:16.392   337  6654 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x78431e511f90
+12-31 06:53:16.392   337  6654 I resolv  : doQuery: rcode=0, ancount=1, return value=63
+12-31 06:53:16.393  1007  6647 D TrafficStats: tagSocket(68) with statsTag=0xffffff81, statsUid=-1
+12-31 06:53:16.400   337  6651 I resolv  : res_nsend: used send_dg 160 terrno: 0
+12-31 06:53:16.402   337  6649 I resolv  : res_nsend: used send_dg 256 terrno: 0
+12-31 06:53:16.403  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-31 06:53:16.403  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-31 06:53:16.404  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-31 06:53:16.404  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-31 06:53:16.405  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-31 06:53:16.406  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-31 06:53:16.407  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-31 06:53:16.408  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-31 06:53:16.410  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-31 06:53:16.411  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-31 06:53:16.412  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-31 06:53:16.412  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-31 06:53:16.413  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-31 06:53:16.413  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-31 06:53:16.414  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-31 06:53:16.415  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-31 06:53:16.415  1007  6646 D NetworkMonitor/100: PROBE_DNS www.google.com 44ms OK 142.251.152.119,142.251.153.119,142.251.154.119,142.251.155.119,142.251.150.119,142.251.157.119,142.251.156.119,142.251.151.119,2001:4860:482d:7700::,2001:4860:482a:7700::,2001:4860:4828:7700::,2001:4860:482c:7700::,2001:4860:4829:7700::,2001:4860:4827:7700::,2001:4860:482b:7700::,2001:4860:4826:7700::
+12-31 06:53:16.416   337  6655 I resolv  : GetAddrInfoHandler::run: {100 983140 100 983140 1073 1}
+12-31 06:53:16.417   337  6656 I resolv  : res_nmkquery: (QUERY, IN, AAAA)
+12-31 06:53:16.417   337  6657 I resolv  : res_nmkquery: (QUERY, IN, A)
+12-31 06:53:16.417   337  6656 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x78434e51e550
+12-31 06:53:16.418   337  6656 I resolv  : doQuery: rcode=0, ancount=8, return value=256
+12-31 06:53:16.418   337  6657 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x78433e51bb30
+12-31 06:53:16.418   337  6657 I resolv  : doQuery: rcode=0, ancount=8, return value=160
+12-31 06:53:16.419  1007  6646 D TrafficStats: tagSocket(6) with statsTag=0xffffff81, statsUid=-1
+12-31 06:53:16.424  1007  6647 D NetworkMonitor/100: PROBE_HTTP http://connectivitycheck.gstatic.com/generate_204 time=38ms ret=204 request={Connection=[close], User-Agent=[Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/60.0.3112.32 Safari/537.36]} headers={null=[HTTP/1.1 204 No Content], Connection=[close], Content-Length=[0], Cross-Origin-Resource-Policy=[cross-origin], Date=[Thu, 31 Dec 2026 06:53:16 GMT], X-Android-Received-Millis=[1798699996423], X-Android-Response-Source=[NETWORK 204], X-Android-Selected-Protocol=[http/1.1], X-Android-Sent-Millis=[1798699996416]}
+12-31 06:53:16.461  1007  6646 D NetworkMonitor/100: PROBE_HTTPS https://www.google.com/generate_204 time=44ms ret=204 request={Connection=[close], User-Agent=[Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/60.0.3112.32 Safari/537.36]} headers={null=[HTTP/1.1 204 No Content], Alt-Svc=[h3=":443"; ma=2592000,h3-29=":443"; ma=2592000], Connection=[close], Content-Length=[0], Cross-Origin-Resource-Policy=[cross-origin], Date=[Thu, 31 Dec 2026 06:53:16 GMT], X-Android-Received-Millis=[1798699996460], X-Android-Response-Source=[NETWORK 204], X-Android-Selected-Protocol=[http/1.1], X-Android-Sent-Millis=[1798699996448]}
+12-31 06:53:16.462  1007  6645 D NetworkMonitor/100: isCaptivePortal: isSuccessful()=true isPortal()=false RedirectUrl=null isPartialConnectivity()=false Time=92ms
+12-31 06:53:16.464   520   765 D ConnectivityService: [100 WIFI] validation passed
+12-31 06:53:16.888   337   337 I netd    : tetherGetStats() -> {[]} <0.66ms>
+12-31 06:53:16.892   337   337 I netd    : bandwidthSetGlobalAlert(2097152) <0.08ms>
+12-31 06:53:17.558   520   611 D ActivityManager: freezing 835 com.google.android.permissioncontroller
+12-31 06:53:17.896  3201  3971 W A       : [Download] response code: 400
+12-31 06:53:17.977  3201  3357 I A       : NGA Sync: MDD Task: MDD.WIFI.CHARGING.PERIODIC.TASK done.
+12-31 06:53:17.978  3201  3357 I A       : NGA Sync: isNgaSyncEnabled: false; enableFileGroupPopulator: false; requiresMddAssets: false
+12-31 06:53:17.978  3201  3331 I A       : Refresh account policy.
+12-31 06:53:18.127   337   337 I netd    : tetherGetStats() -> {[]} <0.43ms>
+12-31 06:53:18.136   337   337 I netd    : bandwidthRemoveInterfaceQuota(eth0) <0.48ms>
+12-31 06:53:18.137   337   337 I netd    : bandwidthSetInterfaceQuota(eth0, 9223372036854775807) <0.31ms>
+12-31 06:53:18.138   337   337 I netd    : bandwidthSetGlobalAlert(2097152) <0.15ms>
+12-31 06:53:18.381   834   834 D StatusBarIconController: ignoring old pipeline callbacks, because the new mobile icons are enabled
+12-31 06:53:18.541   520   604 D OomAdjuster: Not killing cached processes
+12-31 06:53:18.549  4667  4770 W Bugle   : TextClassifierLibManagerImpl: Reclaiming memory at level: 40
+12-31 06:53:18.678  1964  6640 D DownloadManager: [9] Finished with status SUCCESS
+12-31 06:53:18.690  3201  3985 W BlobLobber: Not processing download id 9, not a BlobLobber blob
+12-31 06:53:18.690  3201  3985 W BlobLobber: Notification for download id 9 which we didn't know or failed
+12-31 06:53:18.700  3201  3201 I BgTaskExecutorImpl: Starting NONEXCLUSIVE background task ZIP_DOWNLOAD_PROCESSOR.
+12-31 06:53:18.703  3201  3351 I ModelDnldProcssHelpr: #handleDownloadComplete, downloadId=9
+12-31 06:53:18.703  3201  3351 E ModelDnldProcssHelpr: pending download info for pending_hotword_model_download_info is null
+12-31 06:53:18.703  3201  3351 E ModelDnldProcssHelpr: pending download info for pending_xgoogle_hotword_model_download_info is null
+12-31 06:53:18.708  3201  3700 W SearchServiceCore: Abort, client detached.
+12-31 06:53:18.711  3201  3351 I ZipDownloadProcessorTsk: cacheDestination: /data/user/0/com.google.android.googlequicksearchbox/app_g3_models/en-US.zip
+12-31 06:53:19.321  5690  5690 D BoundBrokerSvc: onUnbind: Intent { act=com.google.android.gms.scheduler.ACTION_PROXY_SCHEDULE dat=chimera-action:/... cmp=com.google.android.gms/.chimera.PersistentApiService }
+12-31 06:53:19.327   337   337 I netd    : tetherGetStats() -> {[]} <0.37ms>
+12-31 06:53:19.330   337   337 I netd    : bandwidthSetGlobalAlert(2097152) <0.06ms>
+12-31 06:53:19.719  3201  3331 I A       : #handleLocale  en-US
+12-31 06:53:19.721  3201  3331 I A       : available language pack of en-US is version 1001
+12-31 06:53:19.723  1964  6639 V DownloadManager: Deleting /storage/emulated/0/Android/data/com.google.android.googlequicksearchbox/files/download_cache/soda-en-US-v1001.zip via provider delete
+12-31 06:53:19.730  1673  1699 I MediaProvider: Scanned external_primary due to REASON_DEMAND, found 0 items in 1ms, 0 inserts 0 updates 0 deletes
+12-31 06:53:19.737   520  1863 W JobScheduler: Job didn't exist in JobStore: a1e44b9 #u0a132/-1000008 com.google.android.googlequicksearchbox/com.google.android.apps.gsa.tasks.BackgroundTasksJobService
+12-31 06:53:20.977     0     0 W healthd : battery l=100 v=5000 t=25.0 h=2 st=2 c=900000 fc=3000000 cc=10 chg=a
+12-31 06:53:24.044   520  1863 D OomAdjuster: Not killing cached processes
+12-31 06:53:24.208   834   834 D StatusBarIconController: ignoring old pipeline callback because the new wifi icon is enabled
+12-31 06:53:26.015  3422  3422 I chromium: [INFO:CONSOLE(0)] "Access to XMLHttpRequest at 'https://googleads.g.doubleclick.net/pagead/id' from origin 'https://m.youtube.com' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.", source: https://m.youtube.com/ (0)
+12-31 06:53:26.313  5782  5892 W gle.android.gms: Long monitor contention with owner [com.google.android.gms.chimera.container.intentoperation.GmsIntentOperationChimeraService-Executor] processing com.google.android.gms.droidguard.DroidGuardModuleInitIntentOperation for action com.google.android.chimera.IntentOperation.NEW_MODULE (5893) at void hjm.run()(:com.google.android.gms@231818047@23.18.18 (190800-535401451):3) waiters=0 in void hjm.run() for 60.577s
+12-31 06:53:26.313  5782  5901 W gle.android.gms: Long monitor contention with owner [com.google.android.gms.chimera.container.intentoperation.GmsIntentOperationChimeraService-Executor] processing com.google.android.gms.droidguard.DroidGuardModuleInitIntentOperation for action com.google.android.chimera.IntentOperation.NEW_MODULE (5893) at void hjm.run()(:com.google.android.gms@231818047@23.18.18 (190800-535401451):3) waiters=1 in void hjm.run() for 53.074s
+12-31 06:53:26.315  5782  5893 I Dtdi    : [DtdiModuleInitIntentOperation] Cannot initialize Device Discovery. Flag is disabled. [CONTEXT service_id=312 ]
+12-31 06:53:26.315  5782  5893 I Dtdi    : [DtdiModuleInitIntentOperation] Cannot initialize Spatial Orchestration. Flag is disabled. [CONTEXT service_id=312 ]
+12-31 06:53:26.315  5782  5893 I Dtdi    : [DtdiModuleInitIntentOperation] Cannot initialize Media Transfer. Flag is disabled. [CONTEXT service_id=312 ]
+12-31 06:53:26.316   337  6661 I resolv  : GetAddrInfoHandler::run: {100 786532 100 983140 10131 0}
+12-31 06:53:26.317   337  6663 I resolv  : res_nmkquery: (QUERY, IN, A)
+12-31 06:53:26.317   337  6663 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x78438e5141f0
+12-31 06:53:26.317   337  6663 I resolv  : doQuery: rcode=0, ancount=8, return value=164
+12-31 06:53:26.317   337  6662 I resolv  : res_nmkquery: (QUERY, IN, AAAA)
+12-31 06:53:26.321  5782  5893 I EnterpriseLoader: [ConditionsChecker] ZT config not present. [CONTEXT service_id=225 ]
+12-31 06:53:26.322  5782  5893 I EsimModuleInit: onHandleIntent action: com.google.android.chimera.IntentOperation.NEW_MODULE [CONTEXT service_id=333 ]
+12-31 06:53:26.323   337  6662 I resolv  : res_nsend: used send_dg 260 terrno: 0
+12-31 06:53:26.323   337  6662 I resolv  : doQuery: rcode=0, ancount=8, return value=260
+12-31 06:53:26.323   520   908 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.323   520   908 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.323  5782  5901 D TrafficStats: tagSocket(6) with statsTag=0x30001803, statsUid=-1
+12-31 06:53:26.324   337   374 E BpfHandler: Unsupported protocol: 1
+12-31 06:53:26.324  5782  5901 I TrafficStats: tagSocketFd(6, 805312515, -1) failed with errno-93
+12-31 06:53:26.324   520   822 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.324   520   822 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.324   520  2269 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.324   520  2269 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.324   520  1863 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.324   520  1863 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.325   520  2249 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.325   520  2249 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.325   520  2255 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.325   520  2255 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.325  5782  5893 I Fido    : [FidoInitIntentOperation] Initializing Fido module, InitRuntimeState=12
+12-31 06:53:26.330  5690  5690 I Fido    : [CableAuthenticatorChimeraService] Unregistering receiver.
+12-31 06:53:26.330  5690  5690 I Fido    : [CableAuthenticatorChimeraService] Registering broadcast receiver.
+12-31 06:53:26.335   520   908 D BiometricService: canAuthenticate: User=0, Caller=0, Authenticators=255
+12-31 06:53:26.335   520   908 D BiometricService/PreAuthInfo: Package: com.google.android.gms Sensor ID: 4 Modality: 8 Status: 7
+12-31 06:53:26.335   520   908 D BiometricService/PreAuthInfo: Package: com.google.android.gms Sensor ID: 0 Modality: 2 Status: 7
+12-31 06:53:26.335  5690  5690 I Fido    : [AuthenticatorChimeraService] Unregistered the broadcast receiver [CONTEXT service_id=287 ]
+12-31 06:53:26.336   520   908 D BiometricService/PreAuthInfo: getCanAuthenticateInternal Modality: 8 AuthenticatorStatus: 7
+12-31 06:53:26.336   520   908 D AuthService: canAuthenticate, userId: 0, callingUserId: 0, authenticators: 255, result: 11
+12-31 06:53:26.342   520  1656 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.342   520  1656 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.343  5690  6664 V NFC     : this device does not have NFC support
+12-31 06:53:26.343  5690  6664 W TapAndPay: NfcAdapter is null while obtaining CardEmulation instance. [CONTEXT service_id=79 ]
+12-31 06:53:26.343  5690  6664 W TapAndPay: java.lang.NullPointerException: NfcAdapter is null
+12-31 06:53:26.343  5690  6664 W TapAndPay: 	at android.nfc.cardemulation.CardEmulation.getInstance(CardEmulation.java:152)
+12-31 06:53:26.343  5690  6664 W TapAndPay: 	at cdoy.<init>(:com.google.android.gms@231818047@23.18.18 (190800-535401451):0)
+12-31 06:53:26.343  5690  6664 W TapAndPay: 	at com.google.android.gms.tapandpay.hce.task.TapAndPayAidRegistrationTaskOperation.a(:com.google.android.gms@231818047@23.18.18 (190800-535401451):5)
+12-31 06:53:26.343  5690  6664 W TapAndPay: 	at com.google.android.gms.tapandpay.gcmtask.TapAndPayGcmTaskChimeraService.a(:com.google.android.gms@231818047@23.18.18 (190800-535401451):4)
+12-31 06:53:26.343  5690  6664 W TapAndPay: 	at avzs.call(:com.google.android.gms@231818047@23.18.18 (190800-535401451):4)
+12-31 06:53:26.343  5690  6664 W TapAndPay: 	at java.util.concurrent.FutureTask.run(FutureTask.java:264)
+12-31 06:53:26.343  5690  6664 W TapAndPay: 	at aced.c(:com.google.android.gms@231818047@23.18.18 (190800-535401451):6)
+12-31 06:53:26.343  5690  6664 W TapAndPay: 	at aced.run(:com.google.android.gms@231818047@23.18.18 (190800-535401451):7)
+12-31 06:53:26.343  5690  6664 W TapAndPay: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+12-31 06:53:26.343  5690  6664 W TapAndPay: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+12-31 06:53:26.343  5690  6664 W TapAndPay: 	at acjn.run(:com.google.android.gms@231818047@23.18.18 (190800-535401451):0)
+12-31 06:53:26.343  5690  6664 W TapAndPay: 	at java.lang.Thread.run(Thread.java:1012)
+12-31 06:53:26.346   520   908 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.346   520   908 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.352  5690  6225 I AlarmManager: setExactAndAllowWhileIdle [name: GCM_CONN_ALARM type: 2 triggerAtMillis: 217313]
+12-31 06:53:26.352   520  1656 D CompatibilityChangeReporter: Compat change id reported: 171306433; UID 10131; state: ENABLED
+12-31 06:53:26.353   520  1656 D CompatibilityChangeReporter: Compat change id reported: 218533173; UID 10131; state: ENABLED
+12-31 06:53:26.356   520   898 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.356   520   898 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.356   520   898 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.356   520   898 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.357   520   898 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.357   520   898 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.357   520   898 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.357   520   898 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.360   520   898 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.360   520   898 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.360   520   898 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.360   520   898 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.361  5690  6659 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.tapandpay.gcmtask.TapAndPayGcmTaskService started execution. cause:7 exec_start_elapsed_seconds: 195 [CONTEXT service_id=218 ]
+12-31 06:53:26.362   520   898 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.362   520   898 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.363   520   898 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.363   520   898 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.363   520   898 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.363   520   898 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.364   520   898 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.364   520   898 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.364   520   898 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.364   520   898 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.366  5782  5893 W ChimeraUtils: Module com.google.android.gms.growth missing resource growth_module_display_name(0)
+12-31 06:53:26.367  5782  5893 W ChimeraUtils: Module com.google.android.gms.growth missing resource growth_module_display_name(0)
+12-31 06:53:26.376  5782  5892 I SnapshotHandler: Unable to retrieve flag snapshot for com.google.android.gms.inappreach#com.google.android.gms, using defaults.
+12-31 06:53:26.379  5690  6665 I FontLog : Updating from directory version 0 to 25 from disk [CONTEXT service_id=132 ]
+12-31 06:53:26.380   520  2561 W ProcessStats: Tracking association SourceState{8f86f89 com.google.android.gms/10131 ImpBg #13080} whose proc state 6 is better than process ProcessState{555677c android.process.acore/10086 pkg=com.android.providers.contacts (sub)} proc state 13 (101 skipped)
+12-31 06:53:26.387  5690  5719 I FontLog : Using directory in FlatBuffer format [CONTEXT service_id=132 ]
+12-31 06:53:26.390   520   908 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.390   520   908 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.395   520  2561 D ActivityManager: sync unfroze 3233 com.google.android.gms.unstable for 6
+12-31 06:53:26.390  5690  6225 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.droidguard.DroidGuardGcmTaskService started execution. cause:7 exec_start_elapsed_seconds: 195 [CONTEXT service_id=218 ]
+12-31 06:53:26.407  5782  5905 I Icing   : MaintenanceDriver: Registering all GCM Tasks.
+12-31 06:53:26.417  5690  6225 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.tapandpay.gcmtask.TapAndPayGcmTaskService finished executing. cause:7 result: 3 elapsed_millis: 83 uptime_millis: 83 exec_start_elapsed_seconds: 195 [CONTEXT service_id=218 ]
+12-31 06:53:26.425   520  1656 D CompatibilityChangeReporter: Compat change id reported: 161252188; UID 1000; state: DISABLED
+12-31 06:53:26.428  5782  5892 I NewModuleOp: Enable component: com.google.android.gms.languageprofile.GcmReceiverService [CONTEXT service_id=167 ]
+12-31 06:53:26.429   520  1001 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.429   520  1001 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.430  5782  5892 I NewModuleOp: Enable component: com.google.android.gms.languageprofile.GcmTaskService [CONTEXT service_id=167 ]
+12-31 06:53:26.431   520  1001 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.431   520  1001 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.431  5782  5892 I NewModuleOp: Schedule LanguageProfileGcmTaskChimeraService tasks. [CONTEXT service_id=167 ]
+12-31 06:53:26.431  5782  5892 I LPGcmTaskChimeraService: Scheduling sync task. [CONTEXT service_id=167 ]
+12-31 06:53:26.433  5690  6225 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.droidguard.DroidGuardGcmTaskService finished executing. cause:7 result: 1 elapsed_millis: 71 uptime_millis: 71 exec_start_elapsed_seconds: 195 [CONTEXT service_id=218 ]
+12-31 06:53:26.435  5782  5892 I GmsSyncPolicyEngine: Periodic sync 2 disabled by policy, cancelled.
+12-31 06:53:26.440  5782  5892 I GmsSyncPolicyEngine: Periodic sync 6 disabled
+12-31 06:53:26.459   337  6674 I resolv  : GetAddrInfoHandler::run: {100 786532 100 983140 10131 0}
+12-31 06:53:26.459   337  6675 I resolv  : res_nmkquery: (QUERY, IN, AAAA)
+12-31 06:53:26.459   337  6675 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x78434e522610
+12-31 06:53:26.459   337  6675 I resolv  : doQuery: rcode=0, ancount=8, return value=260
+12-31 06:53:26.462   337  6676 I resolv  : res_nmkquery: (QUERY, IN, A)
+12-31 06:53:26.462   337  6676 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x78438e5141f0
+12-31 06:53:26.462   337  6676 I resolv  : doQuery: rcode=0, ancount=8, return value=164
+12-31 06:53:26.463  3233  3667 D TrafficStats: tagSocket(114) with statsTag=0x1803, statsUid=10131
+12-31 06:53:26.480  5782  5892 I LSRModuleInit: New Geofences: [] [CONTEXT service_id=277 ]
+12-31 06:53:26.480  5782  5892 I LSRModuleInit: Attempting to change container components state to enabled: true [CONTEXT service_id=277 ]
+12-31 06:53:26.483   520   898 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.483   520   898 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.490  5690  6665 I LSR     : Handling LSR module init in persistent process [CONTEXT service_id=277 ]
+12-31 06:53:26.490  5690  6665 I LSR     : Refreshing periodic location reporting state [CONTEXT service_id=277 ]
+12-31 06:53:26.491  5690  6664 I LSR     : No upload requests, reporting should be disabled [CONTEXT service_id=277 ]
+12-31 06:53:26.491  5690  6659 I LSR     : Reporting should be enabled: false [CONTEXT service_id=277 ]
+12-31 06:53:26.491  5690  6659 I LSR     : Stopping periodic location reporting [CONTEXT service_id=277 ]
+12-31 06:53:26.499  5782  5892 I Google Maps Android API: Validating conditions for requesting maps_core feature. [CONTEXT service_id=71 ]
+12-31 06:53:26.499  5782  5892 I Google Maps Android API: Is maps_core feature installed? 2 [CONTEXT service_id=71 ]
+12-31 06:53:26.499  5782  5892 I Google Maps Android API: cutoffSize=2147483648, internalFreeBytes=5089980416
+12-31 06:53:26.500  5782  5892 I Google Maps Android API: Eligible to request maps_core feature. [CONTEXT service_id=71 ]
+12-31 06:53:26.500  5782  5892 I Google Maps Android API: maps_core feature request succeeded. [CONTEXT service_id=71 ]
+12-31 06:53:26.502  5782  5892 I MdiSyncModule: initializing module...
+12-31 06:53:26.502  5782  5892 I MdiSyncModule: module initialization completed
+12-31 06:53:26.503   520   908 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.503   520   908 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.504   520   898 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.504   520   898 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.504   520  2561 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.504   520  2561 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.505  5782  6667 W MDM     : [245] aywf.d: Q+ devices does not need device admin.
+12-31 06:53:26.509  5690  5696 W .gms.persistent: Suspending all threads took: 7.220ms
+12-31 06:53:26.512  5782  6667 I MlBenchmarkInstaller: Intent: com.google.android.chimera.IntentOperation.NEW_MODULE [CONTEXT service_id=340 ]
+12-31 06:53:26.512  5782  6667 I MlBenchmarkInstaller: onInitRuntimeState(), intent action=com.google.android.chimera.IntentOperation.NEW_MODULE [CONTEXT service_id=340 ]
+12-31 06:53:26.513  5782  5892 I ChimeraConfigurator: Starting update, reason: 4 urgentFeatures: maps_core:-1
+12-31 06:53:26.517  5782  6667 I MlBenchmarkInstaller: Device sampled out, skipping. [CONTEXT service_id=340 ]
+12-31 06:53:26.521  5782  5853 I Icing   : Indexing com.google.android.gms-internal.3p:MobileApplication from com.google.android.gms
+12-31 06:53:26.523  5782  5853 I Icing   : Indexing done com.google.android.gms-internal.3p:MobileApplication
+12-31 06:53:26.538  5782  5782 I MlBenchmarkInstaller: Feature unrequest success = true [CONTEXT service_id=340 ]
+12-31 06:53:26.543  5690  6668 I LockboxIntentOp: Completed task: true [CONTEXT service_id=26 ]
+12-31 06:53:26.545  5690  5722 I LSR     : Cancelling periodic location reporting maintenance task [CONTEXT service_id=277 ]
+12-31 06:53:26.550  5782  6667 W ChimeraUtils: Module com.google.android.gms.mobiledataplan missing resource null(0)
+12-31 06:53:26.551  5782  5892 I ChimeraConfigurator: Detected pending changes for urgent request: [maps_core]. Pending module sets: container:2318189190800,maps_core:2643207015100800+maps_core
+12-31 06:53:26.565  5690  5696 I .gms.persistent: Background young concurrent copying GC freed 368835(16MB) AllocSpace objects, 20(652KB) LOS objects, 48% free, 16MB/31MB, paused 26us,7.295ms total 112.878ms
+12-31 06:53:26.568  5690  5698 W System  : A resource failed to call close. 
+12-31 06:53:26.572   520   822 I RemoteProvisionSysSvc: getRegistration(android.hardware.security.keymint.IRemotelyProvisionedComponent/default)
+12-31 06:53:26.577  5782  5892 I GmsDebugLogger: [73] 1801
+12-31 06:53:26.578  5782  5782 W MdmInitializer: SPOT API unavailable. [CONTEXT service_id=247 ]
+12-31 06:53:26.578  5782  5782 W MdmInitializer: aare: None of the queried APIs are available. Spot.API: ConnectionResult{statusCode=API_UNAVAILABLE, resolution=null, message=null}
+12-31 06:53:26.578  5782  5782 W MdmInitializer: 	at aasq.a(:com.google.android.gms@231818047@23.18.18 (190800-535401451):3)
+12-31 06:53:26.578  5782  5782 W MdmInitializer: 	at aava.o(:com.google.android.gms@231818047@23.18.18 (190800-535401451):3)
+12-31 06:53:26.578  5782  5782 W MdmInitializer: 	at aava.g(:com.google.android.gms@231818047@23.18.18 (190800-535401451):4)
+12-31 06:53:26.578  5782  5782 W MdmInitializer: 	at aava.onConnectionFailed(:com.google.android.gms@231818047@23.18.18 (190800-535401451):0)
+12-31 06:53:26.578  5782  5782 W MdmInitializer: 	at abnk.gU(:com.google.android.gms@231818047@23.18.18 (190800-535401451):0)
+12-31 06:53:26.578  5782  5782 W MdmInitializer: 	at abmo.b(:com.google.android.gms@231818047@23.18.18 (190800-535401451):1)
+12-31 06:53:26.578  5782  5782 W MdmInitializer: 	at abmf.a(:com.google.android.gms@231818047@23.18.18 (190800-535401451):7)
+12-31 06:53:26.578  5782  5782 W MdmInitializer: 	at abmi.handleMessage(:com.google.android.gms@231818047@23.18.18 (190800-535401451):29)
+12-31 06:53:26.578  5782  5782 W MdmInitializer: 	at android.os.Handler.dispatchMessage(Handler.java:106)
+12-31 06:53:26.578  5782  5782 W MdmInitializer: 	at avye.ll(:com.google.android.gms@231818047@23.18.18 (190800-535401451):0)
+12-31 06:53:26.578  5782  5782 W MdmInitializer: 	at avye.dispatchMessage(:com.google.android.gms@231818047@23.18.18 (190800-535401451):14)
+12-31 06:53:26.578  5782  5782 W MdmInitializer: 	at android.os.Looper.loopOnce(Looper.java:205)
+12-31 06:53:26.578  5782  5782 W MdmInitializer: 	at android.os.Looper.loop(Looper.java:294)
+12-31 06:53:26.578  5782  5782 W MdmInitializer: 	at android.os.HandlerThread.run(HandlerThread.java:67)
+12-31 06:53:26.579  5690  5719 I HeterodyneSyncScheduler: Scheduling Phenotype for a PhenotypeSyncImmediately(16, com.google.android.gms.icing.mdd) one off with window [1, 2] in seconds [CONTEXT service_id=51 ]
+12-31 06:53:26.582  5782  5892 W ZappDownloader: No successful module downloads for requested features [maps_core].
+12-31 06:53:26.582  5782  5892 I GmsDebugLogger: [30] [MapsCoreDynamite.integ:264320701100800]
+12-31 06:53:26.584  5782  6667 W libc    : Access denied finding property "ro.hardware.chipname"
+12-31 06:53:26.584  5782  6667 W ChipsetHelper: Unknown chipset! [CONTEXT service_id=301 ]
+12-31 06:53:26.584  5782  6667 I NnApiDriverManager: Registering application with chipset 'unknown' [CONTEXT service_id=301 ]
+12-31 06:53:26.594  5782  6667 I NnApiDriverManager: Registering application with GPU 'Android Emulator OpenGL ES Translator (Google SwiftShader)' by 'Google (Google Inc.)' [CONTEXT service_id=301 ]
+12-31 06:53:26.596  5690  5719 I HeterodyneSyncScheduler: Scheduling Phenotype for a PhenotypeSyncImmediately(16, com.google.android.gms.nnapi.drivermanager) one off with window [1, 2] in seconds [CONTEXT service_id=51 ]
+12-31 06:53:26.598  5690  6659 W MagicTether: [TetherListenerService] Invalid account list. [CONTEXT service_id=276 ]
+12-31 06:53:26.622   520   822 D ActivityManager: sync unfroze 4074 com.google.android.rkpdapp for 6
+12-31 06:53:26.632   520   520 I RegistrationProxy: onServiceConnected: com.android.rkpdapp.service.RemoteProvisioningService
+12-31 06:53:26.633  5782  5892 W ChimeraConfigService: Retry attempt was throttled. [CONTEXT service_id=264 ]
+12-31 06:53:26.633  5782  5892 I GmsDebugLogger: [83] 1 [maps_core]
+12-31 06:53:26.634  5690  6103 W ChimeraUtils: Module com.google.android.gms.nearby_en missing resource null(0)
+12-31 06:53:26.638   520  1727 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.638   520  1727 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.845     0     0 I servicemanager: Found android.hardware.security.keymint.IRemotelyProvisionedComponent/default in device VINTF manifest.
+12-31 06:53:26.642   520  2548 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.642   520  2548 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.642  5690  6103 W ChimeraUtils: Module com.google.android.gms.nearby_en missing resource null(0)
+12-31 06:53:26.643   520  2029 I RegistrationProxy: IGetRegistrationCallback.onSuccess
+12-31 06:53:26.645  5782  6660 W PrereqChecker: No rear-facing camera detected.
+12-31 06:53:26.645  5782  6660 I OcrModelUpStIntentOp: Downloading text recognizer
+12-31 06:53:26.645   520  1861 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.645   520  1861 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.646  5782  6678 I Pay     : Requested immediate check to see whether to show pay module downloading complete notification. [CONTEXT service_id=198 ]
+12-31 06:53:26.653   520  2346 I RemoteProvisionSysSvc: Fetching key 10131 for client 23584226
+12-31 06:53:26.653   520  2346 I RegistrationProxy: getKeyAsync operation started with callback 228623731
+12-31 06:53:26.653  4074  4194 I RkpdRegistrationBinder: Key requested for : android.hardware.security.keymint.IRemotelyProvisionedComponent/default, clientUid: 1017, keyId: 10131, callback: 241597434
+12-31 06:53:26.653  4074  4194 I RkpdRegistrationBinder: Key successfully assigned to client
+12-31 06:53:26.653   520   520 I RemoteProvisionSysSvc: Successfully fetched key for client 23584226
+12-31 06:53:26.671  5782  5782 D BoundBrokerSvc: onRebind: Intent { act=com.google.android.gms.chimera.container.moduleinstall.ModuleInstallService.START dat=chimera-action:/... cmp=com.google.android.gms/.chimera.GmsApiService }
+12-31 06:53:26.673  5690  5690 I MagicTether: [AutoDisconnectIntentOperation] Canceling task. [CONTEXT service_id=276 ]
+12-31 06:53:26.679  5782  5782 D BoundBrokerSvc: onBind: Intent { act=com.google.android.gms.ocr.service.internal.START dat=chimera-action:/... cmp=com.google.android.gms/.chimera.GmsInternalApiService }
+12-31 06:53:26.679  5782  5782 D BoundBrokerSvc: Loading bound service for intent: Intent { act=com.google.android.gms.ocr.service.internal.START dat=chimera-action:/... cmp=com.google.android.gms/.chimera.GmsInternalApiService }
+12-31 06:53:26.682   520  1861 D BiometricService: Sensor ID(4), oemStrength: 15, updatedStrength: 15, modality 8, state: 0, cookie: 0, sensorId 4, hasEnrollments: false cannot participate in Keystore operations
+12-31 06:53:26.686  5782  5892 I ChimeraConfigurator: Starting update, reason: 4 urgentFeatures: vision.ocr:-1
+12-31 06:53:26.693   520  1861 D BiometricService: Sensor ID(0), oemStrength: 15, updatedStrength: 15, modality 2, state: 0, cookie: 0, sensorId 0, hasEnrollments: false cannot participate in Keystore operations
+12-31 06:53:26.694  5690  6665 I MagicTether: [AutoDisconnectIntentOperation] Canceling task. [CONTEXT service_id=276 ]
+12-31 06:53:26.696  5782  5892 I ChimeraConfigurator: Detected pending changes for urgent request: [vision.ocr]. Pending module sets: container:2318189190800+mlkit.ocr.common,tflite_dynamite:2640104055100800+tflite_dynamite,vision_ocr:2316024025100000+vision.ocr
+12-31 06:53:26.699  3233  3312 W DG      : [flow devicekey] DroidGuardRunner.newVmProcessForFastSignalCollection(): Fast program not found [CONTEXT service_id=25 ]
+12-31 06:53:26.708  5782  5892 I GmsDebugLogger: [73] 1801
+12-31 06:53:26.711   337  6685 I resolv  : GetAddrInfoHandler::run: {100 786532 100 983140 10131 0}
+12-31 06:53:26.713  5782  5892 W ZappDownloader: No successful module downloads for requested features [vision.ocr].
+12-31 06:53:26.713  5782  5892 I GmsDebugLogger: [30] [VisionOcrDynamite.integ:231602402100000],[TfliteDynamiteDynamite.integ:264010405100800],[MlkitOcrCommon.optional:231818100800]
+12-31 06:53:26.714  3233  6672 D TrafficStats: tagSocket(115) with statsTag=0x1809, statsUid=-1
+12-31 06:53:26.715  3233  6672 D TrafficStats: tagSocket(115) with statsTag=0x1809, statsUid=-1
+12-31 06:53:26.716  3233  6672 D TrafficStats: tagSocket(115) with statsTag=0x1809, statsUid=-1
+12-31 06:53:26.717  5782  5892 W ChimeraConfigService: Retry attempt was throttled. [CONTEXT service_id=264 ]
+12-31 06:53:26.717  5782  5892 I GmsDebugLogger: [83] 1 [vision.ocr]
+12-31 06:53:26.718  5782  6660 W Vision  : Request for optional module download of ocr failed. Request again.
+12-31 06:53:26.718  5782  6660 W Vision  : Would have logged:
+12-31 06:53:26.718  5782  6660 W Vision  : # dsae@37884fe7
+12-31 06:53:26.719  5782  6660 I Vision  : Schedule retrying download ocr at 196368 with backoff 10 seconds
+12-31 06:53:26.727  5782  6678 W Pay     : Active account was null, notification task will be cancelled. [CONTEXT service_id=198 ]
+12-31 06:53:26.727  5782  6678 W Pay     : [eMoney card recovery task] exiting without init: active tapandpay account not found! [CONTEXT service_id=198 ]
+12-31 06:53:26.727  5782  6678 I Pay     : Requested check of feature migrations. [CONTEXT service_id=198 ]
+12-31 06:53:26.750  5782  6678 W Pay     : Active account was null, notification task will be cancelled. [CONTEXT service_id=198 ]
+12-31 06:53:26.750  5782  6678 W Pay     : [eMoney txn sync] exiting without init: active tapandpay account not found! [CONTEXT service_id=198 ]
+12-31 06:53:26.751   520  2286 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.751   520  2286 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.756  5782  6678 W PeoplePU: getComponentEnabledSetting failed.
+12-31 06:53:26.756  5782  6678 W PeoplePU: java.lang.IllegalArgumentException: Unknown component: ComponentInfo{com.google.android.syncadapters.contacts/com.google.android.syncadapters.contacts.ContactsSyncAdapterService}
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at android.os.Parcel.createExceptionOrNull(Parcel.java:3061)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at android.os.Parcel.createException(Parcel.java:3041)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at android.os.Parcel.readException(Parcel.java:3024)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at android.os.Parcel.readException(Parcel.java:2966)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at android.content.pm.IPackageManager$Stub$Proxy.getComponentEnabledSetting(IPackageManager.java:6034)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at android.app.ApplicationPackageManager.getComponentEnabledSetting(ApplicationPackageManager.java:3097)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at bvox.b(:com.google.android.gms@231818047@23.18.18 (190800-535401451):1)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at bvgq.a(:com.google.android.gms@231818047@23.18.18 (190800-535401451):5)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at com.google.android.gms.people.api.init.PeopleModuleInitIntentOperation.b(:com.google.android.gms@231818047@23.18.18 (190800-535401451):9)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at zdm.onHandleIntent(:com.google.android.gms@231818047@23.18.18 (190800-535401451):7)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at com.google.android.chimera.IntentOperation.onHandleIntent(:com.google.android.gms@231818047@23.18.18 (190800-535401451):2)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at zhv.onHandleIntent(:com.google.android.gms@231818047@23.18.18 (190800-535401451):4)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at hjm.run(:com.google.android.gms@231818047@23.18.18 (190800-535401451):3)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at hjl.run(:com.google.android.gms@231818047@23.18.18 (190800-535401451):11)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at dfhf.run(:com.google.android.gms@231818047@23.18.18 (190800-535401451):2)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at java.lang.Thread.run(Thread.java:1012)
+12-31 06:53:26.756  5782  6678 W PeoplePU: Caused by: android.os.RemoteException: Remote stack trace:
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at com.android.server.pm.ComputerEngine.getComponentEnabledSettingInternal(ComputerEngine.java:5159)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at com.android.server.pm.ComputerEngine.getComponentEnabledSetting(ComputerEngine.java:5141)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at com.android.server.pm.IPackageManagerBase.getComponentEnabledSetting(IPackageManagerBase.java:388)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at android.content.pm.IPackageManager$Stub.onTransact(IPackageManager.java:3012)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at com.android.server.pm.PackageManagerService$IPackageManagerImpl.onTransact(PackageManagerService.java:6334)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 
+12-31 06:53:26.756  5782  6678 I FsaEntryPointSwitcher: setting component enabled=1 for com.google.android.gms.people.sync.focus.ContactsSyncAdapterService
+12-31 06:53:26.756  5782  6678 I FsaEntryPointSwitcher: Setting component enabled succeeds.
+12-31 06:53:26.756  5782  6678 W PeoplePU: getComponentEnabledSetting failed.
+12-31 06:53:26.756  5782  6678 W PeoplePU: java.lang.IllegalArgumentException: Unknown component: ComponentInfo{com.google.android.syncadapters.contacts/com.google.android.syncadapters.contacts.ContactsSyncAdapterService}
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at android.os.Parcel.createExceptionOrNull(Parcel.java:3061)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at android.os.Parcel.createException(Parcel.java:3041)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at android.os.Parcel.readException(Parcel.java:3024)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at android.os.Parcel.readException(Parcel.java:2966)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at android.content.pm.IPackageManager$Stub$Proxy.getComponentEnabledSetting(IPackageManager.java:6034)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at android.app.ApplicationPackageManager.getComponentEnabledSetting(ApplicationPackageManager.java:3097)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at bvox.b(:com.google.android.gms@231818047@23.18.18 (190800-535401451):1)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at bvgq.a(:com.google.android.gms@231818047@23.18.18 (190800-535401451):29)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at com.google.android.gms.people.api.init.PeopleModuleInitIntentOperation.b(:com.google.android.gms@231818047@23.18.18 (190800-535401451):9)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at zdm.onHandleIntent(:com.google.android.gms@231818047@23.18.18 (190800-535401451):7)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at com.google.android.chimera.IntentOperation.onHandleIntent(:com.google.android.gms@231818047@23.18.18 (190800-535401451):2)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at zhv.onHandleIntent(:com.google.android.gms@231818047@23.18.18 (190800-535401451):4)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at hjm.run(:com.google.android.gms@231818047@23.18.18 (190800-535401451):3)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at hjl.run(:com.google.android.gms@231818047@23.18.18 (190800-535401451):11)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at dfhf.run(:com.google.android.gms@231818047@23.18.18 (190800-535401451):2)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at java.lang.Thread.run(Thread.java:1012)
+12-31 06:53:26.756  5782  6678 W PeoplePU: getComponentEnabledSetting failed.
+12-31 06:53:26.756  5782  6678 W PeoplePU: java.lang.IllegalArgumentException: Unknown component: ComponentInfo{com.google.android.syncadapters.contacts/com.google.android.syncadapters.contacts.ProxyGalProvider}
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at android.os.Parcel.createExceptionOrNull(Parcel.java:3061)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at android.os.Parcel.createException(Parcel.java:3041)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at android.os.Parcel.readException(Parcel.java:3024)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at android.os.Parcel.readException(Parcel.java:2966)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at android.content.pm.IPackageManager$Stub$Proxy.getComponentEnabledSetting(IPackageManager.java:6034)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at android.app.ApplicationPackageManager.getComponentEnabledSetting(ApplicationPackageManager.java:3097)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at bvox.b(:com.google.android.gms@231818047@23.18.18 (190800-535401451):1)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at buru.a(:com.google.android.gms@231818047@23.18.18 (190800-535401451):2)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at com.google.android.gms.people.api.init.PeopleModuleInitIntentOperation.b(:com.google.android.gms@231818047@23.18.18 (190800-535401451):10)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at zdm.onHandleIntent(:com.google.android.gms@231818047@23.18.18 (190800-535401451):7)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at com.google.android.chimera.IntentOperation.onHandleIntent(:com.google.android.gms@231818047@23.18.18 (190800-535401451):2)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at zhv.onHandleIntent(:com.google.android.gms@231818047@23.18.18 (190800-535401451):4)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at hjm.run(:com.google.android.gms@231818047@23.18.18 (190800-535401451):3)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at hjl.run(:com.google.android.gms@231818047@23.18.18 (190800-535401451):11)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at dfhf.run(:com.google.android.gms@231818047@23.18.18 (190800-535401451):2)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+12-31 06:53:26.756  5782  6678 W PeoplePU: 	at java.lang.Thread.run(Thread.java:1012)
+12-31 06:53:26.776  5782  6678 I PeopleGalProvider: Gal directories started.
+12-31 06:53:26.777  5782  6678 I PeopleGalProvider: Method 1 completed.
+12-31 06:53:26.777  5782  6678 I PeopleGalProvider: Method 1 finished successfully.
+12-31 06:53:26.780  1029  1029 D BluetoothPbapService:  onChange on contact uri 
+12-31 06:53:26.785  5782  6678 I GalProviderController: setting component enabled=1 for com.google.android.gms.people.service.galprovider.PeopleGalProvider
+12-31 06:53:26.785  5782  6678 I GalProviderController: Setting component enabled succeeds.
+12-31 06:53:26.788  5782  6678 I PeopleGalProvider: Gal directories started.
+12-31 06:53:26.789  5782  6678 I PeopleGalProvider: Method 1 completed.
+12-31 06:53:26.789  5782  6678 I PeopleGalProvider: Method 1 finished successfully.
+12-31 06:53:26.791  5782  6678 I DeletedNullContactsCleanup: Scheduling the service.
+12-31 06:53:26.791  5782  6678 I BackupAndSyncValidation: Scheduling the service.
+12-31 06:53:26.793   520  2346 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.793   520  2346 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.797  5782  6678 I PeopleInitIntentOp: Not initializing debuggability [CONTEXT service_id=5 ]
+12-31 06:53:26.808  1029  6687 D BluetoothPbapUtils: primaryVersionCounter = 0, secondaryVersionCounter=0
+12-31 06:53:26.808   520  2346 I RemoteProvisionSysSvc: getRegistration(android.hardware.security.keymint.IRemotelyProvisionedComponent/default)
+12-31 06:53:26.811  5782  6660 I HeterodyneSyncScheduler: Cancel all previously scheduled polling [CONTEXT service_id=51 ]
+12-31 06:53:26.811  5782  6660 I HeterodyneSyncScheduler: Scheduling Phenotype for first execution 3744 seconds from now (1798700006811) [CONTEXT service_id=51 ]
+12-31 06:53:26.814   520   520 I RegistrationProxy: onServiceConnected: com.android.rkpdapp.service.RemoteProvisioningService
+12-31 06:53:26.817   520  2286 I RegistrationProxy: IGetRegistrationCallback.onSuccess
+12-31 06:53:27.023     0     0 I servicemanager: Found android.hardware.security.keymint.IRemotelyProvisionedComponent/default in device VINTF manifest.
+12-31 06:53:26.819   520  2029 I RemoteProvisionSysSvc: Fetching key 10131 for client 157757002
+12-31 06:53:26.819   520  2029 I RegistrationProxy: getKeyAsync operation started with callback 138768827
+12-31 06:53:26.819  4074  4194 I RkpdRegistrationBinder: Key requested for : android.hardware.security.keymint.IRemotelyProvisionedComponent/default, clientUid: 1017, keyId: 10131, callback: 26699681
+12-31 06:53:26.820  4074  4194 I RkpdRegistrationBinder: Key successfully assigned to client
+12-31 06:53:26.820   520   520 I RemoteProvisionSysSvc: Successfully fetched key for client 157757002
+12-31 06:53:26.822  5782  6660 W ChimeraUtils: Module com.google.android.gms.phonesky_recovery missing resource null(0)
+12-31 06:53:26.826  5782  5782 D BoundBrokerSvc: onBind: Intent { act=com.google.android.gms.common.BIND_SHARED_PREFS pkg=com.google.android.gms }
+12-31 06:53:26.828  5782  5782 D BoundBrokerSvc: Loading bound service for intent: Intent { act=com.google.android.gms.common.BIND_SHARED_PREFS pkg=com.google.android.gms }
+12-31 06:53:26.829  5782  5782 D BoundBrokerSvc: onUnbind: Intent { act=com.google.android.gms.common.BIND_SHARED_PREFS pkg=com.google.android.gms }
+12-31 06:53:26.834  5782  5782 D BoundBrokerSvc: onBind: Intent { act=com.google.android.gms.common.BIND_SHARED_PREFS pkg=com.google.android.gms }
+12-31 06:53:26.834  5782  5782 D BoundBrokerSvc: Loading bound service for intent: Intent { act=com.google.android.gms.common.BIND_SHARED_PREFS pkg=com.google.android.gms }
+12-31 06:53:26.837  5782  5782 D BoundBrokerSvc: onUnbind: Intent { act=com.google.android.gms.common.BIND_SHARED_PREFS pkg=com.google.android.gms }
+12-31 06:53:26.846  5782  5892 I ChimeraConfigurator: Starting update, reason: 4 urgentFeatures: mlkit.barcode.ui:0
+12-31 06:53:26.869   520  2548 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.869   520  2548 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.876  5782  6678 I AlarmManager: setExactAndAllowWhileIdle [name: RemindersNSREFRESH_TIME_REMINDERS_ALARM type: 0 triggerAtMillis: 1798761600000]
+12-31 06:53:26.880   520  2286 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.881   520  2286 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.882   520  2286 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.884   520  2286 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.887   520  2548 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.887   520  2548 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.888  5782  5893 I GmsSyncPolicyEngine: Periodic sync 1 disabled by policy, cancelled.
+12-31 06:53:26.888  5782  5893 I GmsSyncPolicyEngine: Periodic sync 2 disabled by policy, cancelled.
+12-31 06:53:26.889  5782  5893 I GmsSyncPolicyEngine: Periodic sync 3 disabled by policy, cancelled.
+12-31 06:53:26.912  5782  5893 I SemanticLocation: [Scheduler] Periodic Task com.google.android.gms.semanticlocationhistory.deidentifieddata.storevisits.StoreVisitsProcessingService.StoreVisitsProcessing is scheduled to run EVERY_6_HOURS [CONTEXT service_id=173 ]
+12-31 06:53:26.912  5782  5893 I SemanticLocation: [Scheduler] Periodic Task com.google.android.gms.semanticlocationhistory.deidentifieddata.wifi.WifiPlaceVisitProcessingService.WifiPlaceVisit is scheduled to run EVERY_DAY [CONTEXT service_id=173 ]
+12-31 06:53:26.913  5782  5893 I SemanticLocation: [Scheduler] Periodic Task com.google.android.gms.semanticlocationhistory.deidentifieddata.uploads.BatchDeidentifiedDataUploadService.BatchDeidentifiedDataUpload is scheduled to run EVERY_6_HOURS [CONTEXT service_id=173 ]
+12-31 06:53:26.918  5782  5893 I SemanticLocation: [Scheduler] Periodic Task com.google.android.gms.semanticlocationhistory.geller.GellerCleanupService.GellerCleanup is scheduled to run EVERY_DAY [CONTEXT service_id=173 ]
+12-31 06:53:26.918  5782  5893 I SemanticLocation: [Scheduler] Periodic Task com.google.android.gms.semanticlocationhistory.settings.LocationHistoryActiveProcessingService.LocationHistoryActiveProcessing is scheduled to run EVERY_DAY [CONTEXT service_id=173 ]
+12-31 06:53:26.919  5782  5893 I SemanticLocation: [Scheduler] Periodic Task com.google.android.gms.semanticlocationhistory.pulp.PulpInferenceService.PulpInference is scheduled to run EVERY_7_DAYS [CONTEXT service_id=173 ]
+12-31 06:53:26.919  5782  5893 I SemanticLocation: [Scheduler] Periodic Task com.google.android.gms.semanticlocationhistory.pulp.PulpMddDownloadScheduleService.PulpMddRefreshDownloadTask is scheduled to run EVERY_DAY [CONTEXT service_id=173 ]
+12-31 06:53:26.920  5782  5892 I ChimeraConfigurator: Detected pending changes for urgent request: [mlkit.barcode.ui]. Pending module sets: container:2318189190800+mlkit.barcode.ui+vision.barcode,tflite_dynamite:2640104055100800+tflite_dynamite
+12-31 06:53:26.928  5782  5893 I SemanticLocation: [Scheduler] Periodic Task com.google.android.gms.semanticlocationhistory.pulp.PulpMddMaintenanceService.PulpMddMaintenanceTask is scheduled to run EVERY_DAY [CONTEXT service_id=173 ]
+12-31 06:53:26.935  5782  5893 I SemanticLocation: [Scheduler] Periodic Task com.google.android.gms.semanticlocationhistory.federated.FederatedScheduleService.FederatedLocation is scheduled to run EVERY_DAY [CONTEXT service_id=173 ]
+12-31 06:53:26.936  5782  5893 W GmsTaskScheduler: com.google.android.gms.semanticlocationhistory.federated.FederatedTaskIdentityDataService is not available. This may cause the task to be lost.
+12-31 06:53:26.936  5782  5893 I SemanticLocation: [Scheduler] Periodic Task com.google.android.gms.semanticlocationhistory.federated.FederatedTaskIdentityDataService.FederatedLocation is scheduled to run EVERY_DAY [CONTEXT service_id=173 ]
+12-31 06:53:26.936  5782  5893 W GmsTaskScheduler: com.google.android.gms.semanticlocationhistory.federated.FederatedJobHistoryService is not available. This may cause the task to be lost.
+12-31 06:53:26.937  5782  5893 I SemanticLocation: [Scheduler] Periodic Task com.google.android.gms.semanticlocationhistory.federated.FederatedJobHistoryService.FederatedLocation is scheduled to run EVERY_DAY [CONTEXT service_id=173 ]
+12-31 06:53:26.938  5782  5893 I SemanticLocation: [Scheduler] Periodic Task com.google.android.gms.semanticlocationhistory.db.OdlhDatabaseCleanupJob.OdlhDatabaseCleanup is scheduled to run EVERY_DAY [CONTEXT service_id=173 ]
+12-31 06:53:26.938  5782  5893 I SemanticLocation: [Scheduler] Periodic Task com.google.android.gms.semanticlocationhistory.edit.EditMergeJob.EditMergeJob is scheduled to run EVERY_DAY [CONTEXT service_id=173 ]
+12-31 06:53:26.938  5782  5893 I SemanticLocation: [Scheduler] Periodic Task com.google.android.gms.semanticlocationhistory.edit.EditUploadJob.EditUploadJob is scheduled to run EVERY_DAY [CONTEXT service_id=173 ]
+12-31 06:53:26.939  5782  5893 I SemanticLocation: [Scheduler] Periodic Task com.google.android.gms.semanticlocationhistory.deidentifieddata.historicalbusyness.HistoricalBusynessProcessingService.HistoricalBusyness is scheduled to run EVERY_DAY [CONTEXT service_id=173 ]
+12-31 06:53:26.942  5782  5893 I SemanticLocation: [Scheduler] Periodic Task com.google.android.gms.semanticlocationhistory.db.OdlhRemovedAccountsCleanupJob.OdlhRemovedAccountsCleanup is scheduled to run EVERY_DAY [CONTEXT service_id=173 ]
+12-31 06:53:26.943  5782  5893 I SemanticLocation: [Scheduler] Periodic Task com.google.android.gms.semanticlocationhistory.db.OdlhUserEditSyncJob.OdlhUserEditSync is scheduled to run EVERY_DAY [CONTEXT service_id=173 ]
+12-31 06:53:26.944  5782  5893 I SemanticLocation: [Scheduler] Periodic Task com.google.android.gms.semanticlocationhistory.federated.regionfetcher.RegionMddMaintenanceService.RegionMddMaintenanceTask is scheduled to run EVERY_DAY [CONTEXT service_id=173 ]
+12-31 06:53:26.945  5782  5893 I SemanticLocation: [Scheduler] Periodic Task com.google.android.gms.semanticlocationhistory.federated.regionfetcher.RegionMddDownloadScheduleService.RegionMddRefreshDownloadTask is scheduled to run EVERY_6_HOURS [CONTEXT service_id=173 ]
+12-31 06:53:26.947  5782  5892 I GmsDebugLogger: [73] 1801
+12-31 06:53:26.955   520  2548 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.955   520  2548 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.957   520  1727 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.957   520  1727 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.957   520  1727 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.957   520  1727 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.958   520  1727 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.958   520  1727 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.958   520  1727 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.959   520  1727 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.959   520  1727 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:26.959   520  1727 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:26.959  5782  6690 V SmartDevice: [ModuleInitializer] ModuleInitializer got intent Intent { act=com.google.android.chimera.IntentOperation.NEW_MODULE (has extras) } with flag 12
+12-31 06:53:26.960  5782  6690 W ChimeraUtils: Module com.google.android.gms.smartdevice missing resource null(0)
+12-31 06:53:26.962  5782  5892 W ZappDownloader: No successful module downloads for requested features [mlkit.barcode.ui].
+12-31 06:53:26.962  5782  5892 I GmsDebugLogger: [30] [VisionBarcode.optional:231818100800],[TfliteDynamiteDynamite.integ:264010405100800],[MlkitBarcodeUi.optional:231818100000]
+12-31 06:53:26.973  5782  6690 D SmartDevice: [ModuleInitializer] Module init - scheduling buffered logs cleanup task
+12-31 06:53:26.974  5782  6690 I SmartDevice: [CleanBufferedLogsService] Periodic task upload_buffered_logs_periodic scheduled!
+12-31 06:53:26.976  5782  5892 W ChimeraConfigService: Retry attempt was throttled. [CONTEXT service_id=264 ]
+12-31 06:53:26.976  5782  5892 I GmsDebugLogger: [83] 1 [mlkit.barcode.ui]
+12-31 06:53:26.979  5782  6690 I AppLinksModuleInit: onInitRuntimeState [CONTEXT service_id=244 ]
+12-31 06:53:26.982  5782  6690 I AppLinksModuleInit: verifying requested domain links post-boot [CONTEXT service_id=244 ]
+12-31 06:53:27.003  5782  6690 I AppLinksRequestHandler: Processing 0 input requests [CONTEXT service_id=244 ]
+12-31 06:53:27.003  5782  6690 I AppLinksModuleInit: Rerunning all WIP verifications [CONTEXT service_id=244 ]
+12-31 06:53:27.011  5782  6690 I AppLinksRequestHandler: Processing 0 WIP requests. [CONTEXT service_id=244 ]
+12-31 06:53:27.011  5782  6690 I AppLinksModuleInit: Scheduling regular retry verifications. [CONTEXT service_id=244 ]
+12-31 06:53:27.019  5782  6690 I AppLinksVerRegularRetry: Retries scheduled. [CONTEXT service_id=244 ]
+12-31 06:53:27.058  5690  6225 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.auth.account.be.legacy.AuthCronService started execution. cause:5 exec_start_elapsed_seconds: 196 [CONTEXT service_id=218 ]
+12-31 06:53:27.063  5690  6225 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.clearcut.uploader.QosUploaderService started execution. cause:5 exec_start_elapsed_seconds: 196 [CONTEXT service_id=218 ]
+12-31 06:53:27.118  5690  6659 I SemanticLocation: [MDD] ModelBundleMetadata: File not found [CONTEXT service_id=173 ]
+12-31 06:53:27.118  5690  6659 I SemanticLocation: java.io.FileNotFoundException: /data/user/0/com.google.android.gms/files/model_bundle_metadata.pb: open failed: ENOENT (No such file or directory)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: 	at libcore.io.IoBridge.open(IoBridge.java:574)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: 	at java.io.FileInputStream.<init>(FileInputStream.java:160)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: 	at android.app.ContextImpl.openFileInput(ContextImpl.java:745)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: 	at android.content.ContextWrapper.openFileInput(ContextWrapper.java:249)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: 	at android.content.ContextWrapper.openFileInput(ContextWrapper.java:249)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: 	at android.content.ContextWrapper.openFileInput(ContextWrapper.java:249)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: 	at bzxt.h(:com.google.android.gms@231818047@23.18.18 (190800-535401451):1)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: 	at bzxd.c(:com.google.android.gms@231818047@23.18.18 (190800-535401451):9)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: 	at bzxd.<init>(:com.google.android.gms@231818047@23.18.18 (190800-535401451):0)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: 	at cadn.j(:com.google.android.gms@231818047@23.18.18 (190800-535401451):0)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: 	at cadn.h(:com.google.android.gms@231818047@23.18.18 (190800-535401451):36)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: 	at cadn.b(:com.google.android.gms@231818047@23.18.18 (190800-535401451):0)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: 	at com.google.android.gms.semanticlocation.service.SemanticLocationChimeraService.k(:com.google.android.gms@231818047@23.18.18 (190800-535401451):9)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: 	at com.google.android.gms.semanticlocation.service.SemanticLocationChimeraService.h(:com.google.android.gms@231818047@23.18.18 (190800-535401451):17)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: 	at cacs.run(:com.google.android.gms@231818047@23.18.18 (190800-535401451):68)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: 	at java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:487)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: 	at java.util.concurrent.FutureTask.run(FutureTask.java:264)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: 	at aced.c(:com.google.android.gms@231818047@23.18.18 (190800-535401451):6)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: 	at aced.run(:com.google.android.gms@231818047@23.18.18 (190800-535401451):7)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: 	at acjn.run(:com.google.android.gms@231818047@23.18.18 (190800-535401451):0)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: 	at java.lang.Thread.run(Thread.java:1012)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: Caused by: android.system.ErrnoException: open failed: ENOENT (No such file or directory)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: 	at libcore.io.Linux.open(Native Method)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: 	at libcore.io.ForwardingOs.open(ForwardingOs.java:563)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: 	at libcore.io.BlockGuardOs.open(BlockGuardOs.java:274)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: 	at libcore.io.ForwardingOs.open(ForwardingOs.java:563)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: 	at android.app.ActivityThread$AndroidOs.open(ActivityThread.java:8063)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: 	at libcore.io.IoBridge.open(IoBridge.java:560)
+12-31 06:53:27.118  5690  6659 I SemanticLocation: 	... 22 more
+12-31 06:53:27.154  5782  6667 I ChimeraConfigurator: Starting update, reason: 4 urgentFeatures: tflite_dynamite:-1
+12-31 06:53:27.160  5782  6690 I TelephonySpamInit: onModuleUpdated TelephonySpam module initialized [CONTEXT service_id=150 ]
+12-31 06:53:27.161  5782  6690 I SpamListSync: scheduleSyncTasks [CONTEXT service_id=150 ]
+12-31 06:53:27.161  5782  6690 I SpamListSync: schedulePeriodicTask [CONTEXT service_id=150 ]
+12-31 06:53:27.163  5782  6690 I SpamListSync: scheduleOneTimeTask [CONTEXT service_id=150 ]
+12-31 06:53:27.163  5782  6690 I ThreadNetworkModuleInit: Initializing runtime states: 12 [CONTEXT service_id=305 ]
+12-31 06:53:27.163  5782  6690 I ThreadNetworkModuleInit: Enabled component com.google.android.gms.threadnetwork.ui.ShareCredentialsActivity [CONTEXT service_id=305 ]
+12-31 06:53:27.164  5782  6690 I ThreadBrSynchronizer: Scheduled periodic Border Router sync task: PeriodicBrSync [CONTEXT service_id=305 ]
+12-31 06:53:27.166  5782  6690 I TrustedTime: Skip initializing when trusted time feature disabled. [CONTEXT service_id=326 ]
+12-31 06:53:27.167  5782  6690 W ActiveUnlock: Tried to set empty triggers [CONTEXT service_id=327 ]
+12-31 06:53:27.168  5782  6690 W ChimeraUtils: Module com.google.android.gms.activeunlock_primary missing resource null(0)
+12-31 06:53:27.176  3233  3312 D TrafficStats: tagSocket(123) with statsTag=0x1809, statsUid=-1
+12-31 06:53:27.177  3233  3312 D TrafficStats: tagSocket(123) with statsTag=0x1809, statsUid=-1
+12-31 06:53:27.178  3233  3312 D TrafficStats: tagSocket(123) with statsTag=0x1809, statsUid=-1
+12-31 06:53:27.179  5782  5892 I SnapshotHandler: Unable to retrieve flag snapshot for com.google.android.gms.trustlet_place, using defaults.
+12-31 06:53:27.180   520  2548 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:27.181   520  2548 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:27.183   520  2548 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:27.183   520  2548 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:27.183   520  2548 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:27.183   520  2548 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:27.184   520  2548 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:27.184   520  2548 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:27.184   520  2548 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:27.184   520  2548 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:27.194  5690  6659 I SemanticLocation: [MDD] ModelBundleMetadata: File not found [CONTEXT service_id=173 ]
+12-31 06:53:27.194  5690  6659 I SemanticLocation: java.io.FileNotFoundException: /data/user/0/com.google.android.gms/files/model_bundle_metadata.pb: open failed: ENOENT (No such file or directory)
+12-31 06:53:27.194  5690  6659 I SemanticLocation: 	at libcore.io.IoBridge.open(IoBridge.java:574)
+12-31 06:53:27.194  5690  6659 I SemanticLocation: 	at java.io.FileInputStream.<init>(FileInputStream.java:160)
+12-31 06:53:27.194  5690  6659 I SemanticLocation: 	at android.app.ContextImpl.openFileInput(ContextImpl.java:745)
+12-31 06:53:27.194  5690  6659 I SemanticLocation: 	at android.content.ContextWrapper.openFileInput(ContextWrapper.java:249)
+12-31 06:53:27.194  5690  6659 I SemanticLocation: 	at android.content.ContextWrapper.openFileInput(ContextWrapper.java:249)
+12-31 06:53:27.194  5690  6659 I SemanticLocation: 	at android.content.ContextWrapper.openFileInput(ContextWrapper.java:249)
+12-31 06:53:27.194  5690  6659 I SemanticLocation: 	at bzxt.h(:com.google.android.gms@231818047@23.18.18 (190800-535401451):1)
+12-31 06:53:27.194  5690  6659 I SemanticLocation: 	at bzxd.c(:com.google.android.gms@231818047@23.18.18 (190800-535401451):9)
+12-31 06:53:27.194  5690  6659 I SemanticLocation: 	at cadb.run(:com.google.android.gms@231818047@23.18.18 (190800-535401451):0)
+12-31 06:53:27.194  5690  6659 I SemanticLocation: 	at aced.c(:com.google.android.gms@231818047@23.18.18 (190800-535401451):6)
+12-31 06:53:27.194  5690  6659 I SemanticLocation: 	at aced.run(:com.google.android.gms@231818047@23.18.18 (190800-535401451):8)
+12-31 06:53:27.194  5690  6659 I SemanticLocation: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+12-31 06:53:27.194  5690  6659 I SemanticLocation: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+12-31 06:53:27.194  5690  6659 I SemanticLocation: 	at acjn.run(:com.google.android.gms@231818047@23.18.18 (190800-535401451):0)
+12-31 06:53:27.194  5690  6659 I SemanticLocation: 	at java.lang.Thread.run(Thread.java:1012)
+12-31 06:53:27.194  5690  6659 I SemanticLocation: Caused by: android.system.ErrnoException: open failed: ENOENT (No such file or directory)
+12-31 06:53:27.194  5690  6659 I SemanticLocation: 	at libcore.io.Linux.open(Native Method)
+12-31 06:53:27.194  5690  6659 I SemanticLocation: 	at libcore.io.ForwardingOs.open(ForwardingOs.java:563)
+12-31 06:53:27.194  5690  6659 I SemanticLocation: 	at libcore.io.BlockGuardOs.open(BlockGuardOs.java:274)
+12-31 06:53:27.194  5690  6659 I SemanticLocation: 	at libcore.io.ForwardingOs.open(ForwardingOs.java:563)
+12-31 06:53:27.194  5690  6659 I SemanticLocation: 	at android.app.ActivityThread$AndroidOs.open(ActivityThread.java:8063)
+12-31 06:53:27.194  5690  6659 I SemanticLocation: 	at libcore.io.IoBridge.open(IoBridge.java:560)
+12-31 06:53:27.194  5690  6659 I SemanticLocation: 	... 14 more
+12-31 06:53:27.196  5782  6690 I SystemUpdate: [Installation,ReceiverIntentOperation] Received intent: Intent { act=com.google.android.gms.update.BASE_MODULE_INIT cat=[targeted_intent_op_prefix:.update.control.ReceiverIntentOperation] cmp=com.google.android.gms/.chimera.GmsIntentOperationService }.
+12-31 06:53:27.201  3233  3312 W SystemServiceRegistry: No service published for: persistent_data_block
+12-31 06:53:27.205   520  2548 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:27.206   520  2548 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:27.207   520  2548 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:27.208   520  2548 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:27.211   834   834 D StatusBarIconController: ignoring old pipeline callback because the new wifi icon is enabled
+12-31 06:53:27.216   520  2548 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:27.217   520  2548 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:27.222  5782  6667 I ChimeraConfigurator: Detected pending changes for urgent request: [tflite_dynamite]. Pending module sets: container:2318189190800,tflite_dynamite:2640104055100800+tflite_dynamite
+12-31 06:53:27.225   520  1861 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:27.225   520  1861 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:27.228   520  1861 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:27.228   520  1861 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:27.246  5782  6689 I Wear_Controller: Wearable module requires a companion app to be installed.
+12-31 06:53:27.247  5782  6689 I Wear_Controller: onStartup - Wear is not available on this device.
+12-31 06:53:27.254  5782  6667 I GmsDebugLogger: [73] 1801
+12-31 06:53:27.257  5782  6667 W ZappDownloader: No successful module downloads for requested features [tflite_dynamite].
+12-31 06:53:27.257  5782  6667 I GmsDebugLogger: [30] [TfliteDynamiteDynamite.integ:264010405100800]
+12-31 06:53:27.262  5782  6691 I SystemUpdate: [Execution,InstallationEventIntentOperation] Handling event of type 1.
+12-31 06:53:27.265  5782  6667 W ChimeraConfigService: Retry attempt was throttled. [CONTEXT service_id=264 ]
+12-31 06:53:27.266  5782  6667 I GmsDebugLogger: [83] 1 [tflite_dynamite]
+12-31 06:53:27.271  5782  6691 I SystemUpdate: [Execution,InstallationIntentOperation] Received intent: Intent { act=com.google.android.gms.update.INSTALL_UPDATE cat=[targeted_intent_op_prefix:.update.execution.InstallationIntentOperation] cmp=com.google.android.gms/.chimera.GmsIntentOperationService }.
+12-31 06:53:27.274  5782  6667 I ChimeraConfigurator: Starting update, reason: 4 urgentFeatures: vision.ocr:-1
+12-31 06:53:27.276  5782  6691 I SystemUpdate: [Execution,ExecutionManager] Action finished-execution executed for 0.00 seconds.
+12-31 06:53:27.292  5782  6667 I ChimeraConfigurator: Detected pending changes for urgent request: [vision.ocr]. Pending module sets: container:2318189190800+mlkit.ocr.common,tflite_dynamite:2640104055100800+tflite_dynamite,vision_ocr:2316024025100000+vision.ocr
+12-31 06:53:27.298  5690  6225 W NetworkScheduler: The extras of the task (com.google.android.gms.ocr.service.ModelCleanUpTaskService:type_[2]) are not valid to be persisted so that the task is not persisted [CONTEXT service_id=218 ]
+12-31 06:53:27.298  5690  6225 W NetworkScheduler: java.lang.IllegalArgumentException: Only the following extra parameter types are supported: Integer, Long, Double, String, Boolean, and nested Bundles with the same restrictions.
+12-31 06:53:27.298  5690  6225 W NetworkScheduler: 	at awaz.e(:com.google.android.gms@231818047@23.18.18 (190800-535401451):10)
+12-31 06:53:27.298  5690  6225 W NetworkScheduler: 	at byui.f(:com.google.android.gms@231818047@23.18.18 (190800-535401451):44)
+12-31 06:53:27.298  5690  6225 W NetworkScheduler: 	at bytb.n(:com.google.android.gms@231818047@23.18.18 (190800-535401451):3)
+12-31 06:53:27.298  5690  6225 W NetworkScheduler: 	at bytb.u(:com.google.android.gms@231818047@23.18.18 (190800-535401451):20)
+12-31 06:53:27.298  5690  6225 W NetworkScheduler: 	at bytb.h(:com.google.android.gms@231818047@23.18.18 (190800-535401451):3)
+12-31 06:53:27.298  5690  6225 W NetworkScheduler: 	at byot.run(:com.google.android.gms@231818047@23.18.18 (190800-535401451):9)
+12-31 06:53:27.298  5690  6225 W NetworkScheduler: 	at aced.c(:com.google.android.gms@231818047@23.18.18 (190800-535401451):6)
+12-31 06:53:27.298  5690  6225 W NetworkScheduler: 	at aced.run(:com.google.android.gms@231818047@23.18.18 (190800-535401451):8)
+12-31 06:53:27.298  5690  6225 W NetworkScheduler: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+12-31 06:53:27.298  5690  6225 W NetworkScheduler: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+12-31 06:53:27.298  5690  6225 W NetworkScheduler: 	at acjn.run(:com.google.android.gms@231818047@23.18.18 (190800-535401451):0)
+12-31 06:53:27.298  5690  6225 W NetworkScheduler: 	at java.lang.Thread.run(Thread.java:1012)
+12-31 06:53:27.304  5782  6667 I GmsDebugLogger: [73] 1801
+12-31 06:53:27.309  5782  6667 W ZappDownloader: No successful module downloads for requested features [vision.ocr].
+12-31 06:53:27.309  5782  6667 I GmsDebugLogger: [30] [VisionOcrDynamite.integ:231602402100000],[TfliteDynamiteDynamite.integ:264010405100800],[MlkitOcrCommon.optional:231818100800]
+12-31 06:53:27.315  5782  6667 W ChimeraConfigService: Retry attempt was throttled. [CONTEXT service_id=264 ]
+12-31 06:53:27.316  5782  6667 I GmsDebugLogger: [83] 1 [vision.ocr]
+12-31 06:53:27.320  5782  6692 W Vision  : Request for optional module download of ocr failed. Request again.
+12-31 06:53:27.320  5782  6692 W Vision  : Would have logged:
+12-31 06:53:27.320  5782  6692 W Vision  : # dsae@44f943d5
+12-31 06:53:27.320  5782  6692 I Vision  : Schedule retrying download ocr at 196970 with backoff 10 seconds
+12-31 06:53:27.322  5690  6225 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.clearcut.uploader.QosUploaderService finished executing. cause:5 result: 1 elapsed_millis: 236 uptime_millis: 236 exec_start_elapsed_seconds: 196 [CONTEXT service_id=218 ]
+12-31 06:53:27.332   520   612 I RoleService: Granting default roles...
+12-31 06:53:27.337   520   624 I InputReader: Reconfiguring input devices, changes=KEYBOARD_LAYOUTS
+12-31 06:53:27.343  1053  1053 D CarrierSvcBindHelper: onPackageModified: com.google.android.gms
+12-31 06:53:27.344  1053  1053 D CarrierSvcBindHelper: No carrier app for: 0
+12-31 06:53:27.344  1029  1029 V MediaPlayerList: mPackageChangedBroadcastReceiver: action: android.intent.action.PACKAGE_CHANGED
+12-31 06:53:27.344  1029  1029 V MediaPlayerList: mPackageChangedBroadcastReceiver: action: android.intent.action.PACKAGE_CHANGED
+12-31 06:53:27.346   834   897 D StylusManager: Stylus InputDevice changed: 14 virtio_input_multi_touch_11
+12-31 06:53:27.350   834   897 D StylusManager: Stylus InputDevice changed: 13 virtio_input_multi_touch_10
+12-31 06:53:27.354  1053  1329 D ImsResolver: maybeAddedImsService, packageName: com.google.android.gms
+12-31 06:53:27.357   834   897 D StylusManager: Stylus InputDevice changed: 12 virtio_input_multi_touch_9
+12-31 06:53:27.360   834   897 D StylusManager: Stylus InputDevice changed: 10 virtio_input_multi_touch_7
+12-31 06:53:27.362   834   897 D StylusManager: Stylus InputDevice changed: 9 virtio_input_multi_touch_6
+12-31 06:53:27.366   834   897 D StylusManager: Stylus InputDevice changed: 7 virtio_input_multi_touch_4
+12-31 06:53:27.367   834   897 D StylusManager: Stylus InputDevice changed: 8 virtio_input_multi_touch_5
+12-31 06:53:27.367   834   897 D StylusManager: Stylus InputDevice changed: 11 virtio_input_multi_touch_8
+12-31 06:53:27.367   834   897 D StylusManager: Stylus InputDevice changed: 6 virtio_input_multi_touch_3
+12-31 06:53:27.367   834   897 D StylusManager: Stylus InputDevice changed: 5 virtio_input_multi_touch_2
+12-31 06:53:27.367   834   897 D StylusManager: Stylus InputDevice changed: 4 virtio_input_multi_touch_1
+12-31 06:53:27.379  3233  3312 W libc    : Access denied finding property "persist.adb.tls_server.enable"
+12-31 06:53:27.379  3233  3312 W libc    : Access denied finding property "service.adb.tls.port"
+12-31 06:53:27.383   520   818 D ActivityManager: sync unfroze 835 com.google.android.permissioncontroller for 6
+12-31 06:53:27.378  3233  3233 W binder:3233_3: type=1400 audit(0.0:47): avc:  denied  { read } for  name="u:object_r:system_adbd_prop:s0" dev="tmpfs" ino=292 scontext=u:r:gmscore_app:s0:c512,c768 tcontext=u:object_r:system_adbd_prop:s0 tclass=file permissive=0 app=com.google.android.gms
+12-31 06:53:27.389  5782  5905 E WakeLock: DG:service ** IS FORCE-RELEASED ON TIMEOUT **
+12-31 06:53:27.378  3233  3233 W binder:3233_3: type=1400 audit(0.0:48): avc:  denied  { read } for  name="u:object_r:adbd_prop:s0" dev="tmpfs" ino=60 scontext=u:r:gmscore_app:s0:c512,c768 tcontext=u:object_r:adbd_prop:s0 tclass=file permissive=0 app=com.google.android.gms
+12-31 06:53:27.392   834   834 D ControlsListingControllerImpl: ServiceConfig reloaded, count: 0
+12-31 06:53:27.393   835  4881 I PermissionControllerServiceImpl: Updating user sensitive for uid 10131
+12-31 06:53:27.398   520   548 I CredManSysServiceImpl: CredentialManagerServiceImpl constructed for: com.google.android.gms/.auth.api.credentials.credman.service.PasswordAndPasskeyService
+12-31 06:53:27.398   520   548 I CredManSysServiceImpl: newServiceInfoLocked, mInfo null, com.google.android.gms/com.google.android.gms.auth.api.credentials.credman.service.PasswordAndPasskeyService
+12-31 06:53:27.403  5782  6689 E WorkSourceUtil: Could not find package: com.google.android.gms.westworld
+12-31 06:53:27.408  1631  1631 I AiAiEcho: AppFetcherImpl onPackageChanged com.google.android.gms.
+12-31 06:53:27.409  1631  3403 I AiAiEcho: AppIndexer Package:[com.google.android.gms] UserProfile:[0] Enabled:[true].
+12-31 06:53:27.409  1631  3403 I AiAiEcho: AppFetcherImplV2 updateApps package:[com.google.android.gms], userId:[0], reason:[package is updated.].
+12-31 06:53:27.421   520  2548 D ActivityManager: sync unfroze 1922 com.google.process.gapps for 7
+12-31 06:53:27.433   520  2346 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:27.434   520  2346 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:27.436   520  1727 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:27.436   520  1727 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:27.437   520  2548 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:27.437   520  2548 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:27.437   520   949 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:27.437   520   949 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:27.438   520  2548 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:27.438   520  2548 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:27.439  5782  6667 I NewModuleComplete: Received com.google.android.chimera.IntentOperation.NEW_MODULE(com.google.android.gms.chimera.GmsIntentOperationService,2,true)
+12-31 06:53:27.441  5690  6665 W ChimeraUtils: Module com.google.android.gms.location__nonwearable missing resource location_module_display_name(0)
+12-31 06:53:27.445  5782  6667 I NewModuleHelper: Received com.google.android.chimera.container.NEW_MODULE_FINALIZE(2/0): com.google.android.gms.chimera.GmsIntentOperationService,2,true
+12-31 06:53:27.445  5782  6667 I NewModuleHelper: Completed all new module init intents for all processes.
+12-31 06:53:27.459   835  6714 E RoleControllerServiceImpl: Default/fallback role holder package doesn't qualify for the role, package: com.google.android.gms.supervision, role: android.app.role.SYSTEM_SUPERVISION
+12-31 06:53:27.465   835  6714 I Role    : com.google.android.gms not qualified for android.app.role.SYSTEM_CALL_STREAMING due to missing RequiredComponent{mIntentFilterData=IntentFilterData{mAction='android.telecom.CallStreamingService', mCategories='[]', mDataScheme='null', mDataType='null'}, mMinTargetSdkVersion=1, mFlags='0', mPermission='android.permission.BIND_CALL_STREAMING_SERVICE', mQueryFlags=0, mMetaData=[]}
+12-31 06:53:27.465   835  6714 E RoleControllerServiceImpl: Default/fallback role holder package doesn't qualify for the role, package: com.google.android.gms, role: android.app.role.SYSTEM_CALL_STREAMING
+12-31 06:53:27.467   835  6714 W Role    : Default holder doesn't have required signing certificate: com.google.android.apps.work.clouddpc:23962F4B43B9857638EA66F4D419518EAE282491ACDA4B94707BD59003C45E58
+12-31 06:53:27.508   520   531 I system_server: Background young concurrent copying GC freed 414196(15MB) AllocSpace objects, 17(904KB) LOS objects, 30% free, 36MB/51MB, paused 481us,39us total 110.978ms
+12-31 06:53:27.524  5690  6680 I GCoreUlr: WorldUpdater received intent Intent { act=com.google.android.location.reporting.ACTION_UPDATE_WORLD cmp=com.google.android.gms/com.google.android.location.reporting.service.DispatchingService (has extras) } with receiverAction init
+12-31 06:53:27.525  5690  6680 I GCoreUlr: WorldUpdater:init: Ensuring that reporting is stopped because of reasons: (no Google accounts)
+12-31 06:53:27.538  5690  6680 I GCoreUlr: Unbound from all signal providers.
+12-31 06:53:27.573  5690  5690 I GCoreUlr: Unbound from all signal providers.
+12-31 06:53:27.573  5690  5690 I GCoreUlr: Stopping handler for UlrDispSvcFast
+12-31 06:53:27.643  3233  6672 W SystemServiceRegistry: No service published for: persistent_data_block
+12-31 06:53:27.676  5690  5712 W GmsUrlRequestImpl: Content-Type header is overwritten.
+12-31 06:53:27.678   337  6720 I resolv  : GetAddrInfoHandler::run: {100 786532 100 983140 10131 0}
+12-31 06:53:27.678   337  6721 I resolv  : res_nmkquery: (QUERY, IN, AAAA)
+12-31 06:53:27.679   337  6721 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x78434e51fc10
+12-31 06:53:27.679   337  6721 I resolv  : doQuery: rcode=0, ancount=8, return value=264
+12-31 06:53:27.682   337  6722 I resolv  : res_nmkquery: (QUERY, IN, A)
+12-31 06:53:27.682   337  6722 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x78438e515d70
+12-31 06:53:27.682   337  6722 I resolv  : doQuery: rcode=0, ancount=8, return value=168
+12-31 06:53:27.684  5690  5988 D TrafficStats: tagSocket(278) with statsTag=0x401, statsUid=10131
+12-31 06:53:27.690  3233  3233 W IntentService[D: type=1400 audit(0.0:49): avc:  denied  { read } for  name="u:object_r:system_adbd_prop:s0" dev="tmpfs" ino=292 scontext=u:r:gmscore_app:s0:c512,c768 tcontext=u:object_r:system_adbd_prop:s0 tclass=file permissive=0 app=com.google.android.gms
+12-31 06:53:27.697  3233  6672 W libc    : Access denied finding property "persist.adb.tls_server.enable"
+12-31 06:53:27.702  3233  6672 W libc    : Access denied finding property "service.adb.tls.port"
+12-31 06:53:27.694  3233  3233 W IntentService[D: type=1400 audit(0.0:50): avc:  denied  { read } for  name="u:object_r:adbd_prop:s0" dev="tmpfs" ino=60 scontext=u:r:gmscore_app:s0:c512,c768 tcontext=u:object_r:adbd_prop:s0 tclass=file permissive=0 app=com.google.android.gms
+12-31 06:53:27.729   337  6723 I resolv  : GetAddrInfoHandler::run: {100 786532 100 983140 10131 0}
+12-31 06:53:27.730   337  6725 I resolv  : res_nmkquery: (QUERY, IN, A)
+12-31 06:53:27.730   337  6725 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x78438e517630
+12-31 06:53:27.730   337  6725 I resolv  : doQuery: rcode=0, ancount=8, return value=165
+12-31 06:53:27.730   337  6724 I resolv  : res_nmkquery: (QUERY, IN, AAAA)
+12-31 06:53:27.730   337  6724 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x78434e522990
+12-31 06:53:27.730   337  6724 I resolv  : doQuery: rcode=0, ancount=8, return value=261
+12-31 06:53:27.732  5690  5712 W GLSUser : [AppCertManager] Exception while requesting key: 
+12-31 06:53:27.732  5690  5712 W GLSUser : java.util.concurrent.ExecutionException: avvw: Parse Proto Exception.
+12-31 06:53:27.732  5690  5712 W GLSUser : 	at dlnv.s(:com.google.android.gms@231818047@23.18.18 (190800-535401451):3)
+12-31 06:53:27.732  5690  5712 W GLSUser : 	at dlnv.get(:com.google.android.gms@231818047@23.18.18 (190800-535401451):7)
+12-31 06:53:27.732  5690  5712 W GLSUser : 	at oub.b(:com.google.android.gms@231818047@23.18.18 (190800-535401451):78)
+12-31 06:53:27.732  5690  5712 W GLSUser : 	at otz.b(:com.google.android.gms@231818047@23.18.18 (190800-535401451):4)
+12-31 06:53:27.732  5690  5712 W GLSUser : 	at otu.a(:com.google.android.gms@231818047@23.18.18 (190800-535401451):0)
+12-31 06:53:27.732  5690  5712 W GLSUser : 	at otx.a(:com.google.android.gms@231818047@23.18.18 (190800-535401451):6)
+12-31 06:53:27.732  5690  5712 W GLSUser : 	at lzq.call(:com.google.android.gms@231818047@23.18.18 (190800-535401451):14)
+12-31 06:53:27.732  5690  5712 W GLSUser : 	at java.util.concurrent.FutureTask.run(FutureTask.java:264)
+12-31 06:53:27.732  5690  5712 W GLSUser : 	at aced.c(:com.google.android.gms@231818047@23.18.18 (190800-535401451):6)
+12-31 06:53:27.732  5690  5712 W GLSUser : 	at aced.run(:com.google.android.gms@231818047@23.18.18 (190800-535401451):7)
+12-31 06:53:27.732  5690  5712 W GLSUser : 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+12-31 06:53:27.732  5690  5712 W GLSUser : 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+12-31 06:53:27.732  5690  5712 W GLSUser : 	at acjn.run(:com.google.android.gms@231818047@23.18.18 (190800-535401451):0)
+12-31 06:53:27.732  5690  5712 W GLSUser : 	at java.lang.Thread.run(Thread.java:1012)
+12-31 06:53:27.732  5690  5712 W GLSUser : Caused by: avvw: Parse Proto Exception.
+12-31 06:53:27.732  5690  5712 W GLSUser : 	at avwn.f(:com.google.android.gms@231818047@23.18.18 (190800-535401451):5)
+12-31 06:53:27.732  5690  5712 W GLSUser : 	at avxk.onSucceeded(:com.google.android.gms@231818047@23.18.18 (190800-535401451):0)
+12-31 06:53:27.732  5690  5712 W GLSUser : 	at jf.onSucceeded(:com.google.android.gms.dynamite_cronetdynamite@231818047@23.18.18 (190800-0):0)
+12-31 06:53:27.732  5690  5712 W GLSUser : 	at ie.run(:com.google.android.gms.dynamite_cronetdynamite@231818047@23.18.18 (190800-0):4)
+12-31 06:53:27.732  5690  5712 W GLSUser : 	... 6 more
+12-31 06:53:27.732  5690  5712 W GLSUser : Caused by: dzfz: Protocol message contained an invalid tag (zero).
+12-31 06:53:27.732  5690  5712 W GLSUser : 	at dzdb.k(:com.google.android.gms@231818047@23.18.18 (190800-535401451):13)
+12-31 06:53:27.732  5690  5712 W GLSUser : 	at dzha.c(:com.google.android.gms@231818047@23.18.18 (190800-535401451):47)
+12-31 06:53:27.732  5690  5712 W GLSUser : 	at dzha.h(:com.google.android.gms@231818047@23.18.18 (190800-535401451):45)
+12-31 06:53:27.732  5690  5712 W GLSUser : 	at dzfd.A(:com.google.android.gms@231818047@23.18.18 (190800-535401451):2)
+12-31 06:53:27.732  5690  5712 W GLSUser : 	at dzex.f(:com.google.android.gms@231818047@23.18.18 (190800-535401451):0)
+12-31 06:53:27.732  5690  5712 W GLSUser : 	at dzcx.d(:com.google.android.gms@231818047@23.18.18 (190800-535401451):0)
+12-31 06:53:27.732  5690  5712 W GLSUser : 	at dzcx.c(:com.google.android.gms@231818047@23.18.18 (190800-535401451):0)
+12-31 06:53:27.732  5690  5712 W GLSUser : 	at dzcx.n(:com.google.android.gms@231818047@23.18.18 (190800-535401451):0)
+12-31 06:53:27.732  5690  5712 W GLSUser : 	at avwn.h(:com.google.android.gms@231818047@23.18.18 (190800-535401451):7)
+12-31 06:53:27.732  5690  5712 W GLSUser : 	at avwn.f(:com.google.android.gms@231818047@23.18.18 (190800-535401451):1)
+12-31 06:53:27.732  5690  5712 W GLSUser : 	... 9 more
+12-31 06:53:27.736  5690  5988 D TrafficStats: tagSocket(277) with statsTag=0x1065fff, statsUid=10129
+12-31 06:53:27.814   520   604 D ActivityManager: sync unfroze 2111 com.google.android.contacts for 6
+12-31 06:53:27.820  5690  5988 D TrafficStats: tagSocket(279) with statsTag=0x1065fff, statsUid=-1
+12-31 06:53:27.830   520  2548 D WifiNl80211Manager: Scan result ready event
+12-31 06:53:27.830   520  2548 D WifiNative: Scan result ready event
+12-31 06:53:27.838  5782  5994 I PeopleGalProvider: Gal directories started.
+12-31 06:53:27.840  5782  5994 I PeopleGalProvider: Method 1 completed.
+12-31 06:53:27.840  5782  5994 I PeopleGalProvider: Method 1 finished successfully.
+12-31 06:53:27.845  5690  6225 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.clearcut.uploader.QosUploaderService started execution. cause:5 exec_start_elapsed_seconds: 197 [CONTEXT service_id=218 ]
+12-31 06:53:27.863  5782  5853 I Icing   : updateResources: need to parse arkh{com.google.android.gms}
+12-31 06:53:27.868  5690  5712 W ChimeraUtils: Module com.google.android.gms.nearby_en missing resource null(0)
+12-31 06:53:27.870  5690  6665 I Fitness : OnPackageChangedOperation got intent: Intent { act=android.intent.action.PACKAGE_CHANGED dat=package: flg=0x45000010 pkg=com.google.android.gms cmp=com.google.android.gms/.chimera.PersistentIntentOperationService (has extras) } [CONTEXT service_id=17 ]
+12-31 06:53:27.874  5690  5712 W ChimeraUtils: Module com.google.android.gms.nearby_en missing resource null(0)
+12-31 06:53:27.878  5690  6225 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.auth.account.be.legacy.AuthCronService finished executing. cause:5 result: 3 elapsed_millis: 1274 uptime_millis: 1274 exec_start_elapsed_seconds: 196 [CONTEXT service_id=218 ]
+12-31 06:53:27.885  5690  6665 I Fitness : FitCleanupIntentOperation received Intent android.intent.action.PACKAGE_CHANGED [CONTEXT service_id=17 ]
+12-31 06:53:27.889   520  2286 W JobScheduler: Job didn't exist in JobStore: 96d2e1b #u0a152/7 com.google.android.contacts/com.google.android.apps.contacts.shortcut.ShortcutJobService
+12-31 06:53:27.892  5782  5905 I Icing   : IndexChimeraService.getServiceInterface callingPackage=com.google.android.gms componentName=AppsCorpus serviceId=36
+12-31 06:53:27.907  5782  5853 I Icing   : Usage reports ok 0, Failed Usage reports 0, indexed 0, rejected 0
+12-31 06:53:27.908  5782  5853 I Icing   : Indexing com.google.android.gms-apps from com.google.android.gms
+12-31 06:53:27.909  5782  5853 I Icing   : Indexing done com.google.android.gms-apps
+12-31 06:53:27.918  5782  5915 I Icing   : IndexChimeraService.getServiceInterface callingPackage=com.google.android.gms componentName=null serviceId=30
+12-31 06:53:27.922  5782  5853 I Icing   : Usage reports ok 0, Failed Usage reports 0, indexed 0, rejected 0
+12-31 06:53:27.927  5782  5852 I ChimeraConfigurator: Starting update, reason: 1 urgentFeatures: 
+12-31 06:53:27.928  5690  6225 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.chimera.container.ConfigService started execution. cause:5 exec_start_elapsed_seconds: 197 [CONTEXT service_id=218 ]
+12-31 06:53:27.950  5782  5852 I GmsDebugLogger: [73] 1801
+12-31 06:53:27.954  5782  5852 W ZappDownloader: No successful module downloads for requested features [].
+12-31 06:53:27.954  5782  5852 I GmsDebugLogger: [30] [VisionOcrDynamite.integ:231602402100000],[VisionBarcode.optional:231818100800],[MapsCoreDynamite.integ:264320701100800],[TfliteDynamiteDynamite.integ:264010405100800],[MlkitOcrCommon.optional:231818100800],[MlkitBarcodeUi.optional:231818100000]
+12-31 06:53:27.961  5782  5852 I ChimeraConfigService: Scheduling checkin for one-off execution between [3300,43201] seconds from now (1798700007960) [CONTEXT service_id=264 ]
+12-31 06:53:27.965  5782  5852 I ChimeraConfigService: Scheduling checkin every 43201 seconds, with flex of 21600 seconds [CONTEXT service_id=264 ]
+12-31 06:53:27.969  5690  6681 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.chimera.container.ConfigService finished executing. cause:5 result: 2 elapsed_millis: 52 uptime_millis: 52 exec_start_elapsed_seconds: 197 [CONTEXT service_id=218 ]
+12-31 06:53:27.994  5690  6671 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.icing.proxy.IcingInternalCorporaUpdateService started execution. cause:5 exec_start_elapsed_seconds: 197 [CONTEXT service_id=218 ]
+12-31 06:53:27.995  5690  6671 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.icing.proxy.IcingInternalCorporaUpdateService finished executing. cause:5 result: 1 elapsed_millis: 11 uptime_millis: 11 exec_start_elapsed_seconds: 197 [CONTEXT service_id=218 ]
+12-31 06:53:28.017  5690  6681 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.pay.gcmtask.PayGcmTaskService started execution. cause:5 exec_start_elapsed_seconds: 197 [CONTEXT service_id=218 ]
+12-31 06:53:28.019  5690  6671 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.pay.gcmtask.PayGcmTaskService finished executing. cause:5 result: 1 elapsed_millis: 11 uptime_millis: 11 exec_start_elapsed_seconds: 197 [CONTEXT service_id=218 ]
+12-31 06:53:28.033  5690  6681 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.pay.gcmtask.PayGcmTaskService started execution. cause:5 exec_start_elapsed_seconds: 197 [CONTEXT service_id=218 ]
+12-31 06:53:28.035  5690  6671 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.pay.gcmtask.PayGcmTaskService finished executing. cause:5 result: 1 elapsed_millis: 7 uptime_millis: 7 exec_start_elapsed_seconds: 197 [CONTEXT service_id=218 ]
+12-31 06:53:28.048  5690  6681 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.pay.gcmtask.PayGcmTaskService started execution. cause:5 exec_start_elapsed_seconds: 197 [CONTEXT service_id=218 ]
+12-31 06:53:28.050  5782  5852 W Pay     : Active account was null, notification task will be cancelled. [CONTEXT service_id=198 ]
+12-31 06:53:28.050  5782  5852 E Pay     : [Migration operation] Active tapandpay account not found! [CONTEXT service_id=198 ]
+12-31 06:53:28.051  5782  5852 I Pay     : Migration flag not enabled. [CONTEXT service_id=198 ]
+12-31 06:53:28.055  5782  5852 I Pay     : Migration already completed. [CONTEXT service_id=198 ]
+12-31 06:53:28.057  5782  5852 I Pay     : Migration already completed. [CONTEXT service_id=198 ]
+12-31 06:53:28.057  5782  5852 I Pay     : Migration flag not enabled. [CONTEXT service_id=198 ]
+12-31 06:53:28.057  5782  5852 I Pay     : Migration flag not enabled. [CONTEXT service_id=198 ]
+12-31 06:53:28.057  5782  5852 I Pay     : Migration flag not enabled. [CONTEXT service_id=198 ]
+12-31 06:53:28.057  5782  5852 I Pay     : Migration flag not enabled. [CONTEXT service_id=198 ]
+12-31 06:53:28.058  5782  5852 I Pay     : [SeTosMigration] walletJpEligibility is not enabled [CONTEXT service_id=198 ]
+12-31 06:53:28.058  5782  5852 I Pay     : Wallet install state NOT_INSTALLED [CONTEXT service_id=198 ]
+12-31 06:53:28.059  5782  5852 I Pay     : Migration flag not enabled. [CONTEXT service_id=198 ]
+12-31 06:53:28.061  5690  6681 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.pay.gcmtask.PayGcmTaskService finished executing. cause:5 result: 1 elapsed_millis: 17 uptime_millis: 17 exec_start_elapsed_seconds: 197 [CONTEXT service_id=218 ]
+12-31 06:53:28.073  5690  6671 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.pay.gcmtask.PayGcmTaskService started execution. cause:5 exec_start_elapsed_seconds: 197 [CONTEXT service_id=218 ]
+12-31 06:53:28.078  5690  6681 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.pay.gcmtask.PayGcmTaskService finished executing. cause:5 result: 1 elapsed_millis: 9 uptime_millis: 9 exec_start_elapsed_seconds: 197 [CONTEXT service_id=218 ]
+12-31 06:53:28.098  5690  6671 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.pay.gcmtask.PayGcmTaskService started execution. cause:5 exec_start_elapsed_seconds: 197 [CONTEXT service_id=218 ]
+12-31 06:53:28.100  5782  5852 W Pay     : Active account was null, notification task will be cancelled. [CONTEXT service_id=198 ]
+12-31 06:53:28.103  5782  5852 W Pay     : No account found on the task or the device. Notification task will not be rescheduled. [CONTEXT service_id=198 ]
+12-31 06:53:28.105  5690  6681 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.pay.gcmtask.PayGcmTaskService finished executing. cause:5 result: 2 elapsed_millis: 14 uptime_millis: 14 exec_start_elapsed_seconds: 197 [CONTEXT service_id=218 ]
+12-31 06:53:28.136  5690  6671 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.pay.gcmtask.PayGcmTaskService started execution. cause:5 exec_start_elapsed_seconds: 197 [CONTEXT service_id=218 ]
+12-31 06:53:28.138  5782  5841 I Pay     : Device does not support HCE. [CONTEXT service_id=198 ]
+12-31 06:53:28.141  5690  6681 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.pay.gcmtask.PayGcmTaskService finished executing. cause:5 result: 2 elapsed_millis: 23 uptime_millis: 23 exec_start_elapsed_seconds: 197 [CONTEXT service_id=218 ]
+12-31 06:53:28.169  5690  6671 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.pay.gcmtask.PayGcmTaskService started execution. cause:5 exec_start_elapsed_seconds: 197 [CONTEXT service_id=218 ]
+12-31 06:53:28.181  5690  6681 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.pay.gcmtask.PayGcmTaskService finished executing. cause:5 result: 1 elapsed_millis: 25 uptime_millis: 25 exec_start_elapsed_seconds: 197 [CONTEXT service_id=218 ]
+12-31 06:53:28.224  5690  6671 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.udc.service.UdcContextInitService started execution. cause:5 exec_start_elapsed_seconds: 197 [CONTEXT service_id=218 ]
+12-31 06:53:28.233  5690  5988 D TrafficStats: tagSocket(108) with statsTag=0x1065fff, statsUid=10144
+12-31 06:53:28.242  5690  6681 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.udc.service.UdcContextInitService finished executing. cause:5 result: 1 elapsed_millis: 35 uptime_millis: 35 exec_start_elapsed_seconds: 197 [CONTEXT service_id=218 ]
+12-31 06:53:28.244  6733  6733 W BpBinder: Linking to death on android.gui.ISurfaceComposer but there are no threads (yet?) listening to incoming transactions. See ProcessState::startThreadPool and ProcessState::setThreadPoolMaxThreadCount. Generally you should setup the binder threadpool before other initialization steps.
+12-31 06:53:28.245  6733  6733 W ProcessState: Extra binder thread started, but 0 threads requested. Do not use *startThreadPool when zero threads are requested.
+12-31 06:53:28.258   138   138 I hwservicemanager: getTransport: Cannot find entry android.hardware.graphics.mapper@4.0::IMapper/default in either framework or device VINTF manifest.
+12-31 06:53:28.461     0     0 I servicemanager: Could not find android.hardware.graphics.allocator.IAllocator/default in the VINTF manifest.
+12-31 06:53:28.258  6733  6734 I Gralloc4: mapper 4.x is not supported
+12-31 06:53:28.379   834   834 D StatusBarIconController: ignoring old pipeline callbacks, because the new mobile icons are enabled
+12-31 06:53:28.437  1029  1029 V MediaPlayerList: mPackageChangedBroadcastReceiver: action: android.intent.action.PACKAGE_CHANGED
+12-31 06:53:28.438  1053  1053 D CarrierSvcBindHelper: onPackageModified: com.google.android.gms
+12-31 06:53:28.438  1029  1029 V MediaPlayerList: mPackageChangedBroadcastReceiver: action: android.intent.action.PACKAGE_CHANGED
+12-31 06:53:28.441   520   624 I InputReader: Reconfiguring input devices, changes=KEYBOARD_LAYOUTS
+12-31 06:53:28.442  1053  1053 D CarrierSvcBindHelper: No carrier app for: 0
+12-31 06:53:28.446   520   612 I RoleService: Granting default roles...
+12-31 06:53:28.451   834   834 D ControlsListingControllerImpl: ServiceConfig reloaded, count: 0
+12-31 06:53:28.456   835  4881 I PermissionControllerServiceImpl: Updating user sensitive for uid 10131
+12-31 06:53:28.457   834   897 D StylusManager: Stylus InputDevice changed: 14 virtio_input_multi_touch_11
+12-31 06:53:28.480   834   897 D StylusManager: Stylus InputDevice changed: 13 virtio_input_multi_touch_10
+12-31 06:53:28.481  1053  1329 D ImsResolver: maybeAddedImsService, packageName: com.google.android.gms
+12-31 06:53:28.488   835  6714 E RoleControllerServiceImpl: Default/fallback role holder package doesn't qualify for the role, package: com.google.android.gms.supervision, role: android.app.role.SYSTEM_SUPERVISION
+12-31 06:53:28.489   834   897 D StylusManager: Stylus InputDevice changed: 12 virtio_input_multi_touch_9
+12-31 06:53:28.489   835  6714 I Role    : com.google.android.gms not qualified for android.app.role.SYSTEM_CALL_STREAMING due to missing RequiredComponent{mIntentFilterData=IntentFilterData{mAction='android.telecom.CallStreamingService', mCategories='[]', mDataScheme='null', mDataType='null'}, mMinTargetSdkVersion=1, mFlags='0', mPermission='android.permission.BIND_CALL_STREAMING_SERVICE', mQueryFlags=0, mMetaData=[]}
+12-31 06:53:28.490   835  6714 E RoleControllerServiceImpl: Default/fallback role holder package doesn't qualify for the role, package: com.google.android.gms, role: android.app.role.SYSTEM_CALL_STREAMING
+12-31 06:53:28.490   835  6714 W Role    : Default holder doesn't have required signing certificate: com.google.android.apps.work.clouddpc:23962F4B43B9857638EA66F4D419518EAE282491ACDA4B94707BD59003C45E58
+12-31 06:53:28.493   834   897 D StylusManager: Stylus InputDevice changed: 10 virtio_input_multi_touch_7
+12-31 06:53:28.500   520   548 I CredManSysServiceImpl: CredentialManagerServiceImpl constructed for: com.google.android.gms/.auth.api.credentials.credman.service.PasswordAndPasskeyService
+12-31 06:53:28.500   520   548 I CredManSysServiceImpl: newServiceInfoLocked, mInfo null, com.google.android.gms/com.google.android.gms.auth.api.credentials.credman.service.PasswordAndPasskeyService
+12-31 06:53:28.506   834   902 D EGL_emulation: app_time_stats: avg=28458.58ms min=28458.58ms max=28458.58ms count=1
+12-31 06:53:28.507  1631  1631 I AiAiEcho: AppFetcherImpl onPackageChanged com.google.android.gms.
+12-31 06:53:28.508  1631  3404 I AiAiEcho: AppIndexer Package:[com.google.android.gms] UserProfile:[0] Enabled:[true].
+12-31 06:53:28.509  1631  3404 I AiAiEcho: AppFetcherImplV2 updateApps package:[com.google.android.gms], userId:[0], reason:[package is updated.].
+12-31 06:53:28.512   834   897 D StylusManager: Stylus InputDevice changed: 9 virtio_input_multi_touch_6
+12-31 06:53:28.524   834   897 D StylusManager: Stylus InputDevice changed: 7 virtio_input_multi_touch_4
+12-31 06:53:28.534   834   897 D StylusManager: Stylus InputDevice changed: 8 virtio_input_multi_touch_5
+12-31 06:53:28.534   834   897 D StylusManager: Stylus InputDevice changed: 11 virtio_input_multi_touch_8
+12-31 06:53:28.534   834   897 D StylusManager: Stylus InputDevice changed: 6 virtio_input_multi_touch_3
+12-31 06:53:28.535   834   897 D StylusManager: Stylus InputDevice changed: 5 virtio_input_multi_touch_2
+12-31 06:53:28.535   834   897 D StylusManager: Stylus InputDevice changed: 4 virtio_input_multi_touch_1
+12-31 06:53:28.543   520   611 D ActivityManager: freezing 4667 com.google.android.apps.messaging
+12-31 06:53:28.552  1545  1545 I GoogleInputMethodService: GoogleInputMethodService.onKeyDown():2444 Received KEYCODE_BACK. isAllViewsInvisible=true
+12-31 06:53:28.552   520   540 D AutofillManagerService: onBackKeyPressed()
+12-31 06:53:28.638  5690  5988 D TrafficStats: tagSocket(99) with statsTag=0x1065fff, statsUid=10132
+12-31 06:53:28.789   520  1899 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:28.789   520  1899 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:28.794   520  1656 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-31 06:53:28.794   520  1656 D PackageManager: Clear ephemeral installer activity
+12-31 06:53:28.856  2891  4350 I DialerOmtpVvmCarrierConfigHelper: com.android.voicemail.impl.OmtpVvmCarrierConfigHelper.handleEvent:527 OmtpEvent:CONFIG_STATUS_SMS_TIME_OUT PhoneAccountHandle: [ComponentName: com.android.phone/com.android.services.telephony.TelephonyConnectionService subId: 1] [CONTEXT enable_persistent_logger=true ]
+12-31 06:53:28.856  2891  2891 I DialerRetryPolicy: com.android.voicemail.impl.scheduling.RetryPolicy.onCompleted:118 discarding deferred status [CONTEXT enable_persistent_logger=true ]
+12-31 06:53:28.857  2891  2891 I DialerTaskExecutor: com.android.voicemail.impl.scheduling.TaskExecutor.prepareStop:371 no more tasks, stopping service if no task are added in 5000 millis [CONTEXT enable_persistent_logger=true ]
+12-31 06:53:28.858  2891  2891 I DialerLogcatLoggingBindings: com.android.dialer.logging.logcat.LogcatLoggingBindings.logImpression:41 Impression: VVM_AUTO_RETRY_ACTIVATION
+12-31 06:53:28.860  2891  2891 I DialerTaskReceiver: com.android.voicemail.impl.scheduling.TaskReceiver.onReceive:68 task received [CONTEXT enable_persistent_logger=true ]
+12-31 06:53:28.860  2891  2891 I DialerTaskReceiver: com.android.voicemail.impl.scheduling.TaskReceiver.onReceive:73 TaskExecutor already running [CONTEXT enable_persistent_logger=true ]
+12-31 06:53:28.861  2891  2891 I DialerTasks: com.android.voicemail.impl.scheduling.Tasks.createTask:59 Task.createTask create task:com.android.voicemail.impl.ActivationTask [CONTEXT enable_persistent_logger=true ]
+12-31 06:53:28.861  2891  2891 I DialerRetryPolicy: com.android.voicemail.impl.scheduling.RetryPolicy.onCreate:81 retry #2 for com.android.voicemail.impl.ActivationTask@213e7fa queued, executing in 5000 [CONTEXT enable_persistent_logger=true ]
+12-31 06:53:28.863  2891  2891 I DialerTaskExecutor: com.android.voicemail.impl.scheduling.TaskExecutor.addTask:299 com.android.voicemail.impl.ActivationTask@213e7fa added [CONTEXT enable_persistent_logger=true ]
+12-31 06:53:28.863  2891  2891 I DialerTaskExecutor: com.android.voicemail.impl.scheduling.TaskExecutor.runNextTask:345 minimal wait time:4997 [CONTEXT enable_persistent_logger=true ]
+12-31 06:53:28.863  2891  2891 I DialerTaskExecutor: com.android.voicemail.impl.scheduling.TaskExecutor.sleep:355 sleep for 4997 millis [CONTEXT enable_persistent_logger=true ]
+12-31 06:53:28.940  5782  6043 I PeopleGalProvider: Gal directories started.
+12-31 06:53:28.940  5782  6043 I PeopleGalProvider: Method 1 completed.
+12-31 06:53:28.940  5782  6043 I PeopleGalProvider: Method 1 finished successfully.
+12-31 06:53:28.956  5782  5911 I Icing   : updateResources: need to parse arkh{com.google.android.gms}
+12-31 06:53:28.959  5690  6729 I Fitness : OnPackageChangedOperation got intent: Intent { act=android.intent.action.PACKAGE_CHANGED dat=package: flg=0x45000010 pkg=com.google.android.gms cmp=com.google.android.gms/.chimera.PersistentIntentOperationService (has extras) } [CONTEXT service_id=17 ]
+12-31 06:53:28.960  5690  6103 W ChimeraUtils: Module com.google.android.gms.nearby_en missing resource null(0)
+12-31 06:53:28.962  5690  6559 I Fitness : FitCleanupIntentOperation received Intent android.intent.action.PACKAGE_CHANGED [CONTEXT service_id=17 ]
+12-31 06:53:28.962  5690  6103 W ChimeraUtils: Module com.google.android.gms.nearby_en missing resource null(0)
+12-31 06:53:28.977  5782  5911 I Icing   : Indexing com.google.android.gms-apps from com.google.android.gms
+12-31 06:53:28.978  5782  5911 I Icing   : Indexing done com.google.android.gms-apps
+12-31 06:53:29.015  3422  3422 I chromium: [INFO:CONSOLE(0)] "The resource https://i.ytimg.com/generate_204 was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally.", source: https://m.youtube.com/ (0)
+12-31 06:53:29.073  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Feature xr-spatial-tracking's parameters are ignored.", source:  (0)
+12-31 06:53:29.074  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'attribution-reporting'.", source:  (0)
+12-31 06:53:29.074  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'bluetooth'.", source:  (0)
+12-31 06:53:29.074  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'browsing-topics'.", source:  (0)
+12-31 06:53:29.074  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'compute-pressure'.", source:  (0)
+12-31 06:53:29.074  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'hid'.", source:  (0)
+12-31 06:53:29.075  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'interest-cohort'.", source:  (0)
+12-31 06:53:29.075  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'local-fonts'.", source:  (0)
+12-31 06:53:29.075  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'otp-credentials'.", source:  (0)
+12-31 06:53:29.075  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'payment'.", source:  (0)
+12-31 06:53:29.075  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'private-state-token-issuance'.", source:  (0)
+12-31 06:53:29.075  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'serial'.", source:  (0)
+12-31 06:53:29.075  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'shared-storage'.", source:  (0)
+12-31 06:53:29.075  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'shared-storage-select-url'.", source:  (0)
+12-31 06:53:29.075  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'private-state-token-redemption'.", source:  (0)
+12-31 06:53:29.075  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'usb'.", source:  (0)
+12-31 06:53:29.076  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'unload'.", source:  (0)
+12-31 06:53:29.076  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'xr-spatial-tracking'.", source:  (0)
+12-31 06:53:29.077  3422  3422 I chromium: [INFO:CONSOLE(0)] "Document-Policy HTTP header: Unrecognized document policy feature name include-js-call-stacks-in-crash-reports.", source: https://m.facebook.com/unified/login_via/app/?wtsid=rdr_1Yo9UrLa7dyT42WHV&lid=07KeYDfOpc7PdhpVs&lva_id=1175e1ce-9820-4f2b-a1a1-ee16f110e832&bn=Y29tLmFuZHJvaWQuY2hyb21l&lvafg=0&lvaar=0&tade=Q7fLBQIv76%2F%2B0U8TrAARTWoYd141NJzASQYcF9RrWUcqgXNc%2FF2eb%2BprWNi%2FRu8v%2FVFomNgw7iYTfGVqlM%2Bnik4ztIREe%2FAhLyZ%2BZcG4eTZ0qzhWVcRwfNBIrWyX2s09U6e5TuHY2g%3D%3D&lva_universal_aaid_exp=1 (0)
+12-31 06:53:29.264  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Feature xr-spatial-tracking's parameters are ignored.", source:  (0)
+12-31 06:53:29.264  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'attribution-reporting'.", source:  (0)
+12-31 06:53:29.265  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'bluetooth'.", source:  (0)
+12-31 06:53:29.265  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'compute-pressure'.", source:  (0)
+12-31 06:53:29.265  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'hid'.", source:  (0)
+12-31 06:53:29.265  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'interest-cohort'.", source:  (0)
+12-31 06:53:29.266  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'local-fonts'.", source:  (0)
+12-31 06:53:29.266  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'otp-credentials'.", source:  (0)
+12-31 06:53:29.266  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'payment'.", source:  (0)
+12-31 06:53:29.267  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'private-state-token-issuance'.", source:  (0)
+12-31 06:53:29.267  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'serial'.", source:  (0)
+12-31 06:53:29.267  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'shared-storage'.", source:  (0)
+12-31 06:53:29.267  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'shared-storage-select-url'.", source:  (0)
+12-31 06:53:29.267  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'private-state-token-redemption'.", source:  (0)
+12-31 06:53:29.267  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'usb'.", source:  (0)
+12-31 06:53:29.267  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Origin trial controlled feature not enabled: 'unload'.", source:  (0)
+12-31 06:53:29.267  3422  3422 I chromium: [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'xr-spatial-tracking'.", source:  (0)
+12-31 06:53:29.268  3422  3422 I chromium: [INFO:CONSOLE(0)] "Document-Policy HTTP header: Unrecognized document policy feature name include-js-call-stacks-in-crash-reports.", source: https://www.fbsbx.com/paid_ads_pixel/iframe/?tag_ids%5B0%5D=AW-1032622309&labels%5B0%5D=6c_qCJOa36MaEOWhsuwD&sub_categories_ints=-5707957657942219787&funnel_id=be80052d-abd7-45a0-b722-9b6a42bf2085&caller=bloks&sem_pixel_category=33&is_remarketing&__cci=FQAREiIVABn1nQEC5AIU0gL6AiQuigM%2BQEZISkxOUFRYXF5gYmRoamxydHh6gAGCAYQBhgGIAYoBjAGMA5QBlgOcAZ4BoAGkAbgBzgHSAdoC2gHcAd4B4AHiAewC6gHsAe4B8AHyAfQB%2FgGAAoYClgKaAqACBIIDBgr4AgwOEBIWGBweICImKCosMDI2ODo8sgJCROoCZm5wdr4CfJoDjgGQAZQDwgKSAZYBmAGaAYQD5gKiAcgCugKoAawBrgGwAbIBtAHOAroBvgHWAsABwgHKAsYByAHKAcwBzALQAdQB2AHoAoYD1ALyAvAC5AH8AugB%2BAH6AeAC%2FAGKAsYCjAKOApAC2AKcA5gCogIYDEZhY2Vib29rSG9zdBgBbRgXWFdlYkxpdGVMb2dpbkNvbnRyb2xsZXIA.Aav2LDS8IosNfzghUSub97nscWsWb9nr8yqUlnNUw7FxD6DN (0)
+12-31 06:53:29.397   520  2380 D OomAdjuster: Not killing cached processes
+12-31 06:53:29.399  5690  6680 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.clearcut.uploader.QosUploaderService finished executing. cause:5 result: 1 elapsed_millis: 1923 uptime_millis: 1923 exec_start_elapsed_seconds: 197 [CONTEXT service_id=218 ]
+12-31 06:53:29.435  3422  3512 D EGL_emulation: app_time_stats: avg=25326.59ms min=25326.59ms max=25326.59ms count=1
+12-31 06:53:29.600  3422  3422 I chromium: [INFO:CONSOLE(62)] "Uncaught TypeError: Cannot read properties of undefined (reading 'getElementsByTagName')", source: https://z-m-static.xx.fbcdn.net/rsrc.php/v4/y_/r/ya9u255ge1x.js (62)
+12-31 06:53:29.738   520   611 D ActivityManager: freezing 3201 com.google.android.googlequicksearchbox:search
+12-31 06:53:29.739   520   611 D ActivityManager: freezing 1964 android.process.media
+12-31 06:53:29.798   835  4881 I PermissionControllerServiceImpl: Updating user sensitive for uid 10152
+12-31 06:53:29.804   520   624 I InputReader: Reconfiguring input devices, changes=KEYBOARD_LAYOUTS
+12-31 06:53:29.810  1053  1053 D CarrierSvcBindHelper: onPackageModified: com.google.android.contacts
+12-31 06:53:29.812  1053  1053 D CarrierSvcBindHelper: No carrier app for: 0
+12-31 06:53:29.813   834   897 D StylusManager: Stylus InputDevice changed: 14 virtio_input_multi_touch_11
+12-31 06:53:29.818  1029  1029 V MediaPlayerList: mPackageChangedBroadcastReceiver: action: android.intent.action.PACKAGE_CHANGED
+12-31 06:53:29.818  1029  1029 V MediaPlayerList: mPackageChangedBroadcastReceiver: action: android.intent.action.PACKAGE_CHANGED
+12-31 06:53:29.820   520   548 E system_server: No package ID 7f found for resource ID 0x7f080107.
+12-31 06:53:29.820   520   548 E system_server: No package ID 7f found for resource ID 0x7f150560.
+12-31 06:53:29.822   834   834 D ControlsListingControllerImpl: ServiceConfig reloaded, count: 0
+12-31 06:53:29.822  1631  1631 I AiAiEcho: AppFetcherImpl onPackageChanged com.google.android.contacts.
+12-31 06:53:29.823  1631  3075 I AiAiEcho: AppIndexer Package:[com.google.android.contacts] UserProfile:[0] Enabled:[true].
+12-31 06:53:29.823  1631  3075 I AiAiEcho: AppFetcherImplV2 updateApps package:[com.google.android.contacts], userId:[0], reason:[package is updated.].
+12-31 06:53:29.826   834   897 D StylusManager: Stylus InputDevice changed: 13 virtio_input_multi_touch_10
+12-31 06:53:29.827   834   897 D StylusManager: Stylus InputDevice changed: 12 virtio_input_multi_touch_9
+12-31 06:53:29.834  1053  1329 D ImsResolver: maybeAddedImsService, packageName: com.google.android.contacts
+12-31 06:53:29.836   834   897 D StylusManager: Stylus InputDevice changed: 10 virtio_input_multi_touch_7
+12-31 06:53:29.837   834   897 D StylusManager: Stylus InputDevice changed: 9 virtio_input_multi_touch_6
+12-31 06:53:29.837   834   897 D StylusManager: Stylus InputDevice changed: 7 virtio_input_multi_touch_4
+12-31 06:53:29.838   834   897 D StylusManager: Stylus InputDevice changed: 8 virtio_input_multi_touch_5
+12-31 06:53:29.838   834   897 D StylusManager: Stylus InputDevice changed: 11 virtio_input_multi_touch_8
+12-31 06:53:29.839   834   897 D StylusManager: Stylus InputDevice changed: 6 virtio_input_multi_touch_3
+12-31 06:53:29.839   834   897 D StylusManager: Stylus InputDevice changed: 5 virtio_input_multi_touch_2
+12-31 06:53:29.839   834   897 D StylusManager: Stylus InputDevice changed: 4 virtio_input_multi_touch_1
+12-31 06:53:30.301  5690  6677 I Fitness : OnPackageChangedOperation got intent: Intent { act=android.intent.action.PACKAGE_CHANGED dat=package: flg=0x45000010 pkg=com.google.android.gms cmp=com.google.android.gms/.chimera.PersistentIntentOperationService (has extras) } [CONTEXT service_id=17 ]
+12-31 06:53:30.307  5690  5712 W ChimeraUtils: Module com.google.android.gms.nearby_en missing resource null(0)
+12-31 06:53:30.307  5690  5712 W ChimeraUtils: Module com.google.android.gms.nearby_en missing resource null(0)
+12-31 06:53:30.324  5690  6729 I Fitness : FitCleanupIntentOperation received Intent android.intent.action.PACKAGE_CHANGED [CONTEXT service_id=17 ]
+12-31 06:53:30.327  5782  5841 I Icing   : Indexing com.google.android.gms-apps from com.google.android.gms
+12-31 06:53:30.329  5782  5841 I Icing   : Indexing done com.google.android.gms-apps
+12-31 06:53:31.641  6747  6747 W BpBinder: Linking to death on android.gui.ISurfaceComposer but there are no threads (yet?) listening to incoming transactions. See ProcessState::startThreadPool and ProcessState::setThreadPoolMaxThreadCount. Generally you should setup the binder threadpool before other initialization steps.
+12-31 06:53:31.642  6747  6747 W ProcessState: Extra binder thread started, but 0 threads requested. Do not use *startThreadPool when zero threads are requested.
+12-31 06:53:31.652   138   138 I hwservicemanager: getTransport: Cannot find entry android.hardware.graphics.mapper@4.0::IMapper/default in either framework or device VINTF manifest.
+12-31 06:53:31.653  6747  6748 I Gralloc4: mapper 4.x is not supported
+12-31 06:53:31.858     0     0 I servicemanager: Could not find android.hardware.graphics.allocator.IAllocator/default in the VINTF manifest.
+12-31 06:53:31.850  1545  1545 I GoogleInputMethodService: GoogleInputMethodService.onKeyDown():2444 Received KEYCODE_BACK. isAllViewsInvisible=true
+12-31 06:53:31.851   520   540 D AutofillManagerService: onBackKeyPressed()
+12-31 06:53:31.893  3422  3512 D EGL_emulation: app_time_stats: avg=488.83ms min=22.68ms max=2242.80ms count=5
+12-31 06:53:33.861  2891  4350 I DialerTaskExecutor: com.android.voicemail.impl.scheduling.TaskExecutor$WorkerThreadHandler.handleMessage:221 executing task com.android.voicemail.impl.ActivationTask@213e7fa [CONTEXT enable_persistent_logger=true ]
+12-31 06:53:33.862  2891  2891 I DialerLogcatLoggingBindings: com.android.dialer.logging.logcat.LogcatLoggingBindings.logImpression:41 Impression: VVM_ACTIVATION_STARTED
+12-31 06:53:33.865  2891  4350 I DialerPreOMigrationHandler: com.android.voicemail.impl.PreOMigrationHandler.migrate:76 ComponentInfo{com.android.phone/com.android.services.telephony.TelephonyConnectionService}, 1, UserHandle{0} already migrated [CONTEXT enable_persistent_logger=true ]
+12-31 06:53:33.872  2891  4350 I DialerOmtpVvmCarrierConfigHelper: com.android.voicemail.impl.OmtpVvmCarrierConfigHelper.isCarrierAppInstalled:637 carrier app not installed in this device [CONTEXT ratelimit_period="1 MINUTES [skipped: 4]" ]
+12-31 06:53:33.872  2891  4350 I DialerVoicemailStatus: com.android.voicemail.impl.VoicemailStatus$Editor.apply:112 enter
+12-31 06:53:33.873  2891  4350 I DialerVoicemailStatusDataServiceImpl: com.android.dialer.voicemailstatus.dataservice.impl.VoicemailStatusDataServiceImpl.insertOrUpdateVoicemailStatus:196 enter
+12-31 06:53:33.877  2891  6224 I DialerRestVoicemailEnabledFn: com.android.dialer.voicemail.service.impl.vvmclients.rest.RestVoicemailEnabledFn.isEnabled:51 disabled by flag [CONTEXT ratelimit_period="1 MINUTES [skipped: 23]" ]
+12-31 06:53:33.877  2891  6224 I DialerCvvmEnabledFn: com.android.dialer.voicemail.service.impl.vvmclients.omtp.protocol.cvvm.CvvmEnabledFn.isEnabled:37 disabled by flag [CONTEXT ratelimit_period="1 MINUTES [skipped: 11]" ]
+12-31 06:53:33.887  2891  6224 W Settings: Setting airplane_mode_on has moved from android.provider.Settings.System to android.provider.Settings.Global, returning read-only value.
+12-31 06:53:33.887  2891  6224 I DialerVoicemailStatusDataServiceImpl: com.android.dialer.voicemailstatus.dataservice.impl.VoicemailStatusDataServiceImpl.lambda$insertOrUpdateVoicemailStatus$5:213 merged status: # kee@6600c263
+12-31 06:53:33.887  2891  4350 I DialerActivationTask: com.android.voicemail.impl.ActivationTask.onExecuteInBackgroundThread:292 VVM content provider configured - vvm_type_cvvm PhoneAccountHandle: [ComponentName: com.android.phone/com.android.services.telephony.TelephonyConnectionService subId: 1] [CONTEXT enable_persistent_logger=true ]
+12-31 06:53:33.888  2891  4350 I DialerActivationTask: com.android.voicemail.impl.ActivationTask.updateVoicemailsWithIccId:477 conversion disabled [CONTEXT enable_persistent_logger=true ]
+12-31 06:53:33.889  2891  4350 I DialerOmtpVvmCarrierConfigHelper: com.android.voicemail.impl.OmtpVvmCarrierConfigHelper.handleEvent:527 OmtpEvent:CONFIG_ACTIVATING PhoneAccountHandle: [ComponentName: com.android.phone/com.android.services.telephony.TelephonyConnectionService subId: 1] [CONTEXT enable_persistent_logger=true ]
+12-31 06:53:33.889  2891  4350 I DialerVoicemailStatus: com.android.voicemail.impl.VoicemailStatus$Editor.apply:112 enter
+12-31 06:53:33.889  2891  4350 I DialerVoicemailStatusDataServiceImpl: com.android.dialer.voicemailstatus.dataservice.impl.VoicemailStatusDataServiceImpl.insertOrUpdateVoicemailStatus:196 enter
+12-31 06:53:33.900  2891  6224 W Settings: Setting airplane_mode_on has moved from android.provider.Settings.System to android.provider.Settings.Global, returning read-only value.
+12-31 06:53:33.900  2891  6224 I DialerVoicemailStatusDataServiceImpl: com.android.dialer.voicemailstatus.dataservice.impl.VoicemailStatusDataServiceImpl.lambda$insertOrUpdateVoicemailStatus$5:213 merged status: # kee@6600c263
+12-31 06:53:33.903  2891  4350 I DialerActivationTask: com.android.voicemail.impl.ActivationTask.onExecuteInBackgroundThread:339 sending an activation request [CONTEXT enable_persistent_logger=true ]
+12-31 06:53:33.906  1053  1382 D SmsNumberUtils: enter filterDestAddr. destAddr="[BajqU4K5_YhSYbs-7QUn0dOwcmI]"
+12-31 06:53:33.906  1053  1382 D SmsNumberUtils: destAddr is not formatted.
+12-31 06:53:33.906  1053  1382 D SmsNumberUtils: leave filterDestAddr, new destAddr="[BajqU4K5_YhSYbs-7QUn0dOwcmI]"
+12-31 06:53:33.909  2891  4350 I DialerLogcatLoggingBindings: com.android.dialer.logging.logcat.LogcatLoggingBindings.logImpression:46 Impression: CVVM_SEND_VVM_SMS
+12-31 06:53:34.411  2891  2891 I DialerStatusSmsFetcher: com.android.voicemail.impl.sms.StatusSmsFetcher.onReceive:106 Request SMS successfully sent [CONTEXT enable_persistent_logger=true ]
+12-31 06:53:34.878   520   548 D OomAdjuster: Not killing cached processes
+12-31 06:53:34.931  6756  6756 W BpBinder: Linking to death on android.gui.ISurfaceComposer but there are no threads (yet?) listening to incoming transactions. See ProcessState::startThreadPool and ProcessState::setThreadPoolMaxThreadCount. Generally you should setup the binder threadpool before other initialization steps.
+12-31 06:53:34.931  6756  6756 W ProcessState: Extra binder thread started, but 0 threads requested. Do not use *startThreadPool when zero threads are requested.
+12-31 06:53:34.953   138   138 I hwservicemanager: getTransport: Cannot find entry android.hardware.graphics.mapper@4.0::IMapper/default in either framework or device VINTF manifest.
+12-31 06:53:34.953  6756  6757 I Gralloc4: mapper 4.x is not supported
+12-31 06:53:35.154     0     0 I servicemanager: Could not find android.hardware.graphics.allocator.IAllocator/default in the VINTF manifest.
+12-31 06:53:35.372     0     0 I logd    : logdr: UID=2000 GID=2000 PID=6758 n tail=0 logMask=99 pid=0 start=0ns deadline=0ns

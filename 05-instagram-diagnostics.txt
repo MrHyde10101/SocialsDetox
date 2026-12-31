@@ -1,0 +1,63 @@
+--------- beginning of main
+Socials diagnostics, Android app 1.0 (221), Android 14 (API 34), Google sdk_gphone64_x86_64
+12-31 06:53:02.480  3422  3422 I SocialsDiag: time: Thu Dec 31 06:53:02 UTC 2026
+12-31 06:53:02.480  3422  3422 I SocialsDiag: web view: com.google.android.webview 113.0.5672.136, document-start scripts: true
+12-31 06:53:02.480  3422  3422 I SocialsDiag: screen: 1080x2209 px, density 2.625, light mode
+12-31 06:53:02.480  3422  3422 I SocialsDiag: settings: {"followedReels":true,"exploreGrid":false,"followingOnly":false,"subscriptionShorts":true,"blockAds":true,"pip":true,"autoplayNext":false,"miniPlayer":true,"edgeToEdge":false,"feedMax":0,"fbFeedMax":0,"messageAlerts":false}
+12-31 06:53:02.480  3422  3422 I SocialsDiag: filters: v53 (built-in), ad hosts: 102528
+12-31 06:53:02.480  3422  3422 I SocialsDiag: showing: Instagram
+12-31 06:53:02.480  3422  3422 I SocialsDiag: YouTube: https://m.youtube.com/ (page "home", hidden)
+12-31 06:53:02.480  3422  3422 I SocialsDiag: Facebook: https://m.facebook.com/?wtsid=rdr_1Yo9UrLa7dyT42WHV (page "home", hidden)
+12-31 06:53:02.480  3422  3422 I SocialsDiag: Instagram: https://www.instagram.com/ (page "home", visible)
+12-31 06:53:02.480  3422  3422 I SocialsDiag: videos over the page: opened 1x; under the page showing: nothing
+12-31 06:53:02.480  3422  3422 I SocialsDiag: mini player: none (opened 0)
+12-31 06:53:02.480  3422  3422 I SocialsDiag: comment translation: offered 0, translated 0, failed 0
+12-31 06:53:02.480  3422  3422 I SocialsDiag: comments sheet: opened 0, closed
+12-31 06:53:02.480  3422  3422 I SocialsDiag: sound service: off
+12-31 06:53:02.480  3422  3422 I SocialsDiag: message notifications: off, Android: allowed, keys no
+12-31 06:53:02.480  3422  3422 I SocialsDiag:   sign-up: nothing yet
+12-31 06:53:02.480  3422  3422 I SocialsDiag:   chats: not looked yet, kept 0; last tapped: none
+12-31 06:53:02.480  3422  3422 I SocialsDiag:   came in: messages 0, others 0, couldn't be opened 0
+12-31 06:53:02.480  3422  3422 I SocialsDiag: 
+12-31 06:53:02.480  3422  3422 I SocialsDiag: ==== App log (latest)
+12-31 06:53:02.480  3422  3422 I SocialsDiag: 06:51:56 video opened over the home page
+12-31 06:53:02.480  3422  3422 I SocialsDiag: 
+12-31 06:53:02.480  3422  3422 I SocialsDiag: ==== Instagram page
+12-31 06:53:02.480  3422  3422 I SocialsDiag: page: instagram / (home)
+12-31 06:53:02.480  3422  3422 I SocialsDiag: rules v53, hidden now: 1
+12-31 06:53:02.480  3422  3422 I SocialsDiag: viewport: inner 412x842, visual 412x842 scale 1.00 offset 0,0, client 412x842, dpr 2.625, scroll 0,0 of 887
+12-31 06:53:02.480  3422  3422 I SocialsDiag: meta viewport: width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, viewport-fit=cover | color-scheme: light | dark phone: false
+12-31 06:53:02.480  3422  3422 I SocialsDiag: colours: html background-color:rgba(0, 0, 0, 0); color-scheme:light | body background-color:rgb(255, 255, 255); padding-bottom:0px | page rgb(255, 255, 255) | top rgb(255, 255, 255) | bottom rgb(255, 255, 255) | bar 
+12-31 06:53:02.480  3422  3422 I SocialsDiag: at the top: main.xvbhtw8.x78zum5.xdt5ytf[role=main] < section.x78zum5.xdt5ytf.x1iyjqo2 < div.xvc5jky.xh8yej3.x10o80wk < div.html-div.xdj266r.x14z9mp < div.x78zum5.xdt5ytf.x1t2pt76
+12-31 06:53:02.480  3422  3422 I SocialsDiag: at the bottom: div.html-div.xdj266r.x14z9mp < div.html-div.xdj266r.x14z9mp < div.x1qjc9v5.x972fbf.x10w94by < div._abpb < div.xstkc06.x178q6ik | 174,798 63x44
+12-31 06:53:02.480  3422  3422 I SocialsDiag: sound and other apps: left to WebKit (no "audioSession" in the filters)
+12-31 06:53:02.480  3422  3422 I SocialsDiag: video fullscreen: told the app off, WebKit says off
+12-31 06:53:02.480  3422  3422 I SocialsDiag: videos off the screen: on: paused 0, left alone 0; videos on the page 0, playing now 0 (0 off the screen)
+12-31 06:53:02.480  3422  3422 I SocialsDiag: Hebrew/Arabic text on the right: on: 1 texts matched, none with Hebrew/Arabic; last scan 0 ms
+12-31 06:53:02.480  3422  3422 I SocialsDiag: AI slop: on; your list 0 keys, allowed 0; held 0x, blocked 0x, unblocked 0x, allowed 0x; out of the data: 0 yours, 0 community, 0 AI-labelled; covered 0x, shown anyway 0x; on the page now: 0 covers, 0 hidden
+12-31 06:53:02.480  3422  3422 I SocialsDiag:   AI label words on the page now: 0
+12-31 06:53:02.480  3422  3422 I SocialsDiag:   AI fields in the feed data: none seen; posts marked AI by their data 0
+12-31 06:53:02.480  3422  3422 I SocialsDiag: 
+12-31 06:53:02.480  3422  3422 I SocialsDiag: live connection: left alone; open now 0, closed 0, held off 0
+12-31 06:53:02.480  3422  3422 I SocialsDiag: comments sheet: on: opened 0, comment icons on the page now 0, closed by scrolling 0 (under 35% of the post showing), by a tap outside 0, page "home"
+12-31 06:53:02.480  3422  3422 I SocialsDiag: share sheet: on: opened 0, share icons in posts now 0; icons in the
+ post on the screen: Instagram
+12-31 06:53:02.480  3422  3422 I SocialsDiag: double tap to like: liked 0x; taps on videos wait 250 ms: held 0, passed on 0, dropped (double taps) 0, paused or played anyway 0
+12-31 06:53:02.480  3422  3422 I SocialsDiag: story reply: on, bar moved above the keyboard 0x, scrolled instead 0x, page put back 0x last time; keyboard now 0, last none
+12-31 06:53:02.480  3422  3422 I SocialsDiag: caption tap: on, opened 0, no "more" found 0
+12-31 06:53:02.480  3422  3422 I SocialsDiag: 
+12-31 06:53:02.480  3422  3422 I SocialsDiag: == Instagram profile pictures
+12-31 06:53:02.480  3422  3422 I SocialsDiag: hold to see it big: opened 0, bigger picture 0, failed 0, pinched 0x (most 1.0x)
+12-31 06:53:02.480  3422  3422 I SocialsDiag:   profile pictures on the screen now: 0
+12-31 06:53:02.480  3422  3422 I SocialsDiag: photo zoom: on, photos 0x, videos 0x (most 1.0x), two fingers with no photo under them 0x
+12-31 06:53:02.480  3422  3422 I SocialsDiag: 
+12-31 06:53:02.480  3422  3422 I SocialsDiag: == Instagram feed end
+12-31 06:53:02.480  3422  3422 I SocialsDiag: end: none | marker: -
+12-31 06:53:02.480  3422  3422 I SocialsDiag: made invisible on screen so far: 0, collapsed while still: 0, invisible now: 0
+12-31 06:53:02.480  3422  3422 I SocialsDiag: scroll anchoring: off (body none), guard on, blocked 0, shown again by the app 0, kept in place 0
+12-31 06:53:02.480  3422  3422 I SocialsDiag: post held in place: on, 0 times, 0 px in all | checked in 234 frames, awake, last activity 0 s ago
+12-31 06:53:02.480  3422  3422 I SocialsDiag: sound: off (muted: the app was just opened), set by the app 0 times (0 with Instagram's button)
+12-31 06:53:02.480  3422  3422 I SocialsDiag: feed data: on, no feed data seen yet
+12-31 06:53:02.480  3422  3422 I SocialsDiag: video bar: no video in view
+12-31 06:53:02.480  3422  3422 I SocialsDiag: 1 posts on the page:
+12-31 06:53:02.480  3422  3422 I SocialsDiag:   0 shown 0,40 412x708  [no picture yet]
