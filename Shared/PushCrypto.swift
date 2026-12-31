@@ -71,6 +71,19 @@ enum PushStore {
 
     static func remove(_ account: String) { SecItemDelete(query(account) as CFDictionary) }
 
+    /// Removes what begins with `prefix` and is older than that.
+    static func tidy(_ prefix: String, olderThan seconds: Double) {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                kSecReturnAttributes as String: true, kSecMatchLimit as String: kSecMatchLimitAll]
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let all = out as? [[String: Any]] else { return }
+        for item in all {
+            guard let account = item[kSecAttrAccount as String] as? String, account.hasPrefix(prefix),
+                  let at = item[kSecAttrModificationDate as String] as? Date, Date().timeIntervalSince(at) > seconds else { continue }
+            remove(account)
+        }
+    }
+
     /// Everything here: the keys, the chats, the pictures, the log.
     static func wipe() {
         SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service] as CFDictionary)
@@ -124,13 +137,21 @@ enum PushCrypto {
 
     /// "aesgcm" (draft-ietf-webpush-encryption-04): salt and sender's key in headers, padding in front.
     static func openDraft(_ body: Data, salt: Data, sender: Data, keys: PushKeys) throws -> Data {
+        let (key, nonce) = try draftKeys(salt: salt, sender: sender, keys: keys)
+        return try unpad(try decrypt(body, key: key, nonce: nonce))
+    }
+
+    private static func draftKeys(salt: Data, sender: Data, keys: PushKeys) throws -> (key: Data, nonce: Data) {
         let (shared, mine) = try agree(sender, keys)
         let one = Data([1]), length = Data([0, 65])
         let prk = hmac(salt, hmac(hmac(keys.auth, shared), join(label("Content-Encoding: auth"), one)))
         let context = join(label("P-256"), length, mine, length, sender)
         let key = hmac(prk, join(label("Content-Encoding: aesgcm"), context, one)).prefix(16)
         let nonce = hmac(prk, join(label("Content-Encoding: nonce"), context, one)).prefix(12)
-        let plain = try decrypt(body, key: key, nonce: nonce)
+        return (Data(key), Data(nonce))
+    }
+
+    private static func unpad(_ plain: Data) throws -> Data {
         guard plain.count >= 2 else { throw Problem.badPadding }
         let padding = Int(plain[0]) << 8 | Int(plain[1])
         guard plain.count >= 2 + padding else { throw Problem.badPadding }
@@ -138,7 +159,14 @@ enum PushCrypto {
     }
 
     /// "aes128gcm" (RFC 8188 and 8291): salt and sender's key at the start of the body, padding behind.
-    static func openStandard(_ whole: Data, keys: PushKeys) throws -> Data {
+    static func openStandard(_ body: Data, keys: PushKeys) throws -> Data {
+        let (key, nonce, start) = try standardKeys(body, keys)
+        let plain = try decrypt(Data(body.dropFirst(start)), key: key, nonce: nonce)
+        guard let end = plain.lastIndex(where: { $0 != 0 }), plain[end] == 2 else { throw Problem.badPadding }
+        return Data(plain[0..<end])
+    }
+
+    private static func standardKeys(_ whole: Data, _ keys: PushKeys) throws -> (key: Data, nonce: Data, start: Int) {
         let body = Data(whole)
         guard body.count > 21 else { throw Problem.badHeaders }
         let salt = Data(body[0..<16])
@@ -151,9 +179,54 @@ enum PushCrypto {
         let prk = hmac(salt, secret)
         let key = hmac(prk, join(label("Content-Encoding: aes128gcm"), one)).prefix(16)
         let nonce = hmac(prk, join(label("Content-Encoding: nonce"), one)).prefix(12)
-        let plain = try decrypt(Data(body[(21 + length)...]), key: key, nonce: nonce)
-        guard let end = plain.lastIndex(where: { $0 != 0 }), plain[end] == 2 else { throw Problem.badPadding }
-        return Data(plain[0..<end])
+        return (Data(key), Data(nonce), 21 + length)
+    }
+
+    /// The beginning of a message whose end hasn't come (PushHalf). Its encryption adds a stream of bytes to
+    /// the text, so any part of it can be read alone; only that nobody changed it can't be checked then.
+    static func openFront(_ w: [String: Any], keys: PushKeys?) throws -> Data {
+        guard let keys else { throw Problem.noKeys }
+        guard let body = (w["b"] as? String).flatMap({ Data(base64Encoded: $0) }) else { throw Problem.badHeaders }
+        switch w["e"] as? String ?? "" {
+        case "aesgcm":
+            guard let salt = (w["s"] as? String).flatMap(base64url), let sender = (w["k"] as? String).flatMap(base64url) else {
+                throw Problem.badHeaders
+            }
+            let (key, nonce) = try draftKeys(salt: salt, sender: sender, keys: keys)
+            return try unpad(try unlock(body, key: key, nonce: nonce))
+        case "aes128gcm":
+            let (key, nonce, start) = try standardKeys(body, keys)
+            return try unlock(Data(body.dropFirst(start)), key: key, nonce: nonce)
+        case let other:
+            throw Problem.unknownEncoding(other)
+        }
+    }
+
+    /// The stream is what zeros become when they're encrypted.
+    private static func unlock(_ body: Data, key: Data, nonce: Data) throws -> Data {
+        let zeros = try AES.GCM.seal(Data(count: body.count), using: SymmetricKey(data: key), nonce: AES.GCM.Nonce(data: nonce))
+        return Data(zip(body, zeros.ciphertext).map { $0 ^ $1 })
+    }
+
+    /// JSON that breaks off somewhere, closed after the last part that's whole.
+    static func mend(_ cut: Data) -> Data {
+        var open: [UInt8] = [], closing: [UInt8] = []
+        var end = 0, quoted = false, escaped = false
+        for (i, c) in cut.enumerated() {
+            if quoted {
+                if escaped { escaped = false } else if c == UInt8(ascii: "\\") { escaped = true } else if c == UInt8(ascii: "\"") { quoted = false }
+                continue
+            }
+            switch c {
+            case UInt8(ascii: "\""): quoted = true
+            case UInt8(ascii: "{"): open.append(UInt8(ascii: "}")); (end, closing) = (i + 1, open)
+            case UInt8(ascii: "["): open.append(UInt8(ascii: "]")); (end, closing) = (i + 1, open)
+            case UInt8(ascii: "}"), UInt8(ascii: "]"): _ = open.popLast(); (end, closing) = (i + 1, open)
+            case UInt8(ascii: ","): (end, closing) = (i, open)
+            default: break
+            }
+        }
+        return Data(cut.prefix(end)) + Data(closing.reversed())
     }
 
     private static func agree(_ sender: Data, _ keys: PushKeys) throws -> (shared: Data, mine: Data) {
@@ -194,6 +267,58 @@ enum PushCrypto {
     }
 }
 
+/// Half of a message that's too long for one notification (relay/worker.js, `notifications`). Its end comes
+/// first, without a sound; its beginning comes second, with one, and takes the first one's place on the
+/// screen. The end waits for it in the keychain, still encrypted. Should the end be missing (Apple keeps
+/// only the last one for a phone that's offline), the beginning is shown by itself.
+struct PushHalf {
+    let id: String
+    let front: Bool
+    let w: [String: Any]
+
+    init?(_ w: [String: Any]) {
+        guard let id = w["id"] as? String, id.range(of: #"^[0-9a-z]{8,64}$"#, options: .regularExpression) != nil,
+              let n = w["n"] as? Int, n == 1 || n == 2, w["b"] is String else { return nil }
+        self.id = id
+        self.front = n == 1
+        self.w = w
+    }
+
+    /// The whole message, as if it had come in one.
+    func joined(with other: String) -> [String: Any] {
+        var whole = w
+        let mine = w["b"] as? String ?? ""
+        whole["b"] = front ? mine + other : other + mine
+        return whole
+    }
+
+    private static let prefix = "half-"
+    private func account(front: Bool) -> String { Self.prefix + id + (front ? "-1" : "-2") }
+
+    private func meet() -> [String: Any]? {
+        guard let other = PushStore.read(account(front: !front)) else { return nil }
+        PushStore.remove(account(front: true))
+        PushStore.remove(account(front: false))
+        return joined(with: String(decoding: other, as: UTF8.self))
+    }
+
+    /// The whole message if the other half is here. The beginning waits a few seconds for the end. It's kept
+    /// itself only when it has to be shown alone: an end that comes later still finds it, and puts it right.
+    func whole(waiting seconds: Double) async -> [String: Any]? {
+        PushStore.tidy(Self.prefix, olderThan: 2 * 24 * 60 * 60)
+        if front {
+            let start = Date()
+            while true {
+                if let whole = meet() { return whole }
+                if Date().timeIntervalSince(start) >= seconds { break }
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+        }
+        PushStore.write(account(front: front), Data((w["b"] as? String ?? "").utf8))
+        return meet()
+    }
+}
+
 /// An opened notification: what to show, and what a tap opens.
 struct PushNote: Equatable {
     var isMessage: Bool
@@ -215,6 +340,14 @@ struct PushNote: Equatable {
     var shape: String
 
     static let site = "https://www.instagram.com"
+
+    /// From the beginning of a message alone: nil if it doesn't get as far as the text.
+    init?(front: Data) {
+        let mended = PushCrypto.mend(front)
+        guard let object = (try? JSONSerialization.jsonObject(with: mended)) as? [String: Any],
+              (object["message"] as? String)?.isEmpty == false else { return nil }
+        self.init(mended)
+    }
 
     init?(_ data: Data) {
         guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
@@ -260,12 +393,17 @@ struct PushNote: Equatable {
                 under = title
             }
         }
+        // "maya_c sent an attachment.", which has no colon: "maya_c", "Sent an attachment."
+        if isMessage, !chat.isEmpty, !parts.own, under == nil, let (who, what) = Self.sent(body, chat: title) {
+            words = what
+            if who == title { body = what } else { sender = who; under = title }
+        }
         picture = [text(object["ppu"]), params["a"] ?? ""].first { $0.hasPrefix("https://") } ?? ""
         hint = ChatHint(links: numbers, number: params["f"] ?? "", user: params["s"] ?? params["u"] ?? "",
                         names: isMessage ? [title, group ? "" : sender].filter { !$0.isEmpty && $0 != "Instagram" } : [], group: group)
 
         let found = params.keys.sorted().map { "\($0)=\(Self.mask(params[$0] ?? ""))" }.joined(separator: " ")
-        shape = "\(isMessage ? "message" : "other"): type \(type.isEmpty ? "-" : String(type.prefix(40))), href \(href.isEmpty ? "-" : Self.maskPath(href)), "
+        shape = "\(isMessage ? "message" : "other"), \(data.count) bytes: type \(type.isEmpty ? "-" : String(type.prefix(40))), href \(href.isEmpty ? "-" : Self.maskPath(href)), "
             + "t \(chat.count) chars\(!chat.isEmpty && message.hasPrefix(chat) ? " (starts the text)" : ""), n \(Self.mask(id)), "
             + "\(group ? "group, " : "")picture \(picture.isEmpty ? "no" : Faces.allowed(picture) == nil ? "elsewhere" : "yes"), chat numbers \(hint.links.count), "
             + "text \(message.count) chars\(message.contains(": ") ? " with a colon" : ""), keys \(object.keys.sorted().joined(separator: ",")), params \(found.isEmpty ? "-" : found)"
@@ -288,6 +426,16 @@ struct PushNote: Equatable {
             if !who.isEmpty, who.count <= 60, !who.contains("\n") { return (String(who), String(text[colon.upperBound...]), true) }
         }
         return ("Instagram", text, true)
+    }
+
+    /// What Instagram writes for something without a text of its own: "maya_c sent an attachment."
+    static func sent(_ text: String, chat: String) -> (who: String, what: String)? {
+        let things = "attachment|photo|video|voice message|message|post|reel|story|link|gif|sticker"
+        guard let what = text.range(of: "sent (you )?(an? |[0-9]+ )(\(things))s?\\.?$", options: [.regularExpression, .caseInsensitive]),
+              what.lowerBound > text.startIndex else { return nil }
+        let who = String(text[..<what.lowerBound].dropLast())
+        guard text[text.index(before: what.lowerBound)] == " ", who == chat || (looksLikeName(who) && text.hasSuffix(".")) else { return nil }
+        return (who, "S" + String(text[what].dropFirst()))
     }
 
     /// Instagram's user names: letters, digits, dots and underscores.

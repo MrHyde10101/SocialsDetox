@@ -14,7 +14,8 @@ enum Value: Codable {
     var any: Any { switch self { case .number(let n): return n; case .text(let s): return s } }
 }
 struct RFC: Codable { let secret, auth, `public`, text: String; let w: [String: Value] }
-struct Vectors: Codable { let secret, auth, `public`: String; let cases: [Case]; let rfc: RFC }
+struct Long: Codable { let name, text: String; let halves: [[String: Value]] }
+struct Vectors: Codable { let secret, auth, `public`: String; let cases: [Case]; let long: [Long]; let rfc: RFC }
 
 var passed = 0, failures = 0
 func check(_ ok: Bool, _ name: String) {
@@ -86,6 +87,39 @@ check(real?.isMessage == true && real?.sender == "maya_c" && real?.words == "are
 check(real?.hint.links == ["340282366841710300949128123456789012345"] && real?.hint.user == "10000000077", "its chat and its sender, not you")
 check(real?.hint.numbers == ["104500000000001", "340282366841710300949128123456789012345"], "the numbers to try")
 check(real?.picture.hasPrefix("https://scontent-x.cdninstagram.com/") == true && real?.shape.contains("picture yes, chat numbers 1") == true, "her picture: \(real?.shape ?? "")")
+
+// too long for one notification: the relay's two halves, the end first
+for c in vectors.long {
+    let halves = c.halves.map { $0.mapValues(\.any) }, parts = halves.compactMap { PushHalf($0) }
+    check(parts.count == 2 && !parts[0].front && parts[1].front && parts[0].id == parts[1].id, "\(c.name): two halves of one message")
+    guard parts.count == 2 else { continue }
+    let (end, front) = (parts[0], parts[1])
+    for (which, whole) in [("the beginning last", front.joined(with: end.w["b"] as! String)), ("the end last", end.joined(with: front.w["b"] as! String))] {
+        check((try? PushCrypto.open(whole, keys: phone)).map { String(decoding: $0, as: UTF8.self) } == c.text, "\(c.name): put together, \(which)")
+    }
+    check((try? PushCrypto.open(front.w, keys: phone)) == nil && (try? PushCrypto.open(end.w, keys: phone)) == nil, "\(c.name): neither is taken for the whole")
+    let alone = try PushCrypto.openFront(front.w, keys: phone)
+    check(alone.count > 2500 && Data(c.text.utf8).starts(with: alone), "\(c.name): the beginning alone, \(alone.count) bytes")
+    let some = PushNote(front: alone), all = PushNote(Data(c.text.utf8))
+    check(some?.isMessage == true && some?.sender == "maya_c" && some?.words == "Sent an attachment." && some?.picture.hasPrefix("https://scontent-x.cdninstagram.com/") == true, "\(c.name): who and what from the beginning")
+    check(all?.sender == "maya_c" && all?.words == "Sent an attachment." && all?.title == "maya_c" && all?.body == "Sent an attachment." && all?.under == nil && all?.hint.user == "10000000077", "\(c.name): who and what from the whole")
+}
+check(vectors.cases.allSatisfy { PushHalf($0.w.mapValues(\.any)) == nil }, "a whole one isn't a half")
+check(PushHalf(["id": "../../x", "n": 1, "b": ""]) == nil && PushHalf(["id": "0123456789abcdef", "n": 3, "b": ""]) == nil, "nor is anything else")
+func mended(_ cut: String) -> String { String(decoding: PushCrypto.mend(Data(cut.utf8)), as: UTF8.self) }
+let sample = #"{"a":"x, \"y\" }","b":[1,{"c":"\\"}],"d":{"e":"f","g":2}}"#
+check(mended(sample) == sample, "whole JSON stays as it is")
+check(mended(#"{"a":"x, \"y"#) == "{}" && mended(#"{"a":"x","b":[1,{"c":"d"#) == #"{"a":"x","b":[1,{}]}"# && mended(#"{"a":"x","b":{"c":"d","e"#) == #"{"a":"x","b":{"c":"d"}}"#, "broken off JSON is closed")
+check((1...sample.utf8.count).allSatisfy { (try? JSONSerialization.jsonObject(with: PushCrypto.mend(Data(sample.utf8.prefix($0))))) != nil }, "wherever it breaks off")
+check(PushNote(front: Data(#"{"type":"direct_v2_text","message":"hi the"#.utf8)) == nil, "no text yet: nothing to show")
+
+// something without a text of its own
+let sentIn = note(#"{"type":"direct_v2_xma","message":"maya_c sent an attachment.","t":"Trip","params":{"aud_gn":"Trip","f":"99"}}"#)
+check(sentIn?.sender == "maya_c" && sentIn?.words == "Sent an attachment." && sentIn?.under == "Trip" && sentIn?.body == "maya_c sent an attachment.", "an attachment in a group")
+let spaced = note(#"{"type":"direct_v2_media","message":"Maya Cohen sent 3 photos.","t":"Maya Cohen","params":{"f":"99"}}"#)
+check(spaced?.sender == "Maya Cohen" && spaced?.words == "Sent 3 photos." && spaced?.under == nil, "photos from a full name")
+let story = note(#"{"type":"direct_v2_text","message":"my mom sent an attachment to the bank","t":"maya_c","params":{"f":"99"}}"#)
+check(story?.sender == "maya_c" && story?.words == "my mom sent an attachment to the bank", "a sentence of her own stays")
 
 let maya = Chat.Person(id: "77", name: "maya_c", full: "Maya Cohen"), leo = Chat.Person(id: "78", name: "leo", full: "Leo")
 let chats = [Chat(ids: ["900001", "340282366841710300949128"], title: "Trip", group: true, people: [maya, leo]),

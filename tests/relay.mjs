@@ -22,7 +22,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const pair = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
 const p8 = pair.privateKey.export({ type: 'pkcs8', format: 'pem' });
 const seen = [];
-let expireOnce = false, busy = 0, badKey = false;
+let expireOnce = false, busy = 0, badKey = false, refuse = null;
 const apple = http.createServer((req, res) => {
   const chunks = [];
   req.on('data', (c) => chunks.push(c)).on('end', () => {
@@ -36,7 +36,7 @@ const apple = http.createServer((req, res) => {
     const say = (status, reason) => { res.writeHead(status); res.end(reason ? JSON.stringify({ reason }) : ''); };
     if (!good) return say(403, 'InvalidProviderToken');
     if (expireOnce) { expireOnce = false; return say(403, 'ExpiredProviderToken'); }
-    if (busy > 0) { busy--; return say(503, 'ServiceUnavailable'); }
+    if (busy > 0 || (refuse && refuse(body))) { busy = Math.max(0, busy - 1); return say(503, 'ServiceUnavailable'); }
     if (body.length > 4096) return say(413, 'PayloadTooLarge');
     if (token.startsWith('0')) return say(400, 'BadDeviceToken');
     if (token.startsWith('1')) return say(410, 'Unregistered');
@@ -157,19 +157,50 @@ const long = await arrives('x'.repeat(2600)); sizes.add(long.body.length);
 check(open(JSON.parse(long.body).w) === 'x'.repeat(2600), 'a long one fits');
 const short = await arrives('y', { ttl: 90000 }); sizes.add(short.body.length);
 check(sizes.size === 1 && sizes.has(4000), 'each the same size', [...sizes].join());
+// too long for one: two halves, the end first and without a sound, the beginning in its place
+for (const encoding of ['aesgcm', 'aes128gcm']) {
+  const text = 'maya'.repeat(975), n = alerts().length;
+  check(await send(text, { encoding }) === 201 && await until(() => alerts().length >= n + 2), `${encoding}, long: comes in two`, String(alerts().length - n));
+  await wait(300);
+  const two = alerts().slice(n), [end, front] = two.map((s) => JSON.parse(s.body));
+  check(two.length === 2 && end.w.n === 2 && front.w.n === 1 && end.w.id === front.w.id && /^[0-9a-f]{16}$/.test(end.w.id), `${encoding}, long: the end, then the beginning`);
+  check(two.every((s) => s.headers['apns-collapse-id'] === end.w.id && s.headers['apns-push-type'] === 'alert' && s.body.length === 4000), `${encoding}, long: the second takes the first one's place, both as big as any other`);
+  check(!end.aps.sound && end.aps['interruption-level'] === 'passive' && front.aps.sound === 'default' && !front.aps['interruption-level'] && [end, front].every((p) => p.aps['mutable-content'] === 1), `${encoding}, long: one sound`);
+  check(front.w.b.length % 4 === 0 && front.w.b.length > end.w.b.length && open({ ...front.w, b: front.w.b + end.w.b }) === text, `${encoding}, long: the phone can open it`);
+}
+check(alerts().filter((s) => !JSON.parse(s.body).w.id).every((s) => !('apns-collapse-id' in s.headers)), 'the others take no place but their own');
 const keeps = alerts().map((s) => Math.round((Number(s.headers['apns-expiration']) - s.at / 1000) / 100));
 check(new Set(keeps).size === 1 && keeps[0] === 864, 'each kept a day', [...new Set(keeps)].join());
 check(new Set(seen.map((s) => s.jwt)).size === 1, 'the signature is reused');
 if (!real) {
-  const big = await arrives('x'.repeat(3900)); check(JSON.parse(big.body).w.x === 'too big' && big.body.length === 4000, 'too long for Apple: still a notification');
+  const big = await arrives('x'.repeat(6500)); check(JSON.parse(big.body).w.x === 'too big' && big.body.length === 4000, 'longer than Mozilla lets through: still a notification');
   const none = await arrives(null); check(JSON.parse(none.body).w.x === 'empty', 'an empty one');
   check(await until(() => mozilla.pending.length === 0), 'Mozilla is told they arrived');
   let before = seen.length; expireOnce = true; await arrives('hi');
   check(seen.length === before + 2 && seen.at(-1).jwt !== seen.at(-2).jwt, 'a signature Apple finds too old is made again');
   before = seen.length; busy = 2; await arrives('hi'); await until(() => seen.length === before + 3); check(seen.length === before + 3, 'Apple busy: tried again');
   await until(() => mozilla.pending.length === 0);
+  // the vectors' halves (tests/push) are what this relay makes
+  for (const c of v.long) {
+    const note = { messageType: 'notification', channelID: 'c', version: 'v' + Math.random(), ttl: 60, data: Buffer.from(c.w.b, 'base64').toString('base64url'),
+      headers: c.w.e === 'aesgcm' ? { encoding: c.w.e, encryption: `salt=${c.w.s}`, crypto_key: `dh=${c.w.k};p256ecdsa=x` } : { encoding: c.w.e } };
+    const n = alerts().length; mozilla.pending.push(note);
+    for (const ws of mozilla.sockets) ws.send(JSON.stringify(note));
+    await until(() => alerts().length >= n + 2);
+    check(JSON.stringify(alerts().slice(n).map((s) => JSON.parse(s.body).w)) === JSON.stringify(c.halves), `${c.name}: the phone is tested with these`);
+  }
+  // Apple goes down after the first half: both come again
+  await until(() => mozilla.pending.length === 0);
+  refuse = (body) => JSON.parse(body).w.n === 1;
+  let at = alerts().length; await send('z'.repeat(3500));
+  check(await until(() => alerts().length === at + 4) && (await wait(1500), mozilla.pending.length === 1), 'Apple down after the first half: Mozilla is not told it arrived', String(alerts().length - at));
+  refuse = null; at = alerts().length;
+  for (const ws of mozilla.sockets) ws.terminate(); await wait(200); await signUp(phone);
+  check(await until(() => mozilla.pending.length === 0 && alerts().length === at + 2), 'and both come again', String(alerts().length - at));
+  const [z2, z1] = alerts().slice(-2).map((s) => JSON.parse(s.body).w);
+  check(z2.id === z1.id && z1.id === JSON.parse(alerts().at(-3).body).w.id && open({ ...z1, b: z1.b + z2.b }) === 'z'.repeat(3500), 'as the same notification');
   // the connection drops: back by itself, the same address, and what came meanwhile arrives
-  const hellos = mozilla.hellos; check(hellos === 1, 'one connection', String(hellos));
+  const hellos = mozilla.hellos; check(hellos === 2, 'one connection at a time', String(hellos));
   for (const ws of mozilla.sockets) ws.terminate();
   await wait(200); let n = alerts().length; busy = 3; await send('later');
   check(await until(() => mozilla.hellos === hellos + 1, 60000), 'connects again by itself');

@@ -7,7 +7,8 @@
 //
 // It knows and keeps as little as it can:
 //  - a message is encrypted for the phone, by Instagram; the relay never gets the phone's keys, can't read
-//    it and doesn't keep it. Apple gets every one at the same size, with a text that doesn't say from where;
+//    it and doesn't keep it. Apple gets every one at the same size, with a text that doesn't say from where
+//    (one too long for Apple goes in two halves, which the phone puts together);
 //  - kept: the phone's token at Apple, and the id, channel and address at Mozilla (and whose messages are
 //    let in there: Instagram's public key). No counts, no times, no log;
 //  - it answers only Socials (`x-socials`, a word made from the Apple key: ci/relay.py puts it in the app
@@ -56,17 +57,34 @@ function field(header, name) {
   return "";
 }
 
-/** What Apple gets: a text for if the phone can't read the message, the message as it came, and filling. */
-function notification({ encoding, encryption, cryptoKey }, bytes) {
+/**
+ * What Apple gets: a text for if the phone can't read the message, the message as it came, and filling.
+ * A long one (Instagram's may be 4096 bytes, of which 2874 fit) goes in two: first its end (`n` 2), without a
+ * sound, then its beginning (`n` 1), as long as it can be. Both have the same `id`, by which iOS shows the
+ * second in place of the first; the phone has put them together by then (Shared/PushCrypto.swift, PushHalf).
+ */
+async function notifications({ encoding, encryption, cryptoKey }, bytes) {
   const e = (encoding || "").trim().toLowerCase();
-  const pack = (w) => {
-    const all = { aps: { alert: { title: "Socials", body: "New notification" }, sound: "default", "mutable-content": 1 }, w: { v: 1, ...w }, p: "" };
-    all.p = "0".repeat(Math.max(0, SIZE - utf8(JSON.stringify(all)).length));
+  const bare = (w, quiet) => ({
+    aps: { alert: { title: "Socials", body: "New notification" }, ...(quiet ? { "interruption-level": "passive" } : { sound: "default" }), "mutable-content": 1 },
+    w: { v: 1, ...w }, p: "",
+  });
+  const length = (all) => utf8(JSON.stringify(all)).length;
+  const pack = (w, quiet = false) => {
+    const all = bare(w, quiet);
+    all.p = "0".repeat(Math.max(0, SIZE - length(all)));
     return JSON.stringify(all);
   };
-  if (!bytes.length) return pack({ x: "empty" });
-  const full = pack({ e, b: b64(bytes), ...(e === "aesgcm" ? { s: field(encryption, "salt"), k: field(cryptoKey, "dh") } : {}) });
-  return utf8(full).length <= MAX_APNS ? full : pack({ x: "too big" });
+  if (!bytes.length) return { payloads: [pack({ x: "empty" })] };
+  const head = { e, ...(e === "aesgcm" ? { s: field(encryption, "salt"), k: field(cryptoKey, "dh") } : {}) }, b = b64(bytes);
+  const one = pack({ ...head, b });
+  if (utf8(one).length <= MAX_APNS) return { payloads: [one] };
+  // the same id if Mozilla sends the message once more
+  const id = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)).subarray(0, 8), (x) => x.toString(16).padStart(2, "0")).join("");
+  const half = (n, b) => [{ ...head, id, n, b }, n === 2];
+  const cut = Math.floor((SIZE - length(bare(...half(1, "")))) / 4) * 4;   // (four characters are three whole bytes)
+  const two = [half(2, b.slice(cut)), half(1, b.slice(0, cut))].map((w) => pack(...w));
+  return two.every((p) => utf8(p).length <= MAX_APNS) ? { payloads: two, id } : { payloads: [pack({ x: "too big" })] };
 }
 
 async function send(env, token, payload, headers) {
@@ -81,14 +99,15 @@ async function send(env, token, payload, headers) {
   return { status: response.status, reason };
 }
 
-/** Has Apple deliver it, trying again when Apple is busy or finds the signature too old. */
-async function deliver(env, token, payload, silent = false) {
+/** Has Apple deliver it, trying again when Apple is busy or finds the signature too old. `id`: see notifications. */
+async function deliver(env, token, payload, { silent = false, id = "" } = {}) {
   const headers = {
     "apns-topic": env.TOPIC,
     "apns-push-type": silent ? "background" : "alert",
     "apns-priority": silent ? "5" : "10",
     "apns-expiration": String(Math.floor(Date.now() / 1000) + KEEP),
     "content-type": "application/json",
+    ...(id ? { "apns-collapse-id": id } : {}),
   };
   let result = { status: 0, reason: "" };
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -174,7 +193,7 @@ export class Listener {
     if (!phone || phone.token !== token || phone.key !== key) {
       if (!phone || phone.token !== token) {
         // a phone that has Socials: Apple knows its token (a silent notification, which shows nothing)
-        const result = await deliver(this.env, token, JSON.stringify({ aps: { "content-available": 1 } }), true);
+        const result = await deliver(this.env, token, JSON.stringify({ aps: { "content-available": 1 } }), { silent: true });
         if (result.status !== 200) return answer(gone(result) ? 410 : 503, { apple: result.status, reason: result.reason });
       }
       await this.forget();
@@ -260,9 +279,12 @@ export class Listener {
     } else if (said.messageType === "notification") {
       const h = said.headers || {};
       const bytes = said.data ? Uint8Array.from(atob(said.data.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)) : new Uint8Array();
-      const result = await deliver(this.env, phone.token, notification({ encoding: h.encoding || h.content_encoding, encryption: h.encryption, cryptoKey: h.crypto_key }, bytes));
-      if (gone(result)) return this.forget();
-      if (passing(result)) return;      // not acknowledged: Mozilla sends it again on the next connection
+      const { payloads, id } = await notifications({ encoding: h.encoding || h.content_encoding, encryption: h.encryption, cryptoKey: h.crypto_key }, bytes);
+      for (const payload of payloads) {
+        const result = await deliver(this.env, phone.token, payload, { id });
+        if (gone(result)) return this.forget();
+        if (passing(result)) return;    // not acknowledged: Mozilla sends it again on the next connection
+      }
       line.ws.send(JSON.stringify({ messageType: "ack", updates: [{ channelID: said.channelID, version: said.version, code: 100 }] }));
     }
   }

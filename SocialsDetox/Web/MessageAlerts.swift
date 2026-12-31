@@ -124,8 +124,9 @@ final class MessageAlerts {
         guard store?.prefs.messageAlerts == true, !working, !turningOn else { return }
         let due = lastTry.map { Date().timeIntervalSince($0) >= 60 } ?? true
         Task {
-            if due { _ = await register(why, force: false) }
+            // the chats and pictures first: where the relay can't be reached, asking it takes 25 seconds
             if lastLook.map({ Date().timeIntervalSince($0) >= 600 }) ?? true { _ = await look(why) }
+            if due { _ = await register(why, force: false) }
         }
     }
 

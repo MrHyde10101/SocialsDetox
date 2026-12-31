@@ -96,6 +96,8 @@ extension PushCenter: UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                             withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         let content = notification.request.content
+        // half of a long message (PushHalf): the other half, right behind it, shows the whole
+        if content.userInfo["half"] as? Bool == true { completionHandler([]); return }
         let quiet = content.userInfo["message"] as? Bool == false, own = content.userInfo["own"] as? Bool == true
         let body = content.body
         Task { @MainActor in completionHandler(PushCenter.shared.present(body: body, quiet: quiet, own: own)) }
