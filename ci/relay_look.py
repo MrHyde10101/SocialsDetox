@@ -4,9 +4,11 @@
 Times, counts and results only: the phone's token is part of the address, so no address is printed.
 """
 import datetime
+import hashlib
 import json
 import os
 import sys
+import urllib.request
 
 sys.path.insert(0, os.path.dirname(__file__))
 import relay  # noqa: E402
@@ -33,6 +35,18 @@ def main():
         for row in sorted(rows, key=lambda x: x["dimensions"]["datetime"]):
             s = row["sum"]
             print(f"  {row['dimensions']['datetime']} {row['dimensions']['status']}: {s['requests']} calls, {s['subrequests']} to Apple, {s['errors']} errors")
+
+    # the listener (Mozilla's push service): whether it's connected and how many came in
+    key = relay.clean_key(os.environ.get("APNS_KEY_P8", ""))
+    if not key:
+        return
+    url = json.load(open(os.path.join(os.path.dirname(__file__), "..", "filters", "filters.json"), encoding="utf-8"))["instagram"]["push"]["relay"]
+    req = urllib.request.Request(url + "/listen", headers={"User-Agent": "socials-ci", "x-look": hashlib.sha256(("look " + key).encode()).hexdigest()})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            print("listener:", json.dumps(json.load(r)["phones"]) if r.status == 200 else r.status)
+    except OSError as e:
+        print("listener:", e)
 
 
 if __name__ == "__main__":

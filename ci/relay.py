@@ -24,6 +24,7 @@ NAME = "socials-relay"
 TEAM_ID = os.environ.get("TEAM_ID", "MAYMH8P9BH")
 TOPIC = os.environ.get("BUNDLE_ID", "com.yali.SocialsDetox")
 COMPATIBILITY = "2026-12-01"
+MIGRATION = "v1"
 
 
 def say(msg):
@@ -118,8 +119,14 @@ def upload(token, acc, key, key_id):
             {"type": "secret_text", "name": "APNS_KEY_ID", "text": key_id},
             {"type": "plain_text", "name": "TEAM_ID", "text": TEAM_ID},
             {"type": "plain_text", "name": "TOPIC", "text": TOPIC},
+            {"type": "durable_object_namespace", "name": "LISTENER", "class_name": "Listener"},
         ],
     }
+    # the class that keeps the connection to Mozilla has to be announced once ("migration")
+    st, r = call(token, "GET", f"/accounts/{acc}/workers/scripts")
+    tag = next((s.get("migration_tag") for s in r.get("result") or [] if s.get("id") == NAME), None)
+    if tag != MIGRATION:
+        meta["migrations"] = {"new_tag": MIGRATION, "new_sqlite_classes": ["Listener"], **({"old_tag": tag} if tag else {})}
     line = uuid.uuid4().hex
     parts = [
         ('name="metadata"; filename="metadata.json"', "application/json", json.dumps(meta).encode()),
@@ -175,6 +182,26 @@ def try_out(url):
     die(f"the relay doesn't work yet ({last}): run this workflow again in a few minutes")
 
 
+def try_listener(url):
+    """The part that listens at Mozilla is there: for a made-up phone it must say no, after asking Apple."""
+    status = None
+    for attempt in range(6):
+        if attempt:
+            time.sleep(float(os.environ.get("RELAY_WAIT", "10")))
+        try:
+            req = urllib.request.Request(url + "/listen/" + "0" * 64, data=b"", method="POST", headers={"User-Agent": "socials-ci"})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                status = r.status
+        except urllib.error.HTTPError as e:
+            status = e.code
+        except OSError as e:
+            status = type(e).__name__
+        if status == 410:
+            say("tried it: the listener answers")
+            return
+    die(f"the listener doesn't work (HTTP {status})")
+
+
 def tell_app(path, url):
     """Puts the address in the filters (instagram.push.relay), which the app reads by itself."""
     text = open(path, encoding="utf-8").read()
@@ -213,6 +240,7 @@ def main(path):
     upload(token, acc, key, key_id)
     url = os.environ.get("RELAY_URL") or f"https://{NAME}.{name}.workers.dev"
     try_out(url)
+    try_listener(url)
     print("changed" if tell_app(path, url) else "unchanged")
 
 

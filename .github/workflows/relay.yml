@@ -6,7 +6,7 @@ name: Relay
 on:
   push:
     branches: [main]
-    paths: ["relay/**", "ci/relay.py", ".github/workflows/relay.yml"]
+    paths: ["relay/**", "ci/relay.py", "tests/relay.mjs", ".github/workflows/relay.yml"]
   workflow_dispatch:
 
 permissions:
@@ -19,9 +19,17 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+
+      # with Mozilla's real push service, which can't be reached from everywhere
+      - name: Test it
+        run: |
+          mkdir -p "$RUNNER_TEMP/pt" && cd "$RUNNER_TEMP/pt"
+          npm install --silent --no-audit --no-fund wrangler@4 web-push http_ece ws
+          cd "$GITHUB_WORKSPACE"
+          REAL_MOZILLA=1 NODE_MODULES="$RUNNER_TEMP/pt/node_modules" timeout 300 node tests/relay.mjs
 
       - name: Put the relay online
         id: run

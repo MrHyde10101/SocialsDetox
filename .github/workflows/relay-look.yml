@@ -26,6 +26,7 @@ jobs:
       - name: Counts
         env:
           HOURS: ${{ inputs.hours }}
+          APNS_KEY_P8: ${{ secrets.APNS_KEY_P8 }}
         run: python3 ci/relay_look.py
       - name: Watch
         if: inputs.minutes != '0'
@@ -35,8 +36,8 @@ jobs:
           echo "watching from $(date -u +%H:%M:%S)"
           (timeout "$((MINUTES * 60))" npx --yes wrangler@4 tail socials-relay --format json 2>tail.err || true) \
             | jq --unbuffered -c '{at: (.eventTimestamp / 1000 | todate), outcome, method: .event.request.method,
-                kind: (if (.event.request.url | test("/to/0{64}$")) then "test" elif (.event.request.url | test("/to/")) then "notification" else "front page" end),
+                kind: (if (.event.request.url // "" | test("0{64}$")) then "test" elif (.event.request.url // "" | test("/to/")) then "notification" elif (.event.request.url // "" | test("/listen")) then "listener" elif .event.request == null then "listener, by itself" else "front page" end),
                 answer: .event.response.status, asn: .event.request.cf.asOrganization, encoding: .event.request.headers["content-encoding"],
                 size: .event.request.headers["content-length"], said: [.logs[].message[]]}'
-          sed 's#/to/[0-9a-f]*#/to/<token>#g' tail.err | tail -5
+          sed -E 's#/(to|listen)/[0-9a-f]*#/\1/<token>#g' tail.err | tail -5
           echo "stopped at $(date -u +%H:%M:%S)"
