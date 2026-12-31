@@ -1,5 +1,5 @@
-// Build 671: YouTube's past searches get the fill-in arrow (Yali, Dec 20: the × "hides these
-// fill-in arrows"). With "searchFill" in the filters the page is marked, a tap on a past search's
+// Build 671: YouTube's past searches get the fill-in arrow. With "searchFill" in the filters the page is
+// marked, a tap on a past search's
 // Remove link puts the search in the box instead of removing it, and a long press on a past search
 // asks, then removes it with YouTube's own link. A click with no finger (VoiceOver) still removes.
 // Run: NODE_PATH=/tmp/jstest/node_modules node tests/test45.js <detox.js> <filters.json>

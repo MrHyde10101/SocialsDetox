@@ -1,5 +1,5 @@
 // Build 701: another app takes the sound (a WhatsApp voice recording, a call): YouTube stops for good
-// (Yali, Dec 23: the recording "starts and then stops ... I need the app to stop the sound completely").
+// (the recording stopped at once).
 // The phone below: one app has the sound. When another takes it, WebKit pauses the video and
 // navigator.audioSession.state turns to "interrupted"; a play() from the page meanwhile takes the
 // sound back and ends the recording (`killed`); once the other app is done, WebKit plays a video on

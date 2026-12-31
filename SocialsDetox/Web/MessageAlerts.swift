@@ -3,17 +3,17 @@ import Foundation
 import UserNotifications
 import WebKit
 
-/// Notifications of Instagram messages (build 741; Yali, Dec 30: who wrote and what, within minutes,
-/// nothing popping up). Instagram's website can send notifications to a browser at an address it gives;
-/// this gives it the relay's (relay/worker.js) with this phone's token in it. From then on Instagram
-/// posts each notification, encrypted for this phone, to the relay, which has Apple deliver it; the
-/// SocialsNotify extension opens it (Shared/PushCrypto.swift). Nothing runs here in the meantime.
+/// Notifications of Instagram messages (since build 741): who wrote and what, with nothing popping up.
+/// Instagram's website can send notifications to a browser at an address it gives. The relay
+/// (relay/worker.js) has such an address at Mozilla's push service, the one Firefox uses; this gives it to
+/// Instagram, from a hidden page as a desktop browser gets it (SignUpPage), with this phone's public key.
+/// From then on Instagram encrypts each notification for this phone and sends it there, the relay has
+/// Apple deliver it, and the SocialsNotify extension opens it (Shared/PushCrypto.swift). Nothing runs here
+/// in the meantime. (An address of the relay's own was accepted too, but nothing ever came to it.)
 ///
-/// On Dec 31 Instagram said ok to that and never sent anything to the relay. So since build 761 it's
-/// told as from a desktop browser (SignUpPage), and also with an address at Mozilla's push service, the
-/// one Firefox uses, where the relay listens. Which of these are done is in the filters
-/// (instagram.push.signups), and each notification says which way it came (Diagnostics). It worked
-/// through Mozilla; nothing ever came to the relay's own address, so only Mozilla's is left (filters v50).
+/// The relay gets the phone's token and Instagram's public key, never the phone's keys: those go to
+/// Instagram only. Turning the setting off makes the relay forget the phone, and the phone forget the
+/// keys, chats and pictures.
 ///
 /// Since build 771 also: the latest chats, read from Instagram's page (inbox-look.js), so that a tap
 /// opens the right one and the notification has the sender's picture; and messages that come while
@@ -33,6 +33,7 @@ final class MessageAlerts {
     private static let doneKey = "push.registered"   // [fingerprint, date]
 
     private init() {
+        UserDefaults.standard.removeObject(forKey: "push.chats")   // up to build 791 the chats were there
         PushCenter.shared.onToken = { [weak self] in
             guard let self else { return }
             self.waiting.forEach { $0.resume() }
@@ -48,9 +49,7 @@ final class MessageAlerts {
         var path = "/api/v1/web/push/register/"
         /// Instagram is told again this often (hours): it sometimes stops sending without a word
         var every = 12.0
-        /// the ways it's told, one after the other (the last one stays, if Instagram keeps only one)
-        var signUps = [SignUp(address: "relay", desktop: true), SignUp(address: "mozilla", desktop: true)]
-        /// Instagram's public key, for an address at Mozilla that only Instagram can send to; may be empty
+        /// Instagram's public key: Mozilla then lets in only what Instagram has signed. Empty: anyone's
         var key = ""
         /// what the hidden page says it is; empty: Safari on a Mac
         var agent = ""
@@ -58,14 +57,6 @@ final class MessageAlerts {
         var headers: [String: String] = [:]
         /// where Instagram's website reads its inbox from
         var inbox = "/api/v1/direct_v2/inbox/?persistentBadging=true&folder=&limit=20&thread_message_limit=1"
-    }
-
-    private struct SignUp {
-        /// "relay" (Instagram sends to the relay itself) or "mozilla" (through Mozilla's push service)
-        var address: String
-        /// from a hidden page as a desktop browser gets it, or from the page you see
-        var desktop: Bool
-        var name: String { (desktop ? "desktop" : "phone") + "/" + address }
     }
 
     private var rules: Rules {
@@ -80,13 +71,6 @@ final class MessageAlerts {
         out.agent = push["agent"] as? String ?? ""
         out.headers = push["headers"] as? [String: String] ?? [:]
         out.inbox = push["inbox"] as? String ?? out.inbox
-        if let ways = push["signups"] as? [[String: Any]] {
-            let read = ways.compactMap { way -> SignUp? in
-                guard let address = way["address"] as? String, ["relay", "mozilla"].contains(address) else { return nil }
-                return SignUp(address: address, desktop: way["desktop"] as? Bool ?? true)
-            }
-            if !read.isEmpty { out.signUps = read }
-        }
         return out
     }
 
@@ -99,7 +83,13 @@ final class MessageAlerts {
             store.prefs.messageAlerts = false
             UserDefaults.standard.removeObject(forKey: Self.doneKey)
             PushCenter.shared.stop()
+            following += 1
+            chats = []
+            lastLook = nil
+            PushStore.wipe()
             status = "turned off"
+            let gone = await askRelay("DELETE").status == 200
+            status += gone ? ", forgotten by the relay" : "; the relay couldn't be told, it forgets with the next message"
             return nil
         }
         turningOn = true
@@ -167,7 +157,7 @@ final class MessageAlerts {
             return "Sign in to Instagram first."
         }
 
-        let plan = rules.signUps.map(\.name).joined(separator: ",") + "|\(rules.key)|\(rules.agent)|\(rules.headers.sorted { $0.key < $1.key })"
+        let plan = "desktop/mozilla|\(rules.key)|\(rules.agent)|\(rules.headers.sorted { $0.key < $1.key })"
         let mark = SHA256.hash(data: Data("\(rules.relay)|\(token)|\(user)|\(PushCrypto.base64url(publicKey))|\(plan)".utf8))
             .prefix(8).map { String(format: "%02x", $0) }.joined()
         let done = UserDefaults.standard.stringArray(forKey: Self.doneKey) ?? []
@@ -181,67 +171,76 @@ final class MessageAlerts {
 
         let time = Date().formatted(date: .abbreviated, time: .shortened)
         status = "being told since \(time) (\(why))"
-        var page: SignUpPage?
-        if rules.signUps.contains(where: \.desktop) {
-            page = SignUpPage(agent: rules.agent)
-            await page?.load()
+        guard let endpoint = await address(token, key: rules.key, at: time) else {
+            return "The relay can't be reached. It's tried again the next time you open Instagram."
         }
-        defer { page?.close() }
-        var said: [String] = [], accepted = 0
-        for way in rules.signUps {
-            guard let endpoint = await address(way, rules: rules, token: token, said: &said) else { continue }
-            let from = way.desktop ? page?.view ?? view : view
-            if way.desktop, page?.problem != nil { said.append("\(way.name): the desktop page didn't load (\(page?.problem ?? ""))"); continue }
-            // read here: loading the desktop page can renew it
-            let now = await from.configuration.websiteDataStore.httpCookieStore.allCookies().filter { $0.domain.hasSuffix("instagram.com") }
-            func value(_ name: String) -> String { now.first { $0.name == name }?.value ?? "" }
-            let arguments: [String: Any] = ["path": rules.path, "endpoint": endpoint, "p256dh": PushCrypto.base64url(publicKey),
-                                            "auth": PushCrypto.base64url(keys.auth), "csrf": value("csrftoken"), "mid": value("mid"),
-                                            "more": rules.headers]
-            do {
-                let answer = try await from.callAsyncJavaScript(script, arguments: arguments, in: nil, contentWorld: .page) as? String ?? ""
-                let result = (try? JSONSerialization.jsonObject(with: Data(answer.utf8))) as? [String: Any] ?? [:]
-                let ok = result["ok"] as? Bool == true
-                if ok { accepted += 1 }
-                said.append("\(way.name): \(ok ? "ok" : "refused"), HTTP \((result["http"] as? NSNumber)?.intValue ?? 0), \(result["had"] as? String ?? "?")"
-                            + (ok ? "" : ", " + (result["text"] as? String ?? "")))
-            } catch {
-                said.append("\(way.name): the page didn't run it (\(error.localizedDescription))")
+        let page = SignUpPage(agent: rules.agent)
+        defer { page.close() }
+        await page.load()
+        if let problem = page.problem {
+            status = "the desktop page didn't load on \(time) (\(problem))"
+            return "Instagram's page didn't load. It's tried again the next time you open Instagram."
+        }
+        // read here: loading the page can renew it
+        let now = await page.view.configuration.websiteDataStore.httpCookieStore.allCookies().filter { $0.domain.hasSuffix("instagram.com") }
+        func value(_ name: String) -> String { now.first { $0.name == name }?.value ?? "" }
+        let arguments: [String: Any] = ["path": rules.path, "endpoint": endpoint, "p256dh": PushCrypto.base64url(publicKey),
+                                        "auth": PushCrypto.base64url(keys.auth), "csrf": value("csrftoken"), "mid": value("mid"),
+                                        "more": rules.headers]
+        do {
+            let answer = try await page.view.callAsyncJavaScript(script, arguments: arguments, in: nil, contentWorld: .page) as? String ?? ""
+            let result = (try? JSONSerialization.jsonObject(with: Data(answer.utf8))) as? [String: Any] ?? [:]
+            let detail = "HTTP \((result["http"] as? NSNumber)?.intValue ?? 0), \(result["had"] as? String ?? "?")"
+            if result["ok"] as? Bool == true {
+                UserDefaults.standard.set([mark, String(Date().timeIntervalSince1970)], forKey: Self.doneKey)
+                status = "Instagram said ok on \(time) (\(why); \(detail))"
+                return nil
             }
+            status = "Instagram refused on \(time) (\(why); \(detail)): \(result["text"] as? String ?? "")"
+        } catch {
+            status = "the page didn't run it on \(time) (\(why)): \(error.localizedDescription)"
         }
-        status = "told on \(time) (\(why)); " + said.joined(separator: "; ")
-        guard accepted > 0 else { return "Instagram didn't accept it. Tell Claude: Settings, Diagnostics, Copy diagnostics." }
-        // one of them didn't work (no connection to the relay, say): again in an hour
-        let at = Date().timeIntervalSince1970 - (accepted == rules.signUps.count ? 0 : max(0, rules.every - 1) * 3600)
-        UserDefaults.standard.set([mark, String(at)], forKey: Self.doneKey)
-        return nil
+        return "Instagram didn't accept it. Tell Claude: Settings, Diagnostics, Copy diagnostics."
     }
 
-    /// The address Instagram gets: the relay's own, or the one the relay has at Mozilla's push service.
-    private func address(_ way: SignUp, rules: Rules, token: String, said: inout [String]) async -> String? {
-        guard way.address == "mozilla" else { return "\(rules.relay)/to/\(token)?d=\(way.desktop ? "desktop" : "phone")" }
-        guard var parts = URLComponents(string: "\(rules.relay)/listen/\(token)") else { return nil }
-        if !rules.key.isEmpty { parts.queryItems = [URLQueryItem(name: "key", value: rules.key)] }
-        guard let url = parts.url else { return nil }
-        var request = URLRequest(url: url, timeoutInterval: 25)
-        request.httpMethod = "POST"
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-            if let endpoint = answer?["endpoint"] as? String, endpoint.hasPrefix("https://") { return endpoint }
-            said.append("\(way.name): the relay has no address (HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0) \(String(decoding: data.prefix(120), as: UTF8.self)))")
-        } catch {
-            said.append("\(way.name): the relay can't be reached (\(error.localizedDescription))")
+    // MARK: - The relay
+
+    /// The word that shows the relay it's Socials: put in when the app is built (project.yml).
+    private static let word = Bundle.main.object(forInfoDictionaryKey: "SocialsRelayKey") as? String ?? ""
+
+    private func askRelay(_ method: String, _ body: [String: String]? = nil, seconds: Double = 25) async -> (status: Int, text: String) {
+        guard let url = URL(string: rules.relay + "/phone"), url.scheme == "https", !Self.word.isEmpty else { return (0, "this build has no way in") }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: seconds)
+        request.httpMethod = method
+        request.setValue(Self.word, forHTTPHeaderField: "x-socials")
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "content-type")
+            request.httpBody = try? JSONEncoder().encode(body)
         }
+        do {
+            // nothing of this is kept on the phone: no cache, no cookies
+            let session = URLSession(configuration: .ephemeral)
+            defer { session.finishTasksAndInvalidate() }
+            let (data, response) = try await session.data(for: request)
+            return ((response as? HTTPURLResponse)?.statusCode ?? 0, String(decoding: data.prefix(2000), as: UTF8.self))
+        } catch {
+            return (0, error.localizedDescription)
+        }
+    }
+
+    /// The address at Mozilla that Instagram gets.
+    private func address(_ token: String, key: String, at time: String) async -> String? {
+        let answer = await askRelay("POST", ["token": token, "key": key])
+        let said = (try? JSONSerialization.jsonObject(with: Data(answer.text.utf8))) as? [String: Any]
+        if let endpoint = said?["endpoint"] as? String, endpoint.hasPrefix("https://") { return endpoint }
+        status = "no address from the relay on \(time) (HTTP \(answer.status) \(answer.text.prefix(120)))"
         return nil
     }
 
     // MARK: - The chats
 
-    private static let chatsKey = "push.chats"
-    /// the latest chats, the newest first (on the phone only)
-    private lazy var chats: [Chat] = UserDefaults.standard.data(forKey: MessageAlerts.chatsKey)
-        .flatMap { try? JSONDecoder().decode([Chat].self, from: $0) } ?? []
+    /// the latest chats, the newest first: in the keychain, on this phone only (not in its backups)
+    private lazy var chats: [Chat] = PushStore.read("chats").flatMap { try? JSONDecoder().decode([Chat].self, from: $0) } ?? []
     private var lastLook: Date?
     private var lookNote = "not looked yet"
     private var keepingFaces = false
@@ -268,7 +267,7 @@ final class MessageAlerts {
         let new = found.threads.map(\.chat).filter { !$0.ids.isEmpty }
         let seen = Set(new.flatMap(\.ids))
         chats = Array((new + chats.filter { seen.isDisjoint(with: $0.ids) }).prefix(80))
-        if let data = try? JSONEncoder().encode(chats) { UserDefaults.standard.set(data, forKey: Self.chatsKey) }
+        if let data = try? JSONEncoder().encode(chats) { PushStore.write("chats", data) }
         keepFaces(new)
         return found.threads
     }
@@ -411,15 +410,9 @@ final class MessageAlerts {
         lines.append("chats: \(lookNote); kept \(chats.count), pictures \(Faces.list().count), look: \(MessageLook.full ? "a person's" : "plain")")
         lines.append("last tapped: \(tapNote.isEmpty ? "none" : tapNote); shown by the app itself: \(ownShown)")
         lines.append("came in: messages \(log.messages), others \(log.others), couldn't be opened \(log.failed); tapped \(PushCenter.shared.tapped)")
-        if !relay.isEmpty, let url = URL(string: relay + "/") {
-            // may well fail without a VPN where workers.dev is blocked: the notifications don't need this
-            let answer = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 6))
-            lines.append("relay answers: \(answer.map { String(decoding: $0.0.prefix(120), as: UTF8.self) } ?? "no (it can still work)")")
-            if let token = PushCenter.shared.token, let url = URL(string: "\(relay)/listen/\(token)") {
-                let answer = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 6))
-                lines.append("at Mozilla: \(answer.map { String(decoding: $0.0.prefix(160), as: UTF8.self) } ?? "no answer")")
-            }
-        }
+        // may well fail without a VPN where workers.dev is blocked: the notifications don't need this
+        let answer = await askRelay("GET", seconds: 6)
+        lines.append("the relay says: \(answer.status == 200 ? answer.text : "HTTP \(answer.status) \(answer.text.prefix(80)) (it can still work)")")
         return lines + log.last
     }
 }

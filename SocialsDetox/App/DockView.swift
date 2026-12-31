@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Items in the edge-swipe dock: the apps and Settings. (The diagnostics ladybug moved to
-/// Settings → Diagnostics in build 331, Yali.)
+/// Settings → Diagnostics in build 331.)
 enum DockItem: Hashable {
     case site(Site)
     case settings

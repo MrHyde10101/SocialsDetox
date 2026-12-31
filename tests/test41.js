@@ -1,5 +1,5 @@
-// Build 641: the app allows landscape only while a video is fullscreen, as the page tells it. Yali,
-// Dec 16: after listening in the background, turning the phone turned the page instead of opening
+// Build 641: the app allows landscape only while a video is fullscreen, as the page tells it.
+// Once: after listening in the background, turning the phone turned the page instead of opening
 // the video fullscreen: the app had heard "on" and never "off". Here a stand-in for WebKit's video
 // fullscreen: its own mode per video, the events sent a moment later to the video itself, "enter"
 // ignored for a video it counts as fullscreen and refused while it's still leaving.
@@ -107,7 +107,7 @@ function setup(opts) {
     ok(t.app.agains === 0, 'no extra tries');
   }
 
-  console.log('Yali\'s case: it ended without an end event');
+  console.log('it ended without an end event');
   {
     const t = setup();
     t.d.autoFullscreen();

@@ -120,7 +120,7 @@ struct SiteCard: View {
                                 .offset(x: 8, y: -8)
                         }
                     }
-                // just the name (Yali: no explanations needed)
+                // just the name
                 Text(site.title)
                     .font(.title2.weight(.semibold))
                 Spacer(minLength: 0)

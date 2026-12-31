@@ -1,7 +1,7 @@
 # Build 681: YouTube's past searches in headless Chrome with real touches (CDP Input.dispatchTouchEvent).
 # The search box is a "controlled" input like a framework's: it keeps its own copy of the text,
 # takes only trusted input events (real typing) and puts its copy back every frame, so a value set
-# from script doesn't stick (what Yali saw on 671: the arrow didn't put the search in the box).
+# from script doesn't stick (as on 671: the arrow didn't put the search in the box).
 # Checks: the arrow fills the box and it stays; sliding left shows Delete and a tap on it removes;
 # a short slide snaps back; sliding far deletes at once; a tap elsewhere only closes an open row;
 # an up/down drag scrolls the list and slides nothing. Screenshot of an open row.

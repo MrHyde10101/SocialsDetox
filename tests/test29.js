@@ -158,7 +158,7 @@ function rest() {
 
 function limits() {
   console.log('your limit on the home feed');
-  // (401's "last n days" is gone: the feed isn't in date order, Yali's 5-days-then-yesterday case)
+  // (401's "last n days" is gone: the feed isn't in date order, 5 days old, then yesterday's)
   const o = setup({ prefs: { feedDays: 3 } });
   const co = o.parse(page([oldPost(5), post(), oldPost(9)])).data[KEY];
   ok(kinds(co) === 'PPP', 'a post from 5 days ago, then yesterday\'s: both stay (no day limit any more)');
@@ -189,7 +189,7 @@ function limits() {
   }, 20);
 }
 
-// Build 441 (Yali's 18:09 diagnostics: "end notice on the page", yet the page ended 45 px under
+// Build 441 ("end notice on the page", yet the page ended 45 px under
 // the last post): Instagram's app is a screen tall and its feed spills out of it, so a notice in
 // the flow after it took no room. Now it's out of the flow, placed where Instagram's content ends.
 // jsdom has no layout: the boxes' sizes are given by hand.
@@ -227,7 +227,7 @@ function placed(t) {
   }, 1100);
 }
 
-// Build 441 (Yali's 18:05 recording): pulled past the last post, the strip over the page turned
+// Build 441: pulled past the last post, the strip over the page turned
 // black: under the top line there was the video below Instagram's header. Edges seen while the
 // page is pulled past its end aren't reported; once it's back they are.
 function edges() {

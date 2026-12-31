@@ -1,6 +1,5 @@
-// Build 721 (Yali, Dec 26: Instagram should open muted, stay as you set it until the app is closed
-// completely; "Facebook is much worse experience than Instagram. If there are stuff you've learned
-// along the way ... please do the same in Facebook"):
+// Build 721 (Instagram opens muted and stays as you set it until the app is closed
+// completely; and on Facebook what already worked on Instagram):
 //  - the sound choice lasts as long as the app's launch (cfg.launch), on Instagram and Facebook;
 //  - Facebook: a hidden post is closed to zero height in Facebook's own list, with the gap above it,
 //    stays closed, opens when Facebook puts another post there; whole posts only, never a part of a

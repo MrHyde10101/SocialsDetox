@@ -70,6 +70,11 @@ enum PushStore {
     }
 
     static func remove(_ account: String) { SecItemDelete(query(account) as CFDictionary) }
+
+    /// Everything here: the keys, the chats, the pictures, the log.
+    static func wipe() {
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service] as CFDictionary)
+    }
 }
 
 /// What came in, for Settings → Diagnostics: counts, and what the last ones looked like (never who
@@ -233,7 +238,7 @@ struct PushNote: Equatable {
         if body.isEmpty { body = isMessage ? "New message" : "New notification" }
         thread = isMessage ? "chat-" + (params["f"] ?? (chat.isEmpty ? title : chat)) : "instagram"
 
-        // What Yali's first two looked like (Dec 31): no href, and among the params `t_id` (the chat's long
+        // What real ones look like (Dec 2026): no href, and among the params `t_id` (the chat's long
         // number), `f` (a shorter one), `s` (who sent it), `u` (whom it's for: you), `a` (the sender's
         // picture), `ig` (the Instagram app's link, direct_v2?id=…)
         var numbers = Self.numbers(href)

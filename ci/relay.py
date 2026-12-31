@@ -9,6 +9,7 @@ relay's address, bump included) on stdout; everything else goes to stderr. No se
 """
 import base64
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -114,6 +115,9 @@ def upload(token, acc, key, key_id):
     meta = {
         "main_module": "worker.js",
         "compatibility_date": COMPATIBILITY,
+        # Cloudflare keeps no log of its own either
+        "observability": {"enabled": False},
+        "logpush": False,
         "bindings": [
             {"type": "secret_text", "name": "APNS_KEY", "text": key},
             {"type": "secret_text", "name": "APNS_KEY_ID", "text": key_id},
@@ -145,61 +149,53 @@ def upload(token, acc, key, key_id):
     say("the relay is on Cloudflare")
 
 
-def try_out(url):
-    """The relay answers, and Apple knows the key: a push to a made-up phone must fail for that reason only."""
+def app_key(key):
+    """The word with which Socials shows the relay it's Socials (the same as `word` in relay/worker.js). Made
+    from the Apple key, so nothing more has to be kept anywhere; it's put in the app when it's built."""
+    return hashlib.sha256(("socials app " + key).encode()).hexdigest()
+
+
+def ask(url, method, body=None, word=""):
+    req = urllib.request.Request(url + "/phone", data=json.dumps(body).encode() if body is not None else None, method=method,
+                                 headers={"User-Agent": "socials-ci", "Content-Type": "application/json", "x-socials": word})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            status, raw = r.status, r.read()
+    except urllib.error.HTTPError as e:
+        status, raw = e.code, e.read()
+    except OSError as e:
+        return type(e).__name__, {}
+    try:
+        seen = json.loads(raw)
+    except ValueError:
+        seen = {}
+    return status, seen if isinstance(seen, dict) else {}
+
+
+def try_out(url, key):
+    """The relay answers Socials and nobody else, and Apple knows the key: signing up a made-up phone must
+    fail for that reason only (the real one stays as it is)."""
     last = ""
     for attempt in range(18):   # a brand-new workers.dev name takes a minute or two
         if attempt:
             time.sleep(float(os.environ.get("RELAY_WAIT", "10")))
-        try:
-            req = urllib.request.Request(url + "/to/" + "0" * 64, data=b"", method="POST",
-                                         headers={"TTL": "0", "User-Agent": "socials-ci"})
-            with urllib.request.urlopen(req, timeout=20) as r:
-                status, raw = r.status, r.read()
-        except urllib.error.HTTPError as e:
-            status, raw = e.code, e.read()
-        except OSError as e:
-            last = type(e).__name__
-            continue
-        try:
-            seen = json.loads(raw)
-        except ValueError:
-            last = f"HTTP {status}"
-            continue
-        if not isinstance(seen, dict) or "apple" not in seen:
-            last = f"HTTP {status}"
-            continue
-        if seen["reason"] == "BadDeviceToken":
-            say("tried it: the relay answers and Apple accepts the key")
-            return
-        if seen["reason"] in ("InvalidProviderToken", "MissingProviderToken"):
+        status, seen = ask(url, "POST", {"token": "0" * 64}, app_key(key))
+        reason = seen.get("reason")
+        if reason == "BadDeviceToken":
+            break
+        if reason in ("InvalidProviderToken", "MissingProviderToken"):
             die("Apple doesn't accept the key: check that APNS_KEY_ID belongs to the file in APNS_KEY_P8")
-        if seen["reason"] == "BadEnvironmentKeyInToken":
+        if reason == "BadEnvironmentKeyInToken":
             die("the Apple key is for Sandbox only: make one for Production (or Sandbox & Production)")
-        if seen["reason"] in ("TopicDisallowed", "BadTopic"):
+        if reason in ("TopicDisallowed", "BadTopic"):
             die(f"the Apple key isn't allowed for {TOPIC}: make a team-scoped one")
-        last = f"Apple said {seen['apple']} {seen['reason']}"
-    die(f"the relay doesn't work yet ({last}): run this workflow again in a few minutes")
-
-
-def try_listener(url):
-    """The part that listens at Mozilla is there: for a made-up phone it must say no, after asking Apple."""
-    status = None
-    for attempt in range(6):
-        if attempt:
-            time.sleep(float(os.environ.get("RELAY_WAIT", "10")))
-        try:
-            req = urllib.request.Request(url + "/listen/" + "0" * 64, data=b"", method="POST", headers={"User-Agent": "socials-ci"})
-            with urllib.request.urlopen(req, timeout=30) as r:
-                status = r.status
-        except urllib.error.HTTPError as e:
-            status = e.code
-        except OSError as e:
-            status = type(e).__name__
-        if status == 410:
-            say("tried it: the listener answers")
-            return
-    die(f"the listener doesn't work (HTTP {status})")
+        last = f"Apple said {seen['apple']} {reason}" if "apple" in seen else f"HTTP {status}"
+    else:
+        die(f"the relay doesn't work yet ({last}): run this workflow again in a few minutes")
+    status, _ = ask(url, "GET")
+    if status != 404:
+        die(f"the relay answers strangers too (HTTP {status})")
+    say("tried it: the relay answers Socials only, and Apple accepts the key")
 
 
 def tell_app(path, url):
@@ -239,10 +235,13 @@ def main(path):
     name = subdomain(token, acc)
     upload(token, acc, key, key_id)
     url = os.environ.get("RELAY_URL") or f"https://{NAME}.{name}.workers.dev"
-    try_out(url)
-    try_listener(url)
+    try_out(url, key)
     print("changed" if tell_app(path, url) else "unchanged")
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["app-key"]:   # for the app's build; prints nothing without the secret
+        found = clean_key(os.environ.get("APNS_KEY_P8", ""))
+        print(app_key(found) if found else "")
+        sys.exit(0)
     main(sys.argv[1] if len(sys.argv) > 1 else "filters/filters.json")

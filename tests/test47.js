@@ -1,4 +1,4 @@
-// Build 691: AI slop (Yali, Dec 21: "I want to filter out everything that is AI slob").
+// Build 691: AI slop.
 // YouTube: channels on the community list or your own list, and AI-labelled videos, come out of
 // YouTube's data (not in Subscriptions, where AI-labelled ones stay and get a cover); a video's own
 // page is covered when its data has the label or its channel is on a list. Instagram: your list's

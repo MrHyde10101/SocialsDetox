@@ -47,7 +47,7 @@ await wait(100);
 const appleAt = `http://127.0.0.1:${apple.address().port}`;
 
 // Mozilla's push service: hello, register, notifications, acknowledgements
-const mozilla = { users: new Map(), hellos: 0, acks: [], pending: [], sockets: new Set(), hello: 200 };
+const mozilla = { users: new Map(), hellos: 0, acks: [], pending: [], sockets: new Set(), hello: 200, left: [] };
 const mozServer = new WebSocketServer({ port: 0, host: '127.0.0.1', handleProtocols: (set) => (set.has('push-notification') ? 'push-notification' : false) });
 mozServer.on('connection', (ws) => {
   mozilla.sockets.add(ws); ws.on('close', () => mozilla.sockets.delete(ws));
@@ -63,6 +63,9 @@ mozServer.on('connection', (ws) => {
       const url = 'https://updates.push.services.mozilla.com/wpush/' + (m.key ? 'v2/' : 'v1/') + crypto.randomBytes(24).toString('base64url');
       mozilla.users.get(ws.uaid).set(m.channelID, url);
       say({ messageType: 'register', channelID: m.channelID, status: 200, pushEndpoint: url });
+    } else if (m.messageType === 'unregister') {
+      mozilla.left.push(mozilla.users.get(ws.uaid).get(m.channelID)); mozilla.users.get(ws.uaid).delete(m.channelID);
+      say({ messageType: 'unregister', channelID: m.channelID, status: 200 });
     } else if (m.messageType === 'ack') {
       mozilla.acks.push(m); mozilla.pending = mozilla.pending.filter((n) => n.version !== m.updates[0].version);
     }
@@ -70,7 +73,13 @@ mozServer.on('connection', (ws) => {
 });
 if (!mozServer.address()) await new Promise((r) => mozServer.once('listening', r));
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-'));
-const vars = { APNS_KEY: p8, APNS_KEY_ID: 'ABCDE12345', TEAM_ID: 'TEAM123456', TOPIC: 'com.yali.SocialsDetox', APNS_HOST: appleAt, ...(real ? {} : { MOZILLA: `http://127.0.0.1:${mozServer.address().port}/` }) };
+// the key as ci/relay.py puts it there, and the word only Socials knows
+const py = (code) => spawnSync('python3', ['-B', '-c', 'import os,sys;sys.path.insert(0,os.environ["CI_DIR"]);import relay;' + code], { env: { ...process.env, CI_DIR: path.join(repo, 'ci'), APNS_KEY_P8: p8 } }).stdout.toString().trim();
+const cleaned = py('print(relay.clean_key(os.environ["APNS_KEY_P8"]))');
+const word = spawnSync('python3', ['-B', path.join(repo, 'ci/relay.py'), 'app-key'], { env: { ...process.env, APNS_KEY_P8: p8 } }).stdout.toString().trim();
+check(/^[0-9a-f]{64}$/.test(word), 'the word for the app', word);
+check(spawnSync('python3', ['-B', path.join(repo, 'ci/relay.py'), 'app-key'], { env: { ...process.env, APNS_KEY_P8: '' } }).stdout.toString() === '\n', 'none without the key');
+const vars = { APNS_KEY: cleaned, APNS_KEY_ID: 'ABCDE12345', TEAM_ID: 'TEAM123456', TOPIC: 'com.yali.SocialsDetox', APNS_HOST: appleAt, ...(real ? {} : { MOZILLA: `http://127.0.0.1:${mozServer.address().port}/` }) };
 fs.writeFileSync(path.join(dir, 'wrangler.json'), JSON.stringify({ name: 'socials-relay', main: path.join(repo, 'relay/worker.js'), compatibility_date: '2026-12-01', vars, send_metrics: false,
   durable_objects: { bindings: [{ name: 'LISTENER', class_name: 'Listener' }] }, migrations: [{ tag: 'v1', new_sqlite_classes: ['Listener'] }] }));
 const port = 18787 + Math.floor(Math.random() * 500);
@@ -80,15 +89,16 @@ let out = ''; dev.stdout.on('data', (d) => (out += d)); dev.stderr.on('data', (d
 const relay = `http://127.0.0.1:${port}`;
 const stop = (code) => { try { process.kill(-dev.pid); } catch {} apple.close(); mozServer.close(); process.exit(code); };
 let up = false;
-for (let i = 0; i < 80 && !up; i++) { await wait(500); up = await fetch(relay + '/').then((r) => r.ok, () => false); }
+for (let i = 0; i < 80 && !up; i++) { await wait(500); up = await fetch(relay + '/').then((r) => r.status === 404, () => false); }
 if (!up) { console.log('the relay did not start\n' + out.slice(-3000)); stop(1); }
 
-const about = await (await fetch(relay + '/')).json();
-check(about.relay === 'socials' && about.ready === true, 'says it is ready', JSON.stringify(about));
-check((await fetch(relay + '/x')).status === 404, 'nothing else there');
-check((await fetch(relay + '/to/zz')).status === 404, 'a token is hex');
-const good = 'ab'.repeat(32);
-check((await fetch(`${relay}/to/${good}`)).status === 405, 'POST only');
+const good = 'ab'.repeat(32), phone = 'cd'.repeat(32);
+const ask = (method, body, said = word) => fetch(relay + '/phone', { method, headers: { 'x-socials': said, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+const signUp = async (token, key = '') => { const r = await ask('POST', { token, key }); return { status: r.status, ...(await r.json().catch(() => ({}))) }; };
+for (const [name, r] of [['the front page', await fetch(relay + '/')], ['the old addresses', await fetch(`${relay}/to/${good}`, { method: 'POST', body: 'x' })],
+  ['the old way to sign up', await fetch(`${relay}/listen/${good}`, { method: 'POST' })], ['no word', await ask('GET', null, '')], ['a wrong word', await ask('POST', { token: good }, 'f'.repeat(64))],
+  ['a part of the word', await ask('GET', null, word.slice(0, 40))]]) check(r.status === 404 && (await r.text()) === '', 'nothing here for strangers: ' + name, String(r.status));
+check(seen.length === 0 && mozilla.hellos === 0, 'and nothing happens');
 
 // a real web push library as Instagram, the phone's keys as the app makes them
 const v = JSON.parse(fs.readFileSync(path.join(repo, 'tests/push/vectors.json')));
@@ -100,121 +110,103 @@ function open(w) {
   if (w.e === 'aesgcm') { p.dh = w.k; p.salt = w.s; }
   return ece.decrypt(Buffer.from(w.b, 'base64'), p).toString();
 }
-async function push(text, token = good, contentEncoding = 'aesgcm', options = {}) {
-  const sub = { endpoint: `https://relay.example/to/${token}`, keys: { p256dh: v.public, auth: v.auth } };
-  const d = webpush.generateRequestDetails(sub, text, { contentEncoding, TTL: 60, ...options });
-  const headers = { ...d.headers }; delete headers['Content-Length'];
-  return fetch(d.endpoint.replace('https://relay.example', relay), { method: 'POST', headers, body: d.body });
-}
-for (const encoding of ['aesgcm', 'aes128gcm']) {
-  const text = v.cases[0].text;
-  const r = await push(text, good, encoding);
-  const last = seen.at(-1);
-  check(r.status === 201, `${encoding}: Instagram hears 201`, String(r.status));
-  check(last.good && last.head.kid === 'ABCDE12345' && last.head.alg === 'ES256' && last.claims.iss === 'TEAM123456', `${encoding}: signed with the key`);
-  check(last.url === `/3/device/${good}` && last.headers['apns-topic'] === 'com.yali.SocialsDetox' && last.headers['apns-push-type'] === 'alert' && last.headers['apns-priority'] === '10', `${encoding}: Apple's headers`);
-  check(Number(last.headers['apns-expiration']) - Date.now() / 1000 > 86000, `${encoding}: kept a day for a phone that's off`);
-  const sent = JSON.parse(last.body);
-  check(sent.aps['mutable-content'] === 1 && sent.aps.alert.title === 'Instagram', `${encoding}: the phone gets to open it`);
-  check(!last.body.toString().includes('maya') && sent.w.r === 'direct', `${encoding}: Apple can't read it`);
-  check(open(sent.w) === text, `${encoding}: the phone can`);
-}
-for (const [tag, route] of [['desktop', 'direct-desktop'], ['%22%7Dx', 'direct-x']]) {
-  await push('hi', good + '?d=' + tag);
-  check(JSON.parse(seen.at(-1).body).w.r === route, 'which sign-up it came by: ' + route, seen.at(-1).body.toString().slice(-120));
-}
-const jwts = new Set(seen.map((s) => s.jwt));
-check(jwts.size === 1, 'the signature is reused', String(jwts.size));
-let r = await push('x'.repeat(2600)); // about the most that fits
-check(r.status === 201 && open(JSON.parse(seen.at(-1).body).w) === 'x'.repeat(2600), 'a long one fits');
-r = await push('x'.repeat(3900));
-let big = JSON.parse(seen.at(-1).body);
-check(r.status === 201 && big.w.x === 'too big' && !big.w.b && seen.at(-1).body.length <= 4096, 'too long for Apple: still a notification');
-r = await fetch(`${relay}/to/${good}`, { method: 'POST' });
-check(r.status === 201 && JSON.parse(seen.at(-1).body).w.x === 'empty', 'an empty one');
-r = await fetch(`${relay}/to/${good}`, { method: 'POST', body: 'y'.repeat(9000) });
-check(r.status === 413, 'far too long is refused');
-r = await push('hi', '00'.repeat(32)); check(r.status === 410, 'a wrong token: 410', String(r.status));
-r = await push('hi', '11'.repeat(32)); check(r.status === 410, 'a phone that left: 410', String(r.status));
-r = await push('hi', good, 'aesgcm', { urgency: 'very-low' }); check(seen.at(-1).headers['apns-priority'] === '5', 'not urgent');
-let before = seen.length; expireOnce = true;
-r = await push('hi'); check(r.status === 201 && seen.length === before + 2 && seen.at(-1).jwt !== seen.at(-2).jwt, 'a signature Apple finds too old is made again');
-before = seen.length; busy = 2; r = await push('hi'); check(r.status === 201 && seen.length === before + 3, 'Apple busy: tried again');
-busy = 9; r = await push('hi'); check(r.status === 503 && r.headers.get('retry-after'), 'Apple down: Instagram is told to try later', String(r.status)); busy = 0;
-badKey = true; r = await push('hi'); check(r.status === 502, 'a bad key'); badKey = false;
-// the other way in: an address at Mozilla's push service
 const until = async (what, ms = 15000) => { for (let t = 0; t < ms && !what(); t += 50) await wait(50); return !!what(); };
-const phone = 'cd'.repeat(32), ask = (token, method = 'POST') => fetch(`${relay}/listen/${token}`, { method });
-r = await ask('00'.repeat(32)); check(r.status === 410, 'listens only for a phone Apple knows', String(r.status));
-r = await ask(phone); const address = (await r.json()).endpoint;
-check(r.status === 200 && /^https:\/\/updates\.push\.services\.mozilla\.com\/wpush\//.test(address), "gives Mozilla's address", String(r.status) + address);
+const alerts = (token = phone) => seen.filter((s) => s.url.endsWith(token) && s.headers['apns-push-type'] === 'alert');
+
+let r = await signUp('zz'); check(r.status === 400, 'a token is hex', String(r.status));
+r = await signUp('00'.repeat(32)); check(r.status === 410 && r.reason === 'BadDeviceToken', 'only for a phone Apple knows', JSON.stringify(r));
+r = await signUp('11'.repeat(32)); check(r.status === 410, 'not for one that left', JSON.stringify(r));
+let how = await (await ask('GET')).json(); check(how.address === false && how.listening === false, 'and nothing is kept of those', JSON.stringify(how));
+r = await signUp(phone); const address = r.endpoint;
+check(r.status === 200 && /^https:\/\/updates\.push\.services\.mozilla\.com\/wpush\//.test(address), "gives Mozilla's address", JSON.stringify(r));
 const quiet = seen.filter((s) => s.url.endsWith(phone))[0];
 check(quiet && quiet.headers['apns-push-type'] === 'background' && quiet.headers['apns-priority'] === '5' && !JSON.parse(quiet.body).aps.alert, 'checked with a silent notification');
-check((await (await ask(phone)).json()).endpoint === address, 'the same address each time');
+check((await signUp(phone)).endpoint === address, 'the same address each time');
+
+// Instagram sends: through Mozilla to Apple to the phone
 const signer = webpush.generateVAPIDKeys();   // signed, as Instagram's are
-const sealed = (text, contentEncoding) => webpush.generateRequestDetails({ endpoint: address, keys: { p256dh: v.public, auth: v.auth } }, text, { contentEncoding, TTL: 60, vapidDetails: { subject: 'mailto:test@example.com', ...signer } });
-const mozAlerts = () => seen.filter((s) => s.url.endsWith(phone) && s.headers['apns-push-type'] === 'alert');
-for (const encoding of ['aesgcm', 'aes128gcm']) {
-  const text = v.cases[0].text, d = sealed(text, encoding), n = mozAlerts().length, started = Date.now();
+async function send(text, { encoding = 'aesgcm', to = address, by = signer, ttl = 60, version = 'v' + Math.random() } = {}) {
+  const d = webpush.generateRequestDetails({ endpoint: to, keys: { p256dh: v.public, auth: v.auth } }, text, { contentEncoding: encoding, TTL: ttl, vapidDetails: { subject: 'mailto:test@example.com', ...by } });
   if (real) {
     const headers = { ...d.headers }; delete headers['Content-Length'];
-    const sent = await fetch(address, { method: 'POST', headers, body: d.body });
-    check(sent.status === 201, `Mozilla takes ${encoding}`, sent.status + ' ' + (await sent.text()).slice(0, 200));
-  } else {
-    const note = { messageType: 'notification', channelID: 'c', version: 'v-' + encoding, ttl: 60, data: Buffer.from(d.body).toString('base64url'),
-      headers: encoding === 'aesgcm' ? { encoding, encryption: d.headers.Encryption, crypto_key: d.headers['Crypto-Key'] } : { encoding } };
-    for (const ws of mozilla.sockets) ws.send(JSON.stringify(note));
+    const sent = await fetch(to, { method: 'POST', headers, body: d.body });
+    return sent.status;
   }
-  check(await until(() => mozAlerts().length > n), `Mozilla, ${encoding}: reaches Apple`);
-  const got = mozAlerts().at(-1), w = got && JSON.parse(got.body).w;
-  check(w && w.r === 'mozilla' && open(w) === text, `Mozilla, ${encoding}: the phone can open it`);
-  if (got) console.log(`  (${real ? 'the real' : 'stand-in'} Mozilla, ${encoding}: ${got.at - started} ms)`);
+  const note = { messageType: 'notification', channelID: 'c', version, ttl, ...(text === null ? {} : { data: Buffer.from(d.body).toString('base64url') }),
+    headers: encoding === 'aesgcm' ? { encoding, encryption: d.headers.Encryption, crypto_key: d.headers['Crypto-Key'] } : { encoding } };
+  mozilla.pending.push(note);
+  for (const ws of mozilla.sockets) ws.send(JSON.stringify(note));
+  return 201;
 }
-// an address only one sender can use (?key=)
-if (real) {
-  const mine = webpush.generateVAPIDKeys(), other = webpush.generateVAPIDKeys(), token = 'ba'.repeat(32);
-  const only = (await (await fetch(`${relay}/listen/${token}?key=${mine.publicKey}`, { method: 'POST' })).json()).endpoint;
-  check(/\/wpush\/v2\//.test(only), 'an address for one sender', only);
-  for (const [who, keys, status] of [['that sender', mine, 201], ['another', other, 401]]) {
-    const d = webpush.generateRequestDetails({ endpoint: only, keys: { p256dh: v.public, auth: v.auth } }, 'hi', { contentEncoding: 'aesgcm', TTL: 60, vapidDetails: { subject: 'mailto:test@example.com', publicKey: keys.publicKey, privateKey: keys.privateKey } });
-    const headers = { ...d.headers }; delete headers['Content-Length'];
-    const sent = await fetch(only, { method: 'POST', headers, body: d.body });
-    check(sent.status === status, `Mozilla, ${who}: ${status}`, sent.status + ' ' + (await sent.text()).slice(0, 200));
-  }
-  check(await until(() => seen.some((s) => s.url.endsWith(token) && s.headers['apns-push-type'] === 'alert')), 'and it arrives (with the sender\'s key among the headers)');
-  const got = seen.filter((s) => s.url.endsWith(token)).at(-1);
-  check(got.headers['apns-push-type'] === 'alert' && open(JSON.parse(got.body).w) === 'hi', 'the phone can open it');
+async function arrives(text, options) {
+  const n = alerts().length, started = Date.now(), status = await send(text, options);
+  const ok = status === 201 && await until(() => alerts().length > n);
+  return ok ? { ...alerts().at(-1), took: alerts().at(-1).at - started } : { status, body: '{"w":{}}', headers: {} };
 }
-const how = await (await ask(phone, 'GET')).json();
-check(how.listening === true && how.received === 2 && how.address === true && !JSON.stringify(how).includes('wpush'), 'says how it is going', JSON.stringify(how));
+const sizes = new Set();
+for (const encoding of ['aesgcm', 'aes128gcm']) {
+  const text = v.cases[0].text, got = await arrives(text, { encoding }), all = JSON.parse(got.body);
+  check(got.good && got.head.kid === 'ABCDE12345' && got.head.alg === 'ES256' && got.claims.iss === 'TEAM123456', `${encoding}: signed with the key`, String(got.status));
+  check(got.url === `/3/device/${phone}` && got.headers['apns-topic'] === 'com.yali.SocialsDetox' && got.headers['apns-priority'] === '10', `${encoding}: Apple's headers`);
+  check(all.w.e && open(all.w) === text, `${encoding}: the phone can open it`);
+  check(all.aps['mutable-content'] === 1 && !/instagram|mozilla|maya/i.test(got.body.toString()), `${encoding}: Apple isn't told what it is or from where`);
+  sizes.add(got.body.length);
+  console.log(`  (${real ? 'the real' : 'stand-in'} Mozilla, ${encoding}: ${got.took} ms)`);
+}
+const long = await arrives('x'.repeat(2600)); sizes.add(long.body.length);
+check(open(JSON.parse(long.body).w) === 'x'.repeat(2600), 'a long one fits');
+const short = await arrives('y', { ttl: 90000 }); sizes.add(short.body.length);
+check(sizes.size === 1 && sizes.has(4000), 'each the same size', [...sizes].join());
+const keeps = alerts().map((s) => Math.round((Number(s.headers['apns-expiration']) - s.at / 1000) / 100));
+check(new Set(keeps).size === 1 && keeps[0] === 864, 'each kept a day', [...new Set(keeps)].join());
+check(new Set(seen.map((s) => s.jwt)).size === 1, 'the signature is reused');
 if (!real) {
-  check(await until(() => mozilla.acks.length === 2), 'tells Mozilla it has them');
-  check(mozilla.hellos === 1, 'one connection', String(mozilla.hellos));
+  const big = await arrives('x'.repeat(3900)); check(JSON.parse(big.body).w.x === 'too big' && big.body.length === 4000, 'too long for Apple: still a notification');
+  const none = await arrives(null); check(JSON.parse(none.body).w.x === 'empty', 'an empty one');
+  check(await until(() => mozilla.pending.length === 0), 'Mozilla is told they arrived');
+  let before = seen.length; expireOnce = true; await arrives('hi');
+  check(seen.length === before + 2 && seen.at(-1).jwt !== seen.at(-2).jwt, 'a signature Apple finds too old is made again');
+  before = seen.length; busy = 2; await arrives('hi'); await until(() => seen.length === before + 3); check(seen.length === before + 3, 'Apple busy: tried again');
+  await until(() => mozilla.pending.length === 0);
   // the connection drops: back by itself, the same address, and what came meanwhile arrives
-  const d = sealed('later', 'aesgcm');
-  mozilla.pending.push({ messageType: 'notification', channelID: 'c', version: 'v-later', ttl: 60, data: Buffer.from(d.body).toString('base64url'), headers: { encoding: 'aesgcm', encryption: d.headers.Encryption, crypto_key: d.headers['Crypto-Key'] } });
+  const hellos = mozilla.hellos; check(hellos === 1, 'one connection', String(hellos));
   for (const ws of mozilla.sockets) ws.terminate();
-  await wait(200); const n = mozAlerts().length; busy = 3;
-  check(await until(() => mozilla.hellos === 2, 60000), 'connects again by itself');
-  await wait(1500); check(mozAlerts().length >= n + 3 && mozilla.pending.length === 1, 'Apple down: Mozilla is not told it arrived');
+  await wait(200); let n = alerts().length; busy = 3; await send('later');
+  check(await until(() => mozilla.hellos === hellos + 1, 60000), 'connects again by itself');
+  await wait(1500); check(alerts().length >= n + 3 && mozilla.pending.length === 1, 'Apple down: Mozilla is not told it arrived');
   for (const ws of mozilla.sockets) ws.terminate(); await wait(200);
-  check((await (await ask(phone)).json()).endpoint === address, 'still the same address');
-  check(await until(() => mozilla.pending.length === 0), 'and it arrives on the next connection');
-  check(open(JSON.parse(mozAlerts().at(-1).body).w) === 'later', 'whole');
+  check((await signUp(phone)).endpoint === address, 'still the same address');
+  check(await until(() => mozilla.pending.length === 0) && open(JSON.parse(alerts().at(-1).body).w) === 'later', 'and it arrives on the next connection');
   mozilla.users.clear(); for (const ws of mozilla.sockets) ws.terminate(); await wait(200);
-  const fresh = (await (await ask(phone)).json()).endpoint;
-  check(fresh && fresh !== address, 'Mozilla forgot us: a new address');
-  const keyed = async (key) => (await (await fetch(`${relay}/listen/${phone}?key=${key}`, { method: 'POST' })).json()).endpoint;
-  const v2 = await keyed('BKey_-1'); check(/\/v2\//.test(v2), "with the sender's key: a new address", String(v2));
-  check(await keyed('BKey_-1') === v2 && (await (await ask(phone)).json()).endpoint === v2, 'the same one after that');
-  mozilla.hello = 500; r = await ask('ef'.repeat(32)); check(r.status === 503 && /Mozilla/.test((await r.json()).error), 'Mozilla down: says so', String(r.status)); mozilla.hello = 200;
+  const fresh = (await signUp(phone)).endpoint; check(fresh && fresh !== address, 'Mozilla forgot us: a new address');
 }
-const lookAs = (key) => fetch(relay + '/listen', { headers: { 'x-look': key } });
-r = await lookAs(crypto.createHash('sha256').update('look ' + p8).digest('hex')); const all0 = await r.json();
-check(r.status === 200 && all0.phones.length >= 1 && all0.phones.some((p) => p.received >= 2) && !/cdcd|wpush/.test(JSON.stringify(all0)), 'how it goes altogether, without addresses', JSON.stringify(all0));
-check((await lookAs('no')).status === 404, 'but not for others');
-const own = out.split('\n').filter((l) => /^\s*(direct|mozilla)/.test(l));   // (wrangler prints each address itself; Cloudflare's own logs are off)
-check(own.length > 5 && !/maya|abababab|bearer/i.test(own.join('')), 'nothing private in what it logs', own[0]);
+// an address only one sender can use (Instagram's public key)
+const mine = webpush.generateVAPIDKeys(), last = (await signUp(phone)).endpoint, silent = seen.length;
+const only = (await signUp(phone, mine.publicKey)).endpoint;
+check(/\/wpush\/v2\//.test(only) && seen.length === silent, 'an address for one sender', only);
+check((await signUp(phone, mine.publicKey)).endpoint === only, 'the same one after that');
+if (real) {
+  check(await send('hi', { to: last }) === 410, 'the one before is gone at Mozilla');
+  check(await send('hi', { to: only, by: webpush.generateVAPIDKeys() }) === 401, 'another sender is refused there');
+  const got = await arrives('only you', { to: only, by: mine }); check(open(JSON.parse(got.body).w) === 'only you', 'that sender comes through', String(got.status));
+} else check(mozilla.left.at(-1) === last, 'the one before is given up at Mozilla', String(mozilla.left));
+how = await (await ask('GET')).json();
+check(how.listening === true && how.address === true && Object.keys(how).join() === 'listening,address,seconds,before' && !/cdcd|wpush/.test(JSON.stringify(how)), 'says whether it works, no more', JSON.stringify(how));
+// another phone takes its place
+const other = await signUp(good); check(other.status === 200 && other.endpoint !== only, 'a new phone', JSON.stringify(other));
+if (real) check(await send('hi', { to: only, by: mine }) === 410, "the other phone's address is gone at Mozilla");
+else { check(mozilla.left.at(-1) === only, "the other phone's address is given up"); const n = alerts().length; await send('hi'); check(await until(() => alerts(good).length === 1) && alerts().length === n, 'messages go to the new one only'); }
+// kept on Cloudflare: what's needed and no more
+await wait(300);
+const kept = spawnSync('bash', ['-c', `cat $(find '${dir}' -name '*.sqlite*')`], { maxBuffer: 1e9 }).stdout.toString('latin1');
+check(kept.includes(good) && !/received|"last"|drops|ends|since/.test(kept), 'no counts or times are kept', (kept.match(/received|"last"|drops|ends|since/g) || []).join());
+if (!real) {
+  mozilla.hello = 500; r = await signUp('ef'.repeat(32)); check(r.status === 503 && /Mozilla/.test(r.error), 'Mozilla down: says so', JSON.stringify(r)); mozilla.hello = 200;
+}
+r = await signUp(phone); check((await ask('DELETE')).status === 200, 'notifications turned off');
+how = await (await ask('GET')).json(); check(how.address === false && how.listening === false, 'nothing is left', JSON.stringify(how));
+if (real) check(await send('hi', { to: r.endpoint }) === 410, 'at Mozilla either'); else check(mozilla.left.at(-1) === r.endpoint, 'at Mozilla either');
+check(!/console\./.test(fs.readFileSync(path.join(repo, 'relay/worker.js'), 'utf8')), 'it writes no log');
 
 // ci/relay.py, against a stand-in for Cloudflare's API
 const calls = [];
@@ -255,6 +247,7 @@ check(d.code === 0 && d.out === 'changed', 'puts it online', d.out + d.err);
 const put = calls.find((c) => c.m === 'PUT' && c.u === '/accounts/acc1/workers/scripts/socials-relay');
 check(put && /multipart\/form-data/.test(put.type) && put.body.includes('application/javascript+module') && put.body.includes('"name": "APNS_KEY_ID", "text": "ABCDE12345"') && put.body.includes('export default'), 'uploads the code and its settings');
 check(put && put.body.includes('"new_sqlite_classes": ["Listener"]') && put.body.includes('"name": "LISTENER"'), 'announces the listener the first time');
+check(put && put.body.includes('"observability": {"enabled": false}') && put.body.includes('"logpush": false'), 'Cloudflare is told to keep no log');
 check(calls.some((c) => c.u === '/accounts/acc1/workers/scripts/socials-relay/subdomain' && c.body.includes('true')), 'switches the address on');
 check(/^socials-[0-9a-f]{8}$/.test(sub), 'names a new account', String(sub));
 let f = JSON.parse(fs.readFileSync(filters));

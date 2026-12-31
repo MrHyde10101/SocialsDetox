@@ -1,6 +1,4 @@
-// Build 731: a YouTube video opens over the page it was tapped on (Yali, Dec 27: "I click on a
-// video and then immediately throw it back to the mini player, the home screen reloads and I get
-// new recommendations ... I would like it to be over the home screen").
+// Build 731: a YouTube video opens over the page it was tapped on.
 // The page's part: a tap on a video on any page that isn't a video's goes to the app and leaves the
 // page alone; the video's own page starts it with sound; into the mini player while still loading;
 // back from it closes it.

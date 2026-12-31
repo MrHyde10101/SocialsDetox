@@ -1,4 +1,4 @@
-// Build 811 (Yali, Dec 31: "I want to receive notifications even when I'm in Socials, like in YouTube"):
+// Build 811:
 // with message notifications on, Instagram's page closes its live connections a few seconds after you've
 // left it and holds off new ones; back on Instagram it connects again.
 // Run: NODE_PATH=/tmp/jstest/node_modules node tests/test53.js <detox.js> <filters.json>

@@ -1,6 +1,6 @@
 // Build 421: YouTube's player gestures (pull down to the mini player, double-tap to skip) only
 // when the player itself is under the finger, not YouTube's search list or anything else drawn
-// over it (Yali, Dec 9: scrolling the search list over a playing video pulled the video down).
+// over it (scrolling the search list over a playing video pulled the video down).
 // Run: NODE_PATH=/tmp/jstest/node_modules node tests/test30.js <detox.js> <filters.json>
 'use strict';
 const fs = require('fs');

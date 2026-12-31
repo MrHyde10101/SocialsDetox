@@ -3,7 +3,7 @@ name: TestFlight
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "filters/**", "android/**", ".github/workflows/android*", "relay/**", "ci/relay.py", "ci/relay_look.py", "tests/relay.mjs", ".github/workflows/relay.yml", ".github/workflows/relay-look.yml"]
+    paths-ignore: ["**.md", "filters/**", "android/**", ".github/workflows/android*", "relay/**", "ci/relay.py", "tests/relay.mjs", ".github/workflows/relay.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -74,7 +74,19 @@ jobs:
 
       - name: Generate project
         id: project
+        env:
+          APNS_KEY_P8: ${{ secrets.APNS_KEY_P8 }}   # for the app's way into the relay, made from it
         run: |
+          python3 - <<'PY'
+          import os, re, subprocess
+          word = subprocess.run(["python3", "ci/relay.py", "app-key"], capture_output=True, text=True, check=True).stdout.strip()
+          if word:
+              print(f"::add-mask::{word}")
+              open(os.environ["RUNNER_TEMP"] + "/scrub.txt", "a").write(word + "\n")
+          text, n = re.subn(r'SocialsRelayKey: ""', f'SocialsRelayKey: "{word}"', open("project.yml").read())
+          assert n == 1
+          open("project.yml", "w").write(text)
+          PY
           # without "Communication Notifications" on the app's bundle ID (ci/asc.py): a plainer look
           if [ "$LOOK" != yes ]; then
             sed -i '' -e '/com.apple.developer.usernotifications.communication/d' -e 's/SocialsLook: true/SocialsLook: false/' project.yml

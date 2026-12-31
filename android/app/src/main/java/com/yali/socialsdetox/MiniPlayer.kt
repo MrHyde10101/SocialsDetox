@@ -189,7 +189,7 @@ object MiniPlayer {
             isClickable = true
             elevation = dp(a, 8f)
         }
-        box.addView(View(a).apply { setBackgroundColor(dark) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(a, 48f).toInt()))
+        box.addView(View(a).apply { setBackgroundColor(if (night) dark else Color.WHITE) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(a, 48f).toInt()))
         val picture = ImageView(a).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(Color.BLACK) }
         val player = FrameLayout(a).apply {
             addView(picture, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))

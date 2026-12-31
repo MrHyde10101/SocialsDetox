@@ -1,8 +1,8 @@
 import Intents
 import UserNotifications
 
-/// Makes a notification look like a message from someone (build 771; Yali, Dec 31: "with the persons
-/// profile pic"): iOS shows the sender's picture and name in place of the app's icon, which goes small in
+/// Makes a notification look like a message from someone (build 771): iOS shows the sender's picture
+/// and name in place of the app's icon, which goes small in
 /// its corner. Used by the SocialsNotify extension and, for messages that come while you're in Instagram,
 /// by the app. Needs "Communication Notifications" switched on for the app on Apple's website; a build made
 /// without it (SocialsLook false in Info.plist, see ci/asc.py) shows the picture small on the right.

@@ -3,7 +3,7 @@ import NaturalLanguage
 import Translation
 
 /// "Translate to English" under YouTube comments in another language (YouTube's app has it, its
-/// mobile site doesn't; Yali, Dec 9). The page sends the comments' text; which ones get the button
+/// mobile site doesn't). The page sends the comments' text; which ones get the button
 /// is decided here, on the phone, by Apple's language recognizer: anything that isn't English or
 /// Hebrew. A tap translates with Apple's on-device translation when that language is already
 /// downloaded on the phone (iOS 26 and later: nothing leaves the phone, works offline), otherwise

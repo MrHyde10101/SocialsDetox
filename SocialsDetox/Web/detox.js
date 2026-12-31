@@ -308,7 +308,7 @@
     }
   }
   // Facebook too since 471, only to log who scrolls the page (no "scrollGuard" in its filters, so
-  // nothing is blocked): Yali, Dec 9, "the Facebook feed is a bit jumpy"
+  // nothing is blocked): its feed was jumping
   if ((S.site === 'instagram' || S.site === 'facebook') && !cfg.mini) {
     S.pathAt = Date.now();
     try { guardPageScroll(); } catch (e) { /* the page scrolls as usual */ }
@@ -317,7 +317,7 @@
   // ------------------------------------------------------------ Instagram: no live connection while you're elsewhere
   // Instagram's page keeps connections open for new messages. As long as one is open you count as being
   // on Instagram, which is the likely reason that no notifications came while you were on YouTube in the
-  // app (Yali, Dec 31). So with message notifications on, a few seconds after you've left Instagram for
+  // app. So with message notifications on, a few seconds after you've left Instagram for
   // another site or for another app, its connections are closed and new ones held off; back on it,
   // Instagram connects again by itself ("online" makes it hurry). Filters: "offlineAway". Since 771.
   var LIVE = { away: false, open: [], closed: 0, refused: 0, timer: null };
@@ -388,8 +388,7 @@
   // The hiding further down stays as a backstop for anything this misses ("feedData" in the
   // filters; diagnostics: "feed data").
   var FD_KEY = 'xdt_api__v1__feed__timeline__connection';
-  // Since 401 also your own limit on the home feed (Settings, Yali: "no you're all caught up
-  // message in the end. Just more and more posts albeit from people I follow"): posts past the
+  // Since 401 also your own limit on the home feed (Settings): posts past the
   // most you chose (prefs.feedMax, counted once per post) come out too, the feed stops loading,
   // and the app's "You're all caught up" shows after the last post, outside Instagram's list.
   // (401's "last n days" went in 431: the ranked feed isn't in date order, so a post from 5 days
@@ -1041,7 +1040,7 @@
   // Instagram's whole app (on <body>, never inside its feed list: a node of ours in there threw its
   // list off, build 351). Home only (CSS); put back if something takes it away.
   // Placed by hand (fdPlaceEnd, build 441): in the page's flow after Instagram's app it took no
-  // room and never showed (Yali's 18:09 diagnostics: "end notice on the page", yet the page ended
+  // room and never showed ("end notice on the page", yet the page ended
   // 45 px under the last post). Instagram's app doesn't grow with its feed, its feed spills out of
   // it, so whatever comes after the app lands about a screen down, under the feed. Now the notice
   // is taken out of the flow and put where Instagram's content ends; the page grows by its height.
@@ -1132,8 +1131,8 @@
   }
 
   // ------------------------------------------------------------ Facebook: at most n posts on home
-  // Settings → Facebook → "Home: at most" (prefs.fbFeedMax; Yali, Dec 9: "put a cap on how many
-  // Facebook posts I see, like insta"). Facebook's mobile feed can't be filtered as data the way
+  // Settings → Facebook → "Home: at most" (prefs.fbFeedMax). Facebook's mobile feed can't be filtered
+  // as data the way
   // Instagram's is, so this works on the page. Each item of the home feed is an element with
   // data-tracking-duration-id in the feed box ([data-pull-to-refresh-action-id]), the selectors
   // other tools for m.facebook.com go by (the "FB Mobile - Clean my feeds" userscript). Posts the
@@ -1249,7 +1248,7 @@
   // things after it (later posts, Facebook's loader, separators). Only things in the page's flow:
   // never fixed, sticky or absolute layers (pull to refresh, sheets), nor bars.
   // Since 471 also what follows the feed box itself, up to its screen ([data-screen-id], never
-  // that screen's neighbours or anything right on <body>): Yali's 22:14 report had Facebook's page
+  // that screen's neighbours or anything right on <body>): once Facebook's page was
   // going on 67 px past the last post, a grey strip over the top of the notice, outside the box.
   // Those must be below the last post and hold nothing fixed or sticky (checked once each).
   var FL_BARS = '[role="tablist"], [data-detox-moved], [data-detox-pinbar], [data-detox-proxied], nav, header, [role="dialog"]';
@@ -1474,7 +1473,7 @@
     n.style.display = show ? 'flex' : 'none';
     if (!show) return;
     // under the last post, or under whatever of Facebook's page still goes on below it (nothing of
-    // Facebook's may sit over it: Yali's 22:14 screenshot had a grey strip over its top)
+    // Facebook's may sit over it: once a grey strip lay over its top)
     var lastAt = Math.round(last.getBoundingClientRect().bottom + (window.scrollY || 0)), flow = flFlowEnd(n);
     FBL.gap = flow - lastAt;
     var want = FBL.gap > 0 && FBL.gap <= 600 ? flow : lastAt;
@@ -1559,15 +1558,15 @@
   // ------------------------------------------------------------ YouTube extras
   if (S.site === 'youtube' && S.prefs.blockAds) youtubeAdShield();
   // S.prefs.pip is the "Keep the sound playing when I leave the app" setting (its old name, so the
-  // stored choice carries over). Picture in Picture itself is gone (build 231, Yali: "this should
-  // be detox anyway"): the app switches it off in its web views.
+  // stored choice carries over). Picture in Picture itself is gone (build 231): the app switches it
+  // off in its web views.
   if (S.site === 'youtube' && (S.prefs.pip || S.prefs.miniPlayer || cfg.mini)) keepPlayingInBackground();
   if (S.site === 'youtube' && S.prefs.pip) guardBackgroundSound();
 
   // ---- Sound and other apps (every page of the app's: Instagram, Facebook, YouTube, the mini
   // player, the comments sheet)
   // Netflix's picture in picture kept pausing while Instagram was open under it, with nothing to be
-  // heard in the app (Yali, Dec 10). The app's pages share one audio session, which WebKit (in its
+  // heard in the app. The app's pages share one audio session, which WebKit (in its
   // GPU process) gives the strongest category any of its pages asks for; "playback" stops other
   // apps' sound the moment the session starts. A page asks for it as soon as one of its videos
   // might be heard, and a muted feed video still stopping other apps is an old WebKit complaint
@@ -1581,7 +1580,7 @@
   // while the app is in the background or leaving it (the lock screen's controls need playback).
   // Filters, each site: "audioSession": {"confirm": 400, "after": 1500}; absent = left to WebKit.
   //
-  // Back to ambient after sound (build 571; Yali on 561: fine until Instagram's sound was turned on
+  // Back to ambient after sound (build 571; on 561 it was fine until Instagram's sound was turned on
   // once, then Netflix and Instagram kept pausing each other although the page read "ambient"). In
   // WebKit's GPU process the session's category comes from all the app's pages together, with the
   // route policy of any page that reports "long-form audio" (WebKit's own updates always do,
@@ -1770,7 +1769,7 @@
   setupAudioSession();
 
   // ---- Instagram and Facebook: videos off the screen don't play
-  // (Yali, Dec 10: videos playing muted with none of them on the screen.) A video that starts while
+  // (Before: videos playing muted with none of them on the screen.) A video that starts while
   // it's entirely off the screen, has no size or sits in a post the app hid is paused; so is one
   // still playing once scrolling stops with it off the screen. If the site starts the same video
   // again more than 4 times in 6 s, it's left alone for 30 s (no tug of war). Filters, Instagram
@@ -1839,8 +1838,8 @@
 
   // ---- YouTube: no playback in feeds
   // YouTube's home feed plays its first video by itself (muted), also while YouTube sits loaded
-  // behind Instagram, and those previews land in the watch history without being watched (Yali,
-  // Dec 10). Off the video page nothing plays: the page's own play() is turned down the way a
+  // behind Instagram, and those previews land in the watch history without being watched. Off the
+  // video page nothing plays: the page's own play() is turned down the way a
   // browser turns down autoplay (NotAllowedError, which YouTube's player expects), and a video
   // that starts anyway (the autoplay attribute) is paused at once by the app. Home, search,
   // subscriptions, channel trailers: all still. A video you open plays as usual (the watch page,
@@ -1903,7 +1902,7 @@
   if (S.site === 'youtube' && !cfg.mini) setupNoFeedPlayback();
 
   // ---- YouTube: autoplay next video, on or off (Settings; off unless you turn it on)
-  // Off (Yali, Dec 15: "when a video ends, it should just show the next video options"): the video
+  // Off: the video
   // stops at its end and the page stays as it is, with YouTube's own list of other videos. On:
   // YouTube carries on with the next video by itself, as it does everywhere else. Four layers:
   //  1. YouTube's data for a video page says whether its own autoplay switch starts on ("enabled"):
@@ -2159,7 +2158,7 @@
   // ---- YouTube: a player whose video has ended goes up with the page
   // YouTube pins its player (position: fixed) and the page scrolls under it. Good while something
   // plays; once the video has ended and stays there (above), it only covers a third of the list you
-  // came to choose from (Yali, Dec 17: "It should like go up, you know, not sit in front"). From then
+  // came to choose from. From then
   // on it lies at the top of the page and scrolls away with it, under YouTube's top bar, as YouTube's
   // own page does when it has no video to pin. Playing it again, or another video, pins it again.
   //  - If you had already scrolled when it ended, it slides up out of the way.
@@ -2345,7 +2344,7 @@
   // ---- YouTube: captions iOS draws itself, back in the middle
   // In fullscreen iOS shows the video in its own player and draws the captions too, going by the
   // place written on each one (a VTTCue). They began in the middle of the picture and ran off to the
-  // right (Yali, Dec 23, a screenshot: the box starts at exactly 50%). Why, from WebKit's source:
+  // right (the box starts at exactly 50%). Why, from WebKit's source:
   //  - a caption with no position of its own counts as "at 50%", and with its text or its box set to
   //    the start (left) that is where it begins, in the right half only;
   //  - captions that come inside YouTube's stream lose a position of 0% (InbandGenericTextTrack keeps
@@ -2608,8 +2607,8 @@
 
   // Switching to another site in the app pauses the video (its sound would play over that site).
   // Another site in the app: everything pauses, except (keepWatching, with "keep the sound
-  // playing" on) a video you're watching, which plays on like it does when you leave the app
-  // (Yali, Dec 8). A muted preview in a feed pauses.
+  // playing" on) a video you're watching, which plays on like it does when you leave the app. A muted
+  // preview in a feed pauses.
   function leaveNow(keepWatching) {
     var media = qsa('video,audio'), keep = null;
     if (keepWatching === true && S.prefs.pip) {
@@ -2629,7 +2628,7 @@
     }
     if (S.site === 'instagram') ppClose(true);
     // Instagram and Facebook: nothing plays again until you're back (their own autoplay restarted
-    // a paused video in the hidden page, with sound since 381, over YouTube's; Yali, Dec 9). The app
+    // a paused video in the hidden page, with sound since 381, over YouTube's). The app
     // also holds the whole web view's media natively; this is the page's own backstop.
     if (S.site !== 'youtube' && !cfg.mini) S.away = true;
     if (S.site === 'instagram') liveLeave();
@@ -2658,7 +2657,7 @@
 
   // The app is done with this page (the mini player was thrown down or closed). It's emptied right
   // after, but nothing may play here in the meantime, or if that doesn't go through: once, a closed
-  // mini player's sound went on with nothing left on the screen to stop it (Yali, Dec 17). Since 661.
+  // mini player's sound went on with nothing left on the screen to stop it. Since 661.
   function closeForGood() {
     S.closed = true;
     if (miniMode) clearInterval(miniMode.timer);
@@ -2703,8 +2702,7 @@
   // background, iOS pauses web video; if a video you were watching was playing, it's started again
   // so the sound carries on (music and the like). A muted preview in a feed is left alone.
   var bgState = { video: null, until: 0 };
-  // Build 681 (Yali, Dec 20: "sometimes video sound still pauses when I get out of the YouTube
-  // window"). Ways it could stay paused, all covered now: iOS's pause reaching the page before the
+  // Build 681. Ways it could stay paused, all covered now: iOS's pause reaching the page before the
   // app's "leaving" call (the video read as paused, so nothing was remembered: a video paused in
   // the last 2 s with no touch in the page just before it and no lock-screen button counts as
   // playing); a pause after the 2.5 s window that followed "in the background" (now 6 s); a play()
@@ -2718,8 +2716,7 @@
   }
 
   // ---- Another app takes the sound: YouTube stops for good
-  // (Yali, Dec 23: a WhatsApp voice recording started while YouTube plays outside the app "starts and
-  // then stops ... I need the app to stop the sound completely".) A recording, a call or another
+  // (a voice recording started in a messenger while YouTube plays outside the app stopped at once.) A recording, a call or another
   // app's video interrupts the phone's sound, and iOS pauses the video. The app took that for iOS's
   // pause on leaving and played it again (at once in the first 6 s outside, every half second in the
   // mini player, every second with another site open), and a play() makes WebKit take the phone's
@@ -2851,7 +2848,7 @@
       S.leavingUntil = Date.now() + 4000;
       // armed already now: iOS pauses the video as the app goes to the background, often before
       // the app's "in the background" call reaches the page; the pause itself restarts it at once
-      // (the split-second gap in the sound, Yali Dec 8)
+      // (the split-second gap in the sound)
       bgState.until = Date.now() + 6000;
       if (just) { vl('leaving the app: paused just before (by iOS), started again'); resume(v, 'leaving'); }
     }
@@ -3136,6 +3133,8 @@
         line('playback in feeds: ' + nfpDescribe());
         line('videos open over the page: ' + safe(ovDescribe));
         line('autoplay next video: ' + safe(apDescribe));
+        line('top bar on a video page: ' + (R().topBar ? (TB.on ? 'light' : 'as YouTube draws it') + ', darkened ' + TB.inked + ' parts' : 'left alone') +
+          '; in it ' + safe(function () { var b = document.querySelector((R().topBar || {}).box || '#header-bar'); return b ? qsa('svg', b).length + ' svg, ' + qsa('img', b).length + ' img' : 'no bar'; }));
         line('player once its video has ended: ' + safe(peDescribe));
         line('captions drawn by iOS: ' + safe(ctDescribe));
         var sst = document.getElementById('detox-site-style');
@@ -3347,9 +3346,9 @@
   // The style only exists in mini mode, so it needs no switch on <html>; the video is marked with an
   // attribute. (Up to build 281 both were classes, and YouTube rewrites the classes of <html> and of
   // its video as it updates the page: mini mode went off by itself, and the mini player showed the
-  // normal page squeezed small, its dark top bar as a black band above a cut-off video. Yali, 21:02.)
+  // normal page squeezed small, its dark top bar as a black band above a cut-off video.)
   // Everything around the mini video, by style sheet: nothing that would make a box the video is
-  // fixed to, or clip it. In Yali's diagnostics (build 301) YouTube had put a transform back on its
+  // fixed to, or clip it. In build 301 YouTube had put a transform back on its
   // player box (393 x 125, 48 px down, overflow hidden): the video was fixed to that box and cut
   // to it, a black bar above and below. The inline fixes of build 271 were lost whenever YouTube
   // set its own transform again; a style sheet rule with !important wins over that.
@@ -3468,9 +3467,7 @@
   }
 
   // ---- A video opens over the page you tapped it on (since 731)
-  // Yali, Dec 27: "when I first open it and I click on a video and then immediately throw it back to
-  // the mini player, the home screen reloads and I get new recommendations ... I would like it to be
-  // over the home screen." YouTube's site turns the page you're on into the video's page, so home was
+  // YouTube's site turns the page you're on into the video's page, so home was
   // gone, and minimizing had to load a new one. Now a tap on a video on any page that isn't a video's
   // (home, subscriptions, a channel, search) goes to the app ("openVideo"), which opens it in a page
   // of its own over this one; this one stays as it is underneath. A video tapped on a video's page
@@ -3797,7 +3794,7 @@
   }
 
   // The player really is what's under the finger, not something of YouTube's drawn over it there
-  // (the search list, a menu, a sheet). Yali, Dec 9: with a video playing, the search list opened
+  // (the search list, a menu, a sheet). Before: with a video playing, the search list opened
   // over the player, and scrolling it pulled the video down into the mini player: the gestures
   // only went by where the player sits on the screen. (The app's own scrub overlay takes no touches,
   // so it never counts as on top.)
@@ -4340,8 +4337,7 @@
   // Invisible posts collapse: below the screen at once (nothing you see moves); anywhere else as
   // soon as the page is still (finger up, no scrolling for 0.4 s), all together, with the page
   // moved by however far that moved what you're looking at, in the same instant. (Build 311 left
-  // the ones on screen until they were above it: blank stretches the height of a post or more,
-  // Yali's 23:55 screenshots.)
+  // the ones on screen until they were above it: blank stretches the height of a post or more.)
   function settleVeils() {
     var list = S.veiled;
     if (!list || !list.length) return;
@@ -4394,7 +4390,7 @@
 
   // A hidden post can leave its row behind: the wrapper the site keeps around each post, with
   // its height. On Instagram those empty rows were the endless blank stretch at the end of the
-  // feed (Yali's 16:26 recording). The row goes with its post ("collapseRows": the post selector).
+  // feed. The row goes with its post ("collapseRows": the post selector).
   function rowOf(el, sel) {
     for (var cur = el, d = 0; cur.parentElement && d < 8; d++) {
       var p = cur.parentElement;
@@ -4473,7 +4469,7 @@
       // the end of the feed: no space reserved for posts that will never show
       '[data-detox-endpad]{padding-bottom:0!important;min-height:0!important}',
       // a notice the app put in a page ("Explore is hidden…") goes while you search: the site draws
-      // its results over the page, and the text showed through them (Yali, build 251)
+      // its results over the page, and the text showed through them
       'html:has(input[placeholder]:focus, input[placeholder]:not(:placeholder-shown), textarea:focus) .detox-notice:not(.detox-end){display:none!important}',
       '[data-detox-endtrim]{padding-bottom:0!important;min-height:0!important;height:auto!important;max-height:none!important}',
       // a navigation bar moved to the bottom (Facebook), sitting above the home indicator
@@ -4496,6 +4492,7 @@
         'justify-content:center!important;overflow:hidden!important;cursor:pointer}'];
     // Hebrew and Arabic texts lined up on the right (runRtlText)
     if (R().rtlText) out.push(rtlCss());
+    if (S.site === 'youtube' && R().topBar) out.push(tbCss());
     // the app's end of the feed (on <body>) only shows on the home feed
     out.push('html:not([data-detox-page="home"]) #detox-feed-end{display:none!important}');
     // Facebook's home feed past your limit (runFeedLimit): posts after the last one you chose are
@@ -4548,6 +4545,81 @@
       post({ type: 'page', page: page });
     }
     return page;
+  }
+
+  // ---- YouTube: the top bar of a video's page in the page's own colours
+  // YouTube's mobile site draws that bar black on every video page. On a light page, with the phone in
+  // light mode, it's made white here, its white letters and icons dark (measured, not by name: every white
+  // shape or text in the bar, except one lying on a coloured shape, like the logo's play sign). The strip
+  // behind the clock then goes white too, and the clock stays visible. Filters: "topBar" {box}, absent =
+  // the bar as YouTube draws it.
+  var TB = { on: false, inked: 0, note: '' };
+  function tbNumbers(c) {
+    var m = (c || '').match(/[\d.]+/g);
+    if (!m || m.length < 3) return null;
+    var r = +m[0], g = +m[1], b = +m[2], a = m.length > 3 ? parseFloat(m[3]) : 1, top = Math.max(r, g, b);
+    return { alpha: a, light: (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255, colour: top ? (top - Math.min(r, g, b)) / top : 0 };
+  }
+  function tbWhite(c) { var n = tbNumbers(c); return !!n && n.alpha > 0.3 && n.light > 0.75 && n.colour < 0.25; }
+  function tbLightPage() {
+    if (matchMedia('(prefers-color-scheme: dark)').matches) return false;
+    // the page's colour beside its texts (pictures have none of their own)
+    var h = window.innerHeight || 800, light = 0, dark = 0;
+    [0.4, 0.5, 0.6, 0.75, 0.9].forEach(function (part) {
+      var n = tbNumbers(bgAt(4, h * part));
+      if (n) { if (n.light > 0.6) light++; else dark++; }
+    });
+    return light >= dark && light > 0;
+  }
+  function tbInk(bar) {
+    var all = bar.querySelectorAll('*');
+    for (var i = 0; i < all.length && i < 400; i++) {
+      var el = all[i];
+      if (el.hasAttribute('data-detox-ink')) continue;
+      var cs = getComputedStyle(el), marks = [];
+      if (el.ownerSVGElement) {
+        if (typeof el.getBBox !== 'function' || el.tagName === 'g') continue;
+        if (tbWhite(cs.fill)) marks.push('fill');
+        if (cs.stroke !== 'none' && tbWhite(cs.stroke)) marks.push('stroke');
+        if (marks.length && tbOnColour(el)) marks = [];
+      } else {
+        var words = false;
+        for (var c = 0; c < el.childNodes.length; c++) if (el.childNodes[c].nodeType === 3 && norm(el.childNodes[c].nodeValue)) words = true;
+        if (words && tbWhite(cs.color)) marks.push('text');
+        var mask = cs.webkitMaskImage || cs.maskImage;
+        if (mask && mask !== 'none' && tbWhite(cs.backgroundColor)) marks.push('mask');
+      }
+      if (marks.length) { el.setAttribute('data-detox-ink', marks.join(' ')); TB.inked++; }
+    }
+  }
+  function tbOnColour(el) {
+    var r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    var shapes = el.ownerSVGElement.querySelectorAll('path,rect,circle,ellipse,polygon');
+    for (var i = 0; i < shapes.length; i++) {
+      if (shapes[i] === el) continue;
+      var n = tbNumbers(getComputedStyle(shapes[i]).fill), q = shapes[i].getBoundingClientRect();
+      if (n && n.alpha > 0.3 && n.colour > 0.4 && x > q.left && x < q.right && y > q.top && y < q.bottom) return true;
+    }
+    return false;
+  }
+  function runTopBar(page) {
+    var rule = S.site === 'youtube' && !cfg.mini ? R().topBar : null, root = document.documentElement;
+    var bar = rule && page === 'watch' && !miniMode ? document.querySelector(rule.box || '#header-bar') : null;
+    var on = !!bar && tbLightPage();
+    if (on) tbInk(bar);
+    if (on !== TB.on || on !== root.hasAttribute('data-detox-topbar')) {
+      TB.on = on;
+      if (on) root.setAttribute('data-detox-topbar', 'light'); else root.removeAttribute('data-detox-topbar');
+      edgesSoon();
+    }
+  }
+  function tbCss() {
+    var on = 'html[data-detox-topbar][data-detox-topbar] ', box = on + (R().topBar.box || '#header-bar');
+    // (a touch on the bar stays on the bar: YouTube lets it through to the page under it, and the colour
+    // at the top is found the way a touch is)
+    return box + ',' + box + ' header:not([role="dialog"]){background-color:#fff!important;pointer-events:auto!important}' +
+      on + '[data-detox-ink~="fill"]{fill:#0f0f0f!important}' + on + '[data-detox-ink~="stroke"]{stroke:#0f0f0f!important}' +
+      on + '[data-detox-ink~="text"]{color:#0f0f0f!important}' + on + '[data-detox-ink~="mask"]{background-color:#0f0f0f!important}';
   }
 
   function runSelectors(page) {
@@ -4738,7 +4810,7 @@
   // Move a bar of navigation links from the top of the page to the bottom (e.g. Facebook's tabs).
   // The page's background. With none set on <body> or <html>, what shows is the browser's own page
   // colour: white, unless the page says it does dark mode (color-scheme) and the phone is in it.
-  // (Build 281 went by the phone alone: Facebook, which has no dark mode, got a dark bar; Yali, 21:02.)
+  // (Build 281 went by the phone alone: Facebook, which has no dark mode, got a dark bar.)
   function pageBackground() {
     var els = [document.body, document.documentElement];
     for (var i = 0; i < els.length; i++) {
@@ -4780,7 +4852,7 @@
 
   // The colour of a bar moved to the bottom: its tabs' own, else the page's around it. (Facebook
   // sets no colour on its page as a whole: with the phone in dark mode the bar came out black,
-  // the white tabs sitting on it like boxes; Yali, 18:07.) The bar itself is skipped: the app's
+  // the white tabs sitting on it like boxes.) The bar itself is skipped: the app's
   // own style paints it.
   function barBackground(bar) {
     if (bar) {
@@ -4948,7 +5020,7 @@
   }
 
   // Facebook hides its whole header, tab bar included, once you've scrolled down a long way, and
-  // shows it again only near the top (Yali, 22:49: the bar at the bottom disappeared and switching
+  // shows it again only near the top (the bar at the bottom disappeared and switching
   // tabs meant scrolling all the way up). The bar moved to the bottom went with it. While it's
   // hidden on the same screen, the app's own bar stands in: copies of the tabs, taps go to the
   // real ones (as on Marketplace and Groups).
@@ -5286,7 +5358,7 @@
       if (!document.body || document.hidden) return;
       var w = window.innerWidth, h = window.innerHeight;
       // pulled past the top or the end (iOS's rubber band): what's under the top line then isn't
-      // the page's top (Yali's 18:05 recording: past the last post the strip over the page turned
+      // the page's top (past the last post the strip over the page turned
       // black, from the video under Instagram's header, and the clock went). Look again once it
       // has settled back.
       var se = document.scrollingElement || document.documentElement;
@@ -5511,7 +5583,7 @@
   // The app's end while it's only waiting isn't on the page at all: just a note of the feed row it
   // follows (S.endAfter, S.endPending). Anything put into Instagram's list, even an empty marker
   // with no height, throws off the heights it lays its posts out with when it re-adds them: the
-  // feed emptied and refilled and the page jumped (Yali's 00:57 diagnostics on 321, every jump
+  // feed emptied and refilled and the page jumped (build 321: every jump
   // with the marker being moved; posts vanishing in the 301 recording). The notice goes in only
   // once the end is final, when you're there.
   function endPresent() {
@@ -5575,8 +5647,7 @@
   // Final: the tick and "You're all caught up". Waiting: an invisible marker that takes no room,
   // and nothing else on the page is touched. (Build 291 showed the notice, hid and trimmed the
   // room after it, then took it all back a second later when a real post came in below: the end
-  // showed after the first post, and Instagram's feed jumped about, worse than before; Yali,
-  // 21:02 and the 21:59 recording.)
+  // showed after the first post, and Instagram's feed jumped about, worse than before.)
   function noticeFinal(n, final) {
     if (!n || !n.__parts) return;
     var p = n.__parts;
@@ -5633,13 +5704,13 @@
     for (var k = 0; k < spins.length; k++) {
       var sr = spins[k].getBoundingClientRect();
       // (only one you can see: one far below, past posts made invisible, kept the end from coming
-      // while the screen was empty; Yali's 23:55 screenshots)
+      // while the screen was empty)
       if (sr.height > 0 && sr.top < vh && sr.bottom > 0 && !spins[k].closest('[' + HIDDEN + '], .detox-notice') &&
           belowEnd(spins[k])) { loading = true; break; }
     }
     // the barrier: as soon as the room after the last real post shows on the screen (its top in
     // the upper 60%), nothing in it, nothing loading and your finger up for half a second, the
-    // end is final: the room goes and the notice shows (Yali on 301: the end came only a second
+    // end is final: the room goes and the notice shows (on 301 the end came only a second
     // after scrolling into the empty part)
     var top = Math.max(r.top + 40, vh * 0.15), bottom = vh - 110, empty = false;
     if (r.top < vh * 0.6 && top < bottom && !loading) {
@@ -5699,7 +5770,7 @@
     trimBelow();
   }
 
-  // Room still left below the notice (Yali's 17:16 recording: the notice, then blank space to
+  // Room still left below the notice (the notice, then blank space to
   // scroll into): it's in a box around the feed, kept tall by its own height, minimum height or
   // bottom padding. Each such box around the notice is shrunk to its content; if that would cut
   // into what's above (the notice moves, or the box no longer reaches it), it's put back.
@@ -6027,7 +6098,7 @@
     if (anchor) endFeed(anchor, rule, true); else endFeedAfter(arts[lastVis], rule, true);
   }
 
-  // The wall (Yali, 21:02: "just hit the barrier, stop it even before it comes"): once everything
+  // The wall: once everything
   // the site has loaded after the last real post is hidden (at least 3 posts, nothing real among
   // them) and that post is within two and a half screens, the feed ends right after it, before
   // you get there; the room below goes, so the page simply stops. Soft: if real posts turn up
@@ -6183,7 +6254,7 @@
 
   // ---- Instagram: double-tap a photo or video to like it (never un-likes, like the app)
   // On a video, one tap pauses or plays it, so a double tap used to pause it and start it again on
-  // the way to the like (Yali, Dec 15). As in Instagram's own app, a tap on a video now waits a
+  // the way to the like. As in Instagram's own app, a tap on a video now waits a
   // moment (`wait`, 250 ms from the finger lifting) to see whether a second one follows:
   //   no second tap: the click is handed to Instagram (dtRelease), which pauses or plays as before;
   //   a second tap:  neither click reaches Instagram; the post is liked, the video isn't touched.
@@ -6522,18 +6593,16 @@
   // layout, build 351): it scrolls with the page and is re-placed when the video moves.
   // The strip takes the whole touch from the start (touch-action none, touchstart prevented): in
   // 361 iOS took a quick sideways drag as a page pan and the bar only followed after a press and
-  // hold (Yali). An up or down drag that starts there scrolls the feed by the app's hand, with a
+  // hold. An up or down drag that starts there scrolls the feed by the app's hand, with a
   // fling at the end like iOS's own (deceleration 0.998 per ms).
-  // Since 671 the strip also reaches VB_BELOW px below the video (Yali, Dec 20: "I don't have a
-  // place to click ... It's really hard to catch it"): the line is the video's bottom edge, and a
+  // Since 671 the strip also reaches VB_BELOW px below the video: the line is the video's bottom edge, and a
   // finger aimed at it lands as often just below it as just above, where the strip used to end.
   // Below the video a drag still moves through it, but a tap on something there (the comment or
   // share button's top edge) is handed to it as a click; a tap on nothing there moves the video.
   var VB = { root: null, track: null, fill: null, knob: null, label: null, grip: null, v: null, rect: null,
              touch: null, raf: 0, limits: null, limitsAt: 0, log: [], idle: null, on: false, below: -1, passed: 0,
              drags: 0, missed: 0, missedAt: 0 };
-  // Build 681 (Yali on 671: "Whenever I try to just slide across, it doesn't work. I have to wait
-  // on it for a second and then start sliding it"): the bar sits above every layer of Instagram's
+  // Build 681: the bar sits above every layer of Instagram's
   // (z-index 10 let a see-through layer of the post's sit over the strip: the line showed, the
   // finger went to Instagram), it reaches across the video's whole width but for 20 px at each
   // screen edge (iOS's back swipe and the app's dock), a tap on a button inside the strip (the
@@ -6953,16 +7022,13 @@
   }
 
   // ---- Instagram and Facebook: sound on stays on, sound off stays off, off at each launch
-  // Yali (Dec 9): "if I play sound on a reel, then I don't want to be needed to unmute every time
-  // I watch another video on Instagram ... if it's on, it's on. If it's off, it's off." Instagram's
-  // mobile site starts every video muted. The app notes your last choice (a video's sound turned on
+  // Instagram's mobile site starts every video muted. The app notes your last choice (a video's sound turned on
   // or off within 0.8 s of a tap, on a video in view; kept in localStorage, so it lasts) and gives
   // the video playing in view the same, through Instagram's own sound button when it has one (so
   // its icon agrees and the next tap on it does what you'd expect), otherwise on the video itself.
   // Never a video the app hid. If Instagram keeps undoing it on a video, the app stops after three
   // goes on that one ("keepSound" in the filters).
-  // Since 721 (Yali, Dec 26: "The default ... should be that it's muted. Only if I click, then it's
-  // going to be loud ... if I completely close the app, it should start again as muted"): the choice
+  // Since 721: the choice
   // lasts as long as the app's launch. The app gives its pages the launch's name (cfg.launch: the
   // same after leaving the app and coming back, a new one once it was closed for good); a choice
   // kept under another name doesn't count, and the page starts muted. Page loads, other sites in
@@ -7367,6 +7433,7 @@
       try { settleVeils(); } catch (e) { noteError('settleVeils', e); }
       var steps = [runSelectors, runContainers, runBranches, runChildText, runItemsWithText, runBanners,
                    runMoveToBottom, runAfterText, runBlankEnd, runDeadEnd, runStoryAds, reportUnread, reportLayout];
+      if (S.site === 'youtube') steps.push(runTopBar);
       if (page !== 'stories') steps.push(applyEdgeBars, reportEdges);
       else steps.push(clearEdges);
       if (S.site === 'instagram' && FD.ended) steps.push(fdShowEnd);   // the feed's end follows Instagram's content
@@ -7445,8 +7512,7 @@
   // The app allows landscape only while a video is fullscreen, and turning the phone sideways then
   // just turns the picture. It used to go by the begin and end events alone, so one missed end event
   // left it thinking a video was still fullscreen: turning the phone showed the page sideways
-  // instead of the video fullscreen (Yali, Dec 16, after listening in the background: "on" at
-  // 09:02:40, never "off"). An end event is missed, for one, when the video has left the page by
+  // instead of the video fullscreen (after listening in the background: "on", never "off"). An end event is missed, for one, when the video has left the page by
   // then: WebKit sends it to the video, and it no longer passes through the document. So while
   // fullscreen is on, WebKit is also asked every second, and on coming back to the app.
   function fsNote(text) {
@@ -7734,7 +7800,7 @@
 
   // ------------------------------------------------------------ YouTube: translate comments
   // YouTube's app has "Translate to English" under comments in other languages; its mobile site
-  // doesn't (Yali, Dec 9). The app adds it, the way other apps built on YouTube's mobile site do:
+  // doesn't. The app adds it, the way other apps built on YouTube's mobile site do:
   // the page hands the comments' text to the app, which tells which are in a language other than
   // English or Hebrew (Apple's language recognizer, on the phone); only those get the button. A
   // tap asks the app for the translation (Apple's on-device translation when that language is
@@ -7959,7 +8025,7 @@
   // ------------------------------------------------------------ Hebrew and Arabic text on the right
   // The sites' mobile pages lay a caption, comment or bio out left to right whatever its language:
   // Instagram's texts are inline <span dir="auto"> in a left-to-right block, so Hebrew read right
-  // to left but sat on the left (Yali, Dec 10, a Hanukkah caption). A text holding Hebrew or Arabic
+  // to left but sat on the left. A text holding Hebrew or Arabic
   // gets `unicode-bidi: plaintext` with `text-align: start` on the block it lines up in: each line
   // (paragraph) takes its direction from its first letter and lines up on that side, as in the
   // apps; a line that starts in English stays on the left.
@@ -8031,8 +8097,8 @@
       }
       var names = around.before && cAligns && rtlStartsRtl(el) ? rtlNames(el, c) : [];
       if (names.length) {
-        // Instagram's caption: [username (inline-block)] [text] in a box that shrinks to fit
-        // (Yali's 21:03 diagnostics). The name keeps the left (floated, left to right inside); the
+        // Instagram's caption: [username (inline-block)] [text] in a box that shrinks to fit.
+        // The name keeps the left (floated, left to right inside); the
         // box becomes as wide as its block and right to left (direction: rtl, not only the line's
         // direction: WebKit kept a left float's room on the wrong side of a right-to-left line in
         // a left-to-right box: 511's first line stopped a name's width short of the right, and the
@@ -8280,14 +8346,13 @@
 
   // ------------------------------------------------------------ Instagram: hold a profile picture to see it big
   // Instagram's app shows a profile picture big when you press and hold it; its mobile site has
-  // nothing (Yali, Dec 10: "I can't long press on somebody that I don't follow's profile picture to
-  // enlarge it"). Hold a profile picture anywhere (a profile's header, a post's or comment's
+  // nothing. Hold a profile picture anywhere (a profile's header, a post's or comment's
   // author, search, followers lists) for 0.45 s without moving: it opens big in the middle of the
   // screen over the blurred page, growing out of the small one, first from the picture already on
   // the page, then at full size once Instagram's own API answers (web_profile_info:
   // profile_pic_url_hd; then users/<id>/info: hd_profile_pic_url_info, up to 1080 px, when it
   // answers on the web). The finger lifting doesn't tap what's under it (no story opens, no profile
-  // link). Two fingers zoom into it (it springs back to the big circle when you let go: Yali, Dec 10);
+  // link). Two fingers zoom into it (it springs back to the big circle when you let go);
   // a tap anywhere closes it, so does leaving the page.
   // Filters: "profilePhoto": {"alt": [...], "selectors": [...], "round": true, "hold": 450,
   // "appId": "...", "fullSize": true}; absent = off.
@@ -8661,8 +8726,8 @@
   // ------------------------------------------------------------ Instagram: pinch a photo to zoom
   // Instagram's app lifts a post's photo off the page when two fingers spread on it: it grows and
   // moves with them over the darkened page and springs back into its post when they let go. Its
-  // mobile site has nothing, and the browser's own zoom is off in the app (Yali, Dec 24: "Can't
-  // zoom on photos like real insta"). Any photo at least `min` of the screen's width does it (a
+  // mobile site has nothing, and the browser's own zoom is off in the app. Any photo at least `min` of
+  // the screen's width does it (a
   // post's, each one of a carousel, one opened in messages), and a post's video.
   // What moves is a copy on <body> (#detox-iz) at the photo's very place, because the photo itself
   // sits in boxes that cut it off (the post, the carousel); the photo is see-through meanwhile and
@@ -8998,8 +9063,8 @@
   // post's comment button (or "View all n comments") is caught before Instagram's own code sees it,
   // the post's photo or video is scrolled up to just under the top bar, and the app opens the
   // comments page in a sheet over the feed, starting just under the post's media (`openComments`
-  // with mediaBottom): the feed stays as it is, so the video keeps playing above the sheet (Yali,
-  // Dec 10). In the sheet's own page (cfg.sheet) the comments page's back button closes the sheet
+  // with mediaBottom): the feed stays as it is, so the video keeps playing above the sheet. In the
+  // sheet's own page (cfg.sheet) the comments page's back button closes the sheet
   // (on the page it opened with). Filters: "commentsSheet": {"onlyPages": [...], "icons": [...],
   // "links": [...], "back": [...]}; absent = off.
   var CS = { opened: 0, shared: 0, last: '', log: [], open: null, media: null, raf: 0, left: 0, sheetTop: null,
@@ -9071,8 +9136,7 @@
   }
 
   // A tap on the page above an open sheet (the post, its video, the top bar) closes the sheet and
-  // does nothing else, as a tap outside a sheet does in iOS apps (Yali, Dec 11: "they should also
-  // go away when I tap somewhere outside of them"). A tap = one finger, lifted within 400 ms
+  // does nothing else, as a tap outside a sheet does in iOS apps. A tap = one finger, lifted within 400 ms
   // (a held profile picture opens at 450), moved ≤ 10 px, the page not scrolled meanwhile, and put
   // down after the sheet opened. The page gets no click from it (touchend's default prevented, and
   // any click, mousedown or mouseup in the next 700 ms is swallowed); a drag still scrolls the feed
@@ -9111,8 +9175,8 @@
 
   // While a post's sheet is open, the feed above it still scrolls. Once less than `leaveAt` (35%)
   // of the post's photo or video still shows between the top bar and the sheet (scrolled on past
-  // it, or back up so the sheet covers it), the sheet closes (Yali, Dec 10: "it should go away when
-  // I scroll past a post"). Only after a finger has been on the feed since it opened: the app's own
+  // it, or back up so the sheet covers it), the sheet closes. Only after a finger has been on the feed
+  // since it opened: the app's own
   // scroll that put the post under the top bar doesn't count. The app tells the page where the
   // sheet's top is (csSheet); dragged up to the whole screen, nothing of the feed shows and nothing
   // is judged. "commentsSheet": {"leaveAt": 0.35}; 0 = the sheet stays.
@@ -9185,8 +9249,7 @@
   }
 
   // a post's link: /p/CODE/, /reel/CODE/, /tv/CODE/ (also after a username). Not /reels/…: a video
-  // post's "original audio" link is /reels/audio/<id>/, and 541 took "audio" for the post (Yali's
-  // 21:44 diagnostics: "/p/audio/comments/", a page that has nothing to do with the post).
+  // post's "original audio" link is /reels/audio/<id>/, and 541 took "audio" for the post ("/p/audio/comments/", a page that has nothing to do with the post).
   var CS_POST = /^\/(?:[A-Za-z0-9._]+\/)?(?:p|reel|tv)\/([A-Za-z0-9_-]{5,})(?:\/|$)/;
   function csCode(href) {
     if (!href) return '';
@@ -9447,8 +9510,7 @@
 
   // ------------------------------------------------------------ Instagram: replying to a story
   // Tapping a story's reply box left it behind the keyboard: the page had to be dragged up to see
-  // the message and Send, and the story went off the top (Yali, Dec 16: "just the message would come
-  // up above the keyboard and I would still see the story"). Now the story stays where it is and
+  // the message and Send, and the story went off the top. Now the story stays where it is and
   // only the bar with the message (srPick: the box around the field that's no taller than a bar)
   // moves up, to just above the keyboard; the quick reactions go up with it if it would cover them.
   // - How tall the keyboard is: from the app (`__detox.keyboard`), as it starts to come up; before
@@ -9784,7 +9846,7 @@
 
   // ------------------------------------------------------------ Instagram: a tap on a cut caption opens it
   // A caption cut with "… more" opens only from "more" on the site; in the app a tap anywhere on
-  // its text does (Yali, Dec 10). Links in it (the name, @mentions, #tags) and buttons keep their
+  // its text does. Links in it (the name, @mentions, #tags) and buttons keep their
   // own taps. Filters: "expandCaption": {"text": [...], "more": ["more", "עוד", ...]}; absent = off.
   var EC = { opened: 0, busy: false, missed: 0, log: [] };
   function ecNote(msg) {
@@ -9880,7 +9942,7 @@
   // ------------------------------------------------------------ a site's own extra style
   // "style" in a site's filters (a CSS string, or a list of rules): added to its pages as it is,
   // so a part of a site can be restyled with a filter update, without a new build (first for
-  // YouTube's search list, Yali, Dec 11). A child of <html>, so a site replacing <head> keeps it.
+  // YouTube's search list). A child of <html>, so a site replacing <head> keeps it.
   // Since 601. Put again by update() (new filters reach an open page without a reload, since 611).
   function siteStyle() {
     var css = R().style;
@@ -9900,7 +9962,7 @@
 
   // ------------------------------------------------------------ YouTube: the search list, recorded for the diagnostics
   // The list of past searches and suggestions that opens under YouTube's search box looks old
-  // next to YouTube's app (Yali, Dec 11: "looks like 2010 internet"). Its markup isn't known yet,
+  // next to YouTube's app. Its markup isn't known yet,
   // and it closes when Settings opens, so whenever a search box is focused or typed in, what's
   // under it is recorded 600 ms later: the box and its ancestors, what's at points down the screen
   // with their styles, and the outline of the box holding those points. Texts are given as lengths
@@ -9987,8 +10049,7 @@
   }
 
   // ------------------------------------------------------------ YouTube: past searches get the fill-in arrow
-  // Yali (Dec 20): the past searches showed an × where YouTube's app has the ↖ that puts a search
-  // in the box ("I think it hides these fill-in arrows"). YouTube's mobile site gives a past search
+  // The past searches showed an × where YouTube's app has the ↖ that puts a search in the box. YouTube's mobile site gives a past search
   // a Remove link (a.ytSuggestionComponentRemoveLink) and no arrow; only typed suggestions get
   // YouTube's own arrow button. With "searchFill" in the filters the page is marked
   // (html[data-detox-ysfill]), the filters' style draws that Remove link as the arrow, and a tap on
@@ -10045,8 +10106,8 @@
   }
 
   // the search goes in the box, as YouTube's own arrow does it. On the phone (671) a value set
-  // from script with an "input" event didn't reach the box (Yali, Dec 20: "It doesn't like put
-  // the text in the search box"), so the text is typed in as the keyboard types (WebKit's own
+  // from script with an "input" event didn't reach the box, so the text is typed in as the keyboard
+  // types (WebKit's own
   // editing: insertText over the whole of what's there, the same trusted beforeinput and input
   // events a key press makes); only if that does nothing is the value set by hand. 300 ms later the
   // note says whether the box still holds it.
@@ -10122,8 +10183,7 @@
     }, 500);
   }
 
-  // ---- Swiping a past search to the left (Yali, Dec 20: "either hold it or like slide it to the
-  // left, like Apple works"). As in iOS lists: the row slides with the finger and a red Delete
+  // ---- Swiping a past search to the left. As in iOS lists: the row slides with the finger and a red Delete
   // shows in the room it leaves (#detox-ysw, the app's own box over the list, never a node in
   // YouTube's); let go past half the button and it stays open, a flick left opens it too; slide
   // past "full" (0.6) of the row's width and letting go deletes at once (a haptic when it gets
@@ -10438,11 +10498,10 @@
   }
 
   // ------------------------------------------------------------ AI slop
-  // Yali, Dec 21: "I want to filter out everything that is AI slob." His choices (that day): what
-  // the sites label as AI, a community list of YouTube slop channels, and a list of his own on all
-  // three sites (hold an account's name to block it); an AI-labelled post from an account he
-  // follows gets a cover with "Show anyway", anyone else's goes; and Facebook's home keeps only
-  // friends, groups and Pages he follows (a "hideItemsWithText" rule, Follow / Join). Nothing can
+  // What goes: what the sites label as AI, a community list of YouTube slop channels, and a list of
+  // your own on all three sites (hold an account's name to block it); an AI-labelled post from an
+  // account you follow gets a cover with "Show anyway", anyone else's goes; and Facebook's home keeps
+  // only friends, groups and Pages you follow (a "hideItemsWithText" rule, Follow / Join). Nothing can
   // catch all of it: the sites label only some AI content, and judging the pixels is too unreliable.
   // The data part is near the top (YouTube's data; Instagram's in fdConnection). On the page:
   // - covers over the picture or video of AI-labelled posts (Instagram: its data, or the label's
@@ -11219,7 +11278,7 @@
   if (S.site === 'instagram' || (S.site === 'facebook' && R().holdPost)) setInterval(function () { try { shiftWatch(); } catch (e) { /* diagnostics only */ } }, 250);
 
   // ---- Instagram: back to where you were on the feed
-  // Coming back from a profile (or a post, or stories) showed the top of the feed (Yali on 361).
+  // Coming back from a profile (or a post, or stories) showed the top of the feed.
   // Instagram puts you back itself only once enough of the feed has loaded again, which with the
   // hidden posts can take seconds; by then you're scrolling, and the guard took it for a jump
   // (most likely build 351's 313 -> 2712 too). The app now does it itself: it keeps note of the
@@ -11296,7 +11355,7 @@
   }
 
   // ---- Instagram: the post you're looking at stays where it is
-  // Build 371's diagnostics (Yali, 16:27, a reel in the feed had just ended): twice in four
+  // Build 371's diagnostics: twice in four
   // seconds the post on screen moved down the page (703 px, then 1112 px) while Instagram's list
   // put posts in and took them out around it (the page 5476 -> 6178 -> 10503 -> 7024 px tall),
   // with no script scrolling and no finger down. WebKit's own scroll anchoring has been off on
@@ -11476,6 +11535,7 @@
   try {
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
       S.edges = null;
+      schedule(50);
       edgesSoon();
     });
   } catch (e) { /* older engines */ }

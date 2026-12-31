@@ -55,7 +55,7 @@ let own = note(#"{"message":"maya: hi: there","t":"maya","href":"/direct/t/5/"}"
 check(own?.title == "maya" && own?.body == "hi: there" && own?.url.absoluteString == "https://www.instagram.com/direct/t/5/", "her own chat")
 let photo = note(#"{"type":"direct_v2_message","message":"maya sent you a photo.","href":"instagram://direct_v2?id=340282366841710300949128&x=1"}"#)
 check(photo?.title == "Instagram" && photo?.body == "maya sent you a photo." && photo?.url.absoluteString == "https://www.instagram.com/direct/t/340282366841710300949128/", "a photo, the app's own kind of address")
-let several = note(#"{"type":"direct","message":"[yali] maya: hi"}"#)
+let several = note(#"{"type":"direct","message":"[me_too] maya: hi"}"#)
 check(several?.title == "maya" && several?.body == "hi", "several accounts")
 let like = note(#"{"type":"like","message":"leo liked your photo.","href":"https://www.instagram.com/p/ABC/"}"#)
 check(like?.isMessage == false && like?.title == "Instagram" && like?.url.path == "/p/ABC", "a like isn't a message")
@@ -81,7 +81,7 @@ check(PushNote.numbers("https://www.instagram.com/direct/inbox/?thread_id=123456
 check(ChatHint(packed: full!.hint.packed) == full?.hint && ChatHint(packed: "") == nil, "through the notification and back")
 
 // shaped like the real ones of Dec 31, 2026 (names, numbers and text made up)
-let real = note(#"{"type":"direct_v2_text","message":"are we still on for tonight","t":"maya_c","n":"0a1b2c","time":1798687360,"params":{"PushNotifID":"abc","a":"https://scontent-x.cdninstagram.com/v/t51/m.jpg?stp=x&oh=1","aud_sn":"yali_x","badge":"1","bc":"{\"di\":1}","c":"direct_v2_text","cc":"7000000000000000001","collapse_key":"direct_v2_message","f":"104500000000001","ig":"direct_v2?id=340282366841710300949128123456789012345&x=30000000000000000000000000000000000","im":"are we still on for tonight","it":"maya_c","mid":"mid.$cAAA","s":"10000000077","t_id":"340282366841710300949128123456789012345","ts":"1798687360000","u":"100000001"}}"#)
+let real = note(#"{"type":"direct_v2_text","message":"are we still on for tonight","t":"maya_c","n":"0a1b2c","time":1798687360,"params":{"PushNotifID":"abc","a":"https://scontent-x.cdninstagram.com/v/t51/m.jpg?stp=x&oh=1","aud_sn":"me_x","badge":"1","bc":"{\"di\":1}","c":"direct_v2_text","cc":"7000000000000000001","collapse_key":"direct_v2_message","f":"104500000000001","ig":"direct_v2?id=340282366841710300949128123456789012345&x=30000000000000000000000000000000000","im":"are we still on for tonight","it":"maya_c","mid":"mid.$cAAA","s":"10000000077","t_id":"340282366841710300949128123456789012345","ts":"1798687360000","u":"100000001"}}"#)
 check(real?.isMessage == true && real?.sender == "maya_c" && real?.words == "are we still on for tonight" && real?.under == nil, "a real one: who and what")
 check(real?.hint.links == ["340282366841710300949128123456789012345"] && real?.hint.user == "10000000077", "its chat and its sender, not you")
 check(real?.hint.numbers == ["104500000000001", "340282366841710300949128123456789012345"], "the numbers to try")

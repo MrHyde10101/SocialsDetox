@@ -7,8 +7,8 @@ struct Prefs: Codable, Equatable {
     /// Show Instagram's Explore grid (strangers' posts). Search works either way.
     var exploreGrid = false
     /// Instagram's home opens its own Following feed instead of the normal home (which has the
-    /// stories row): only accounts you follow, newest first. Off by default (Yali, Dec 8: home
-    /// with stories). A new name, so the old "on" setting from builds 141–191 doesn't carry over.
+    /// stories row): only accounts you follow, newest first. Off by default (home
+    /// is the one with stories). A new name, so the old "on" setting from builds 141–191 doesn't carry over.
     var followingOnly = false
     /// Keep the Shorts shelf on YouTube's Subscriptions feed and channel pages.
     var subscriptionShorts = true
@@ -18,19 +18,19 @@ struct Prefs: Codable, Equatable {
     /// since build 231; the old name keeps the stored choice).
     var pip = true
     /// YouTube goes on to the next video by itself when one ends. Off: it stops there and shows the
-    /// other videos to pick from (Yali, Dec 15).
+    /// other videos to pick from.
     var autoplayNext = false
-    /// Shrink YouTube videos into the floating in-app mini player. Always on since build 331 (Yali
-    /// removed the setting); still sent to the page script, and an old stored "off" is ignored.
+    /// Shrink YouTube videos into the floating in-app mini player. Always on since build 331 (the
+    /// setting was removed); still sent to the page script, and an old stored "off" is ignored.
     let miniPlayer = true
     /// Let pages run up under the status bar (with the system blur) instead of a coloured strip.
     var edgeToEdge = true
     /// Instagram's home feed: at most this many posts (0 = no limit), then "You're all caught up".
-    /// (Build 401 also had "posts from the last n days"; removed in 431, Yali: the ranked feed isn't
+    /// (Build 401 also had "posts from the last n days"; removed in 431: the ranked feed isn't
     /// in date order, so a day limit cut it off with newer posts still to come.)
     var feedMax = 0
     /// Facebook's home feed: at most this many posts (0 = no limit), then "You're all caught up"
-    /// (build 461, Yali: "put a cap on how many Facebook posts I see, like insta").
+    /// (build 461).
     var fbFeedMax = 0
     /// Notifications of Instagram messages, through the relay (build 741). Off until you turn it on:
     /// iOS asks for permission then.

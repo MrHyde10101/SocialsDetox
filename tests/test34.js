@@ -23,12 +23,12 @@ function setup(opts) {
   opts = opts || {};
   const dom = new JSDOM('<!DOCTYPE html><html><head><style>span,a{display:inline}#bar{position:fixed}</style></head><body>' +
     '<div id="bar">Instagram</div><main>' +
-    '<article id="art"><header><a href="/eretznehederet/">eretznehederet</a></header>' +
+    '<article id="art"><header><a href="/some_tv_show_1/">some_tv_show_1</a></header>' +
     '<div id="media"><video id="v"></video></div>' +
     '<a id="audio" href="/reels/audio/1234567890/">Original audio</a>' +
     '<section><div role="button" id="like"><svg aria-label="Like"></svg></div>' +
     '<div role="button" id="cbtn"><svg id="cicon" aria-label="Comment"><path id="cpath"></path></svg><span id="ccount">3</span></div></section>' +
-    '<div id="cap"><div id="name"><a href="/eretznehederet/">eretznehederet</a></div> ' +
+    '<div id="cap"><div id="name"><a href="/some_tv_show_1/">some_tv_show_1</a></div> ' +
     '<span id="txt" class="_ap3a _aaco" dir="auto">בנט מסביר <a id="tag" href="/explore/tags/x/">#x</a>' +
     '<span id="inner"> ו</span>… <span id="more">more</span></span></div>' +
     '<a id="all" href="/p/ABC123/comments/">View all 3 comments</a>' +

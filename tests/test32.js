@@ -1,6 +1,6 @@
 // Build 471: what Facebook keeps under its feed box (a grey strip, room at the bottom of its
 // screen) goes too once the feed has ended, things it adds there later are hidden before they're
-// drawn, and the notice never sits under anything of Facebook's (Yali's 22:14 screenshot).
+// drawn, and the notice never sits under anything of Facebook's.
 // Build 461: at most n posts on Facebook's home feed (Settings → Facebook → "Home: at most",
 // prefs.fbFeedMax; filters "feedLimit"). A page shaped like m.facebook.com's home: the feed box
 // [data-pull-to-refresh-action-id] holding items with data-tracking-duration-id (the composer,

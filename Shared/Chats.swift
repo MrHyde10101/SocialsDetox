@@ -1,7 +1,7 @@
 import Foundation
 
-// Which chat a notification is about (build 771; Yali, Dec 31: a tap opened the list of chats, "not the
-// specific chat"). What Instagram's notification says of its chat isn't always the number its website
+// Which chat a notification is about (build 771). What Instagram's notification says of its chat isn't
+// always the number its website
 // opens the chat by, so the app keeps a list of the latest chats from Instagram's own page
 // (inbox-look.js) and looks the notification up in it.
 

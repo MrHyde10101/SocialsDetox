@@ -9,27 +9,40 @@ on:
     paths: ["relay/**", "ci/relay.py", "tests/relay.mjs", ".github/workflows/relay.yml"]
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
 
 concurrency:
   group: relay
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  # with Mozilla's real push service, which can't be reached from everywhere. On a machine of its own: it
+  # runs other people's packages, so it gets no secrets and can't write to the repository
+  test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
-      # with Mozilla's real push service, which can't be reached from everywhere
       - name: Test it
         run: |
           mkdir -p "$RUNNER_TEMP/pt" && cd "$RUNNER_TEMP/pt"
           npm install --silent --no-audit --no-fund wrangler@4 web-push http_ece ws
           cd "$GITHUB_WORKSPACE"
           REAL_MOZILLA=1 NODE_MODULES="$RUNNER_TEMP/pt/node_modules" timeout 300 node tests/relay.mjs
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write   # for its address in the filters
+    steps:
+      - uses: actions/checkout@v4
 
       - name: Put the relay online
         id: run

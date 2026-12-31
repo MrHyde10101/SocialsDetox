@@ -1,5 +1,4 @@
-// Build 701: captions iOS draws itself (fullscreen) go in the middle instead of starting there
-// (Yali, Dec 23: "When turning on captions they end up on the side").
+// Build 701: captions iOS draws itself (fullscreen) go in the middle instead of starting there.
 // The caption tracks below behave as WebKit's: a cue from YouTube's stream comes 2 s early, its old
 // place is written back when the next one comes in, and after a seek a cue is taken as new unless
 // text, start, position, size and align are those of one already there (VTTCue::cueContentsMatch).

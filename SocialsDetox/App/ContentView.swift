@@ -23,7 +23,7 @@ struct ContentView: View {
                 // Every site stays alive in the background, so each keeps its place.
                 ForEach(Site.allCases) { s in
                     // Pages never run under the clock and Dynamic Island: a site's bar pinned to the
-                    // top (Instagram's search, YouTube's player) sat behind it (Yali, build 251). The
+                    // top (Instagram's search, YouTube's player) sat behind it. The
                     // strip there takes the page's top colour. At the bottom, edge-to-edge pages run
                     // under the home bar; app-like pages (Instagram messages) stay inside the safe area.
                     // A site resting (Instagram or Facebook, a while after you left it) is out of the
@@ -197,8 +197,7 @@ struct ContentView: View {
     }
 }
 
-/// Instagram's comments in a sheet over the feed (since 541, Yali: "keep watching videos ... while
-/// opening the comments ... the comment window opening above the video"). It starts just under the
+/// Instagram's comments in a sheet over the feed (since 541). It starts just under the
 /// post's photo or video (which stays in view and keeps playing) and can be dragged up to the whole
 /// screen or down to close it. At its first height the feed above isn't dimmed and still takes
 /// touches (pause, sound).
@@ -239,8 +238,8 @@ struct CommentsSheetView: View {
 }
 
 /// While a page has nothing to show: the loading cover (the site's symbol and a spinner) instead of
-/// a white page, until a site's first page is in and whenever a page loads with nothing drawn yet
-/// (Yali on 601: on a slow connection a page was "just white"). A thin bar in the site's colours
+/// a white page, until a site's first page is in and whenever a page loads with nothing drawn yet. A
+/// thin bar in the site's colours
 /// under the clock shows how far a page load has got, like Safari's. Over a page that's already up,
 /// neither takes touches (pull to refresh and the dock still work). Since 611.
 struct PageLoadingView: View {
@@ -282,7 +281,7 @@ struct VideoOpeningView: View {
     var body: some View {
         GeometryReader { geo in
             VStack(alignment: .leading, spacing: 0) {
-                Self.dark.frame(height: 48)          // YouTube's top bar
+                (colorScheme == .dark ? Self.dark : Color.white).frame(height: 48)   // YouTube's top bar
                 ZStack {
                     Color.black
                     if let image = video.image {
@@ -523,7 +522,7 @@ struct MiniPlayerView: View {
                             dragOpen = false
                             // Thrown down from the bottom third of the screen, or dragged past the bottom
                             // edge: the mini player closes. Thrown down from higher up, it lands at the
-                            // bottom (Yali, Dec 8).
+                            // bottom.
                             let landing = baseY + value.predictedEndTranslation.height
                             let down = value.translation.height, across = abs(value.translation.width)
                             let speed = value.velocity.height

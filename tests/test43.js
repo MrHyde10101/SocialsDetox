@@ -1,5 +1,5 @@
 // Build 661: once a YouTube video has ended, its player goes up with the page instead of staying
-// pinned over the list (Yali, Dec 17: "It should like go up, you know, not sit in front").
+// pinned over the list.
 // The page below stands in for m.youtube.com: a player pinned at 48 px, a row of filters held right
 // under it, a top bar, a comments panel that opens under the player. Rects follow the scroll and
 // the engine's mark on <html>.

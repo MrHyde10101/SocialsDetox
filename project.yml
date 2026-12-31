@@ -45,6 +45,8 @@ targets:
         NSUserActivityTypes:
           - INSendMessageIntent
         SocialsLook: true
+        # the way into the relay (ci/relay.py app-key), put in by the build and never in the repository
+        SocialsRelayKey: ""
         UIBackgroundModes:
           - audio
         CFBundleURLTypes:

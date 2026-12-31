@@ -1,7 +1,6 @@
 // Build 661: a closed mini player stays silent. The mini player starts a paused video again by
 // itself (YouTube pauses it when its page moves), and that also undid the pause of closing it:
-// until its page was gone, the sound came back half a second later (Yali, Dec 17: "I threw it
-// down ... but the sound just kept going").
+// until its page was gone, the sound came back half a second later.
 // Run: NODE_PATH=/tmp/jstest/node_modules node tests/test44.js <detox.js> <filters.json>
 'use strict';
 const fs = require('fs');

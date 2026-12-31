@@ -40,13 +40,13 @@ GENERIC.instagram.rtlText = { selectors: ['[dir="auto"]'] };
 function setupRtl(filters) {
   // (jsdom has no default display for inline elements: given here as WebKit has it)
   const dom = new JSDOM('<!DOCTYPE html><html><head><style>span,a,br{display:inline}.ib{display:inline-block}</style></head><body><main>' +
-    // username on its own line, then the caption (Yali's screenshot)
-    '<div id="c1"><a id="u1" href="/hebrew_academy/" data-lines="0-0">hebrew_academy</a><br>' +
+    // username on its own line, then the caption
+    '<div id="c1"><a id="u1" href="/some_school_1/" data-lines="0-0">some_school_1</a><br>' +
     '<span id="t1" dir="auto" data-lines="1-6">חג אורים שמח! 🕎\nהערב כבר נר שביעי של חנוכה\nאנחנו מתייצבים לשירות הציבור.</span></div>' +
     // a cut caption: "… more" after the text on its last line
     '<div id="c2"><span id="t2" dir="auto" data-lines="8-9">שלום לכולם, מה שלומכם היום</span><span id="more" data-lines="9-9"> … more</span></div>' +
-    // the username (and its badge) first on the same line as a Hebrew caption (Yali's 19:07 screenshot)
-    '<div id="c3"><span id="w3"><a id="u3" href="/stavachai/" data-lines="11-11">stavachai</a><svg id="b3"></svg></span>&nbsp;<span id="t3" dir="auto" data-lines="11-12">הופעת להקה אחרונה!\nמגיעים לפסטיבל</span></div>' +
+    // the username (and its badge) first on the same line as a Hebrew caption
+    '<div id="c3"><span id="w3"><a id="u3" href="/someone_a/" data-lines="11-11">someone_a</a><svg id="b3"></svg></span>&nbsp;<span id="t3" dir="auto" data-lines="11-12">הופעת להקה אחרונה!\nמגיעים לפסטיבל</span></div>' +
     // loose English text before a Hebrew word on its line
     '<div id="c8" data-textline="21">by someone <span id="t8" dir="auto" data-lines="21-21">שלום</span></div>' +
     // the username inside the text that holds the caption
@@ -54,11 +54,11 @@ function setupRtl(filters) {
     // a badge as the name's sibling
     '<div id="c11"><a id="u11" href="/n/" data-lines="29-29">name</a><span id="g11" class="badge" data-lines="29-29"></span> <span id="t11" dir="auto" data-lines="29-29">שלום</span></div>' +
     // Instagram's shape: the name, then an outer text holding the caption and "… more"
-    '<div id="c12"><span id="w12"><a id="u12" href="/byorcohen/" data-lines="31-31">byorcohen</a></span>&nbsp;' +
+    '<div id="c12"><span id="w12"><a id="u12" href="/someone_b/" data-lines="31-31">someone_b</a></span>&nbsp;' +
     '<span id="o12" dir="auto" data-lines="31-32"><span id="i12" dir="auto" data-lines="31-31">עוגת שוקולד ללא קמח 🍫✨</span>… <span id="m12" role="button" data-lines="32-32">more</span></span></div>' +
     // Instagram's caption as the 21:03 diagnostics show it: a block > an inline-block box that shrinks
     // to fit > [the username's inline-block] [space] [the text]
-    '<div id="b13"><div id="p13" class="ib" data-lines="33-35"><div id="w13" class="ib" data-lines="33-33">eretznehederet</div> ' +
+    '<div id="b13"><div id="p13" class="ib" data-lines="33-35"><div id="w13" class="ib" data-lines="33-33">some_tv_show_1</div> ' +
     '<span id="t13" class="_ap3a _aaco" dir="auto" data-lines="33-35">בנט מסביר\nבנט לא כועס\nבנט מצביע נגד הממשלה</span></div></div>' +
     // a Hebrew caption starting with an @mention
     '<div id="c15"><a id="u15" href="/me/" data-lines="39-39">me</a> <span id="t15" dir="auto" data-lines="39-39"><a id="m15" href="/dana/">@dana</a> תודה רבה!</span></div>' +

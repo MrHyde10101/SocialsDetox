@@ -1,5 +1,4 @@
-// Build 681: YouTube's sound carries on when you leave the app, more surely (Yali, Dec 20:
-// "sometimes video sound still pauses when I get out of the YouTube window"). The ways it could
+// Build 681: YouTube's sound carries on when you leave the app, more surely. The ways it could
 // stay paused: iOS's pause reaching the page before the app's "leaving" call (nothing remembered),
 // a pause after the short window that followed "in the background", a play() refused on the way out.
 // Run: NODE_PATH=/tmp/jstest/node_modules node tests/test46.js <detox.js> <filters.json>

@@ -7,7 +7,7 @@ final class DockEdgePan: UIScreenEdgePanGestureRecognizer {}
 final class MinimizeEdgePan: UIScreenEdgePanGestureRecognizer {}
 
 /// Page loads, for the loading bar under the clock and the loading cover over a page with nothing
-/// drawn yet (ContentView's PageLoadingView; Yali on 601: "instead of it just being white"). Its
+/// drawn yet (ContentView's PageLoadingView). Its
 /// own object, so a load's progress redraws only those, not the whole screen. Since 611.
 @MainActor
 final class PageLoading: ObservableObject {
@@ -110,7 +110,7 @@ final class WebViewStore: NSObject, ObservableObject {
     /// Bumped to call off a rest that's on its way (like the toast's token).
     private var restToken: [Site: Int] = [:]
     /// Instagram's comments in a sheet over the feed (since 541): the feed stays as it is under it,
-    /// so a video keeps playing above the sheet (Yali, Dec 10).
+    /// so a video keeps playing above the sheet.
     struct CommentsSheet: Identifiable, Equatable {
         let id = UUID()
         let url: URL
@@ -131,8 +131,7 @@ final class WebViewStore: NSObject, ObservableObject {
     private var miniView: WKWebView?
     /// YouTube's pages under the one showing, the one right under it last. A video opens in a page of
     /// its own over the page you tapped it on, which stays as it was: pulling the video down, or back,
-    /// shows it again with nothing reloaded (Yali, Dec 27: "the home screen reloads and I get new
-    /// recommendations ... I would like it to be over the home screen"). Since 731; before that, only
+    /// shows it again with nothing reloaded. Since 731; before that, only
     /// the page behind a video made big again was kept.
     private var underViews: [WKWebView] = []
     /// pages under the top whose process iOS ended meanwhile: loaded again when they show
@@ -171,7 +170,7 @@ final class WebViewStore: NSObject, ObservableObject {
     private let selection = UISelectionFeedbackGenerator()
     private(set) var activeSite: Site?
     /// This launch's name, for the pages: Instagram's and Facebook's sound starts off in each launch
-    /// and stays as you set it until the next one (detox.js, `SND`; Yali, Dec 26). Since 721.
+    /// and stays as you set it until the next one (detox.js, `SND`). Since 721.
     private(set) var launchID = UUID().uuidString
     private var videoFullscreen = false
     /// the page whose video is fullscreen, and the window WebKit shows it in, once it's been seen
@@ -331,7 +330,7 @@ final class WebViewStore: NSObject, ObservableObject {
         let id = ObjectIdentifier(webView)
         run("window.__detox && (window.__detox.close ? window.__detox.close() : window.__detox.leave(false));", in: webView)
         // WebKit's own hold too: nothing in this web view plays again, whatever its page does. Once, a
-        // mini player thrown down went on sounding with nothing left to stop it (Yali, Dec 17): the
+        // mini player thrown down went on sounding with nothing left to stop it: the
         // page was only paused and emptied, and until it was empty it could start its video again.
         webView.setAllMediaPlaybackSuspended(true, completionHandler: nil)
         observations[id]?.forEach { $0.invalidate() }
@@ -428,7 +427,7 @@ final class WebViewStore: NSObject, ObservableObject {
     /// `audReassert`), three times in 2 s. WebKit's shared audio session takes its route policy
     /// from all pages together, and iOS refuses "ambient" with the long-form policy WebKit's own
     /// updates report, so the session stayed "playback" (not mixable) after Instagram's sound had
-    /// been on once (Yali on 561, Dec 10: Netflix and Instagram kept pausing each other). Since 571.
+    /// been on once (before: Netflix and Instagram kept pausing each other). Since 571.
     private var audioToken = 0
     private func reassertQuietAudio() {
         audioToken += 1
@@ -469,7 +468,7 @@ final class WebViewStore: NSObject, ObservableObject {
         let under: UIColor? = webView.underPageBackgroundColor
         backgrounds[site] = theme ?? under ?? .systemBackground
         // behind the page, its own colour: a white site in dark mode had black showing at its edges
-        // while loading (Facebook's splash, Yali 18:07)
+        // while loading (Facebook's splash)
         if let under, webView.backgroundColor != under {
             webView.backgroundColor = under
             webView.scrollView.backgroundColor = under
@@ -478,7 +477,7 @@ final class WebViewStore: NSObject, ObservableObject {
 
     /// Below the page (under a short page and its bottom bar, and when it bounces): the page's own
     /// bottom colour. WebKit's default there follows the phone's dark mode, which left a black
-    /// strip under Facebook's white comment bar on a post (Yali, build 291).
+    /// strip under Facebook's white comment bar on a post.
     private func applyBottomColour(_ site: Site, webView: WKWebView) {
         guard webView === views[site], let bottom = edges[site]?.bottom else { return }
         if webView.underPageBackgroundColor != bottom { webView.underPageBackgroundColor = bottom }
@@ -703,7 +702,7 @@ final class WebViewStore: NSObject, ObservableObject {
         wake(site)
         if let previous, previous != site { restLater(previous) }
         // A YouTube video you're watching plays on in another site of the app when "keep the sound
-        // playing" is on, as it does when you leave the app (Yali, Dec 8); anything else pauses.
+        // playing" is on, as it does when you leave the app; anything else pauses.
         let keep = prefs.pip ? "true" : "false"
         for (other, webView) in views {
             // Only one scroll view may claim "tap the status bar to scroll to top".
@@ -1008,7 +1007,7 @@ final class WebViewStore: NSObject, ObservableObject {
 
     /// In the mini player a page gets no insets and no scroll: its video (fixed to the top left,
     /// filling the page) then fills the player. With the full-size page's insets carried along, the
-    /// video sat about 50 pt down, cut off at the bottom (Yali's 17:17 recording).
+    /// video sat about 50 pt down, cut off at the bottom.
     private static func fitToMini(_ webView: WKWebView) {
         let sv = webView.scrollView
         sv.contentInsetAdjustmentBehavior = .never
@@ -1065,9 +1064,10 @@ final class WebViewStore: NSObject, ObservableObject {
         // three pages at most under a video; the first one, home as a rule, always stays
         if underViews.count > 3 { discard(underViews.remove(at: 1)) }
         player.scrollView.scrollsToTop = activeSite == .youtube
-        // YouTube's top bar is dark on a video's page; the rest as the page under it, until it reports
+        // the top bar in the phone's mode (`runTopBar` in detox.js); the rest as the page under it, until it reports
+        let dark = browse.traitCollection.userInterfaceStyle == .dark
         looks[ObjectIdentifier(player)] = PageLook(
-            edges: EdgeColors(top: UIColor(red: 15 / 255, green: 15 / 255, blue: 15 / 255, alpha: 1), bottom: edges[.youtube]?.bottom))
+            edges: EdgeColors(top: dark ? UIColor(red: 15 / 255, green: 15 / 255, blue: 15 / 255, alpha: 1) : .white, bottom: edges[.youtube]?.bottom))
         slidingOver = browse
         quietLoad = player
         views[.youtube] = player
@@ -1355,9 +1355,8 @@ final class WebViewStore: NSObject, ObservableObject {
     /// Instagram and Facebook can't play anything while you're somewhere else: another site in the
     /// app, or outside the app. Their own autoplay started a paused video again in the hidden page,
     /// with the sound on since build 381 (the app gives every video the sound you chose), so it played
-    /// over YouTube, and YouTube's sound then didn't carry on when leaving the app (Yali, Dec 9: "I
-    /// was in Instagram and listened to audio, and then when I moved to YouTube it didn't really
-    /// mute"). WebKit's own suspension holds every video and sound in that web view, new ones too,
+    /// over YouTube, and YouTube's sound then didn't carry on when leaving the app. WebKit's own
+    /// suspension holds every video and sound in that web view, new ones too,
     /// until it's lifted on coming back. YouTube is never held: its sound plays on by choice.
     private var appInactive = false
     private var mediaHeld: [Site: Bool] = [:]
@@ -1408,7 +1407,7 @@ final class WebViewStore: NSObject, ObservableObject {
     /// The keyboard is about to come up, change or go: Instagram's page is told how much of it
     /// will be covered, in its own CSS px (a page only hears once the keyboard is there), so the
     /// reply bar of a story comes up with the keyboard and the story stays in view (detox.js,
-    /// "replying to a story"; Yali, Dec 16). Since 651.
+    /// "replying to a story"). Since 651.
     @objc private func keyboardMoves(_ notification: Notification) {
         guard activeSite == .instagram, let page = views[.instagram], let window = page.window,
               let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
@@ -1601,7 +1600,7 @@ final class WebViewStore: NSObject, ObservableObject {
                 return
             }
             // Asked first whether it still is: a fullscreen that had ended without the app hearing of
-            // it left the page itself turning sideways (Yali, Dec 16, after listening in the background).
+            // it left the page itself turning sideways (after listening in the background).
             checkFullscreen("turned sideways") { [weak self] on in
                 guard let self, UIDevice.current.orientation.isLandscape else { return }
                 if on {
