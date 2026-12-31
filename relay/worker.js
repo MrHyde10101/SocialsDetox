@@ -160,6 +160,7 @@ export class Listener {
   constructor(state, env) {
     this.state = state;
     this.env = env;
+    this.born = Date.now();
     this.lines = new Map();     // token -> { ws, alive, pinged, ready, done, failed }
   }
 
@@ -167,7 +168,7 @@ export class Listener {
     const url = new URL(request.url), token = url.pathname.slice(1), key = url.searchParams.get("key") || "";
     if (!token) {
       const all = [...(await this.state.storage.list({ prefix: "t:" })).entries()];
-      return answer(200, { phones: all.map(([name, e]) => ({ listening: !!this.lines.get(name.slice(2))?.alive, address: !!e.endpoint, received: e.received, drops: e.drops || 0 })) });
+      return answer(200, { phones: all.map(([name, e]) => ({ listening: !!this.lines.get(name.slice(2))?.alive, address: !!e.endpoint, received: e.received, drops: e.drops || 0, ends: e.ends || [], up: this.lines.has(name.slice(2)) ? Math.round((Date.now() - this.lines.get(name.slice(2)).since) / 1000) : 0, object: Math.round((Date.now() - this.born) / 1000), age: Math.round((Date.now() - e.since) / 60000) })) });
     }
     let entry = await this.state.storage.get("t:" + token);
     if (request.method === "GET") {
@@ -217,7 +218,7 @@ export class Listener {
   async connect(token) {
     const old = this.lines.get(token);
     if (old && old.alive) { await old.ready; return old; }
-    const line = { ws: null, alive: true, pinged: Date.now() };
+    const line = { ws: null, alive: true, pinged: Date.now(), since: Date.now() };
     line.ready = new Promise((done, failed) => { line.done = done; line.failed = failed; });
     line.ready.catch(() => {});
     this.lines.set(token, line);
@@ -228,7 +229,8 @@ export class Listener {
       line.failed(new Error(why));
       try { line.ws && line.ws.close(); } catch {}
       const entry = await this.state.storage.get("t:" + token);
-      if (entry) await this.state.storage.put("t:" + token, { ...entry, drops: (entry.drops || 0) + 1 });
+      const ends = [...((entry && entry.ends) || []), `${why} after ${Math.round((Date.now() - line.since) / 1000)} s`].slice(-8);
+      if (entry) await this.state.storage.put("t:" + token, { ...entry, drops: (entry.drops || 0) + 1, ends });
     };
     const timer = setTimeout(() => end("no answer"), 12000);
     line.ready.then(() => clearTimeout(timer), () => clearTimeout(timer));
