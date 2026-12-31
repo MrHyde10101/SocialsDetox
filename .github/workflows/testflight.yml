@@ -47,7 +47,7 @@ jobs:
         id: pushtest
         run: |
           set -o pipefail
-          swiftc -o "$RUNNER_TEMP/pushtest" Shared/PushCrypto.swift tests/push/main.swift 2>&1 | tee "$RUNNER_TEMP/pushtest.log"
+          swiftc -o "$RUNNER_TEMP/pushtest" Shared/PushCrypto.swift Shared/Chats.swift tests/push/main.swift 2>&1 | tee "$RUNNER_TEMP/pushtest.log"
           "$RUNNER_TEMP/pushtest" tests/push/vectors.json 2>&1 | tee -a "$RUNNER_TEMP/pushtest.log"
 
       - name: Prepare API key

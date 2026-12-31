@@ -68,6 +68,8 @@ enum PushStore {
         q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
     }
+
+    static func remove(_ account: String) { SecItemDelete(query(account) as CFDictionary) }
 }
 
 /// What came in, for Settings → Diagnostics: counts, and what the last ones looked like (never who
@@ -195,6 +197,15 @@ struct PushNote: Equatable {
     /// notifications of one chat are grouped
     var thread: String
     var url: URL
+    /// who wrote, what, and under which other name (a group's, or the same person's full name):
+    /// `title` and `body` are the same in two lines
+    var sender: String
+    var words: String
+    var under: String?
+    /// the sender's picture, if the notification brings its address
+    var picture: String
+    /// which chat it's about (Shared/Chats.swift)
+    var hint: ChatHint
     /// what it looked like, without names or text (for the diagnostics)
     var shape: String
 
@@ -216,33 +227,79 @@ struct PushNote: Equatable {
         isMessage = lower.contains("direct") || lower.contains("msg") || id.hasPrefix("mid.")
             || params["mid"]?.hasPrefix("mid.") == true || (params["ts"] != nil && params["cc"] != nil)
 
-        (title, body) = isMessage ? Self.split(message, chat: chat) : ("Instagram", message)
+        let parts = isMessage ? Self.split(message, chat: chat) : (title: "Instagram", body: message, own: true)
+        title = parts.title
+        body = parts.body
         if body.isEmpty { body = isMessage ? "New message" : "New notification" }
         thread = isMessage ? "chat-" + (params["f"] ?? (chat.isEmpty ? title : chat)) : "instagram"
+
+        // What Yali's first two looked like (Dec 31): no href, and among the params `t_id` (the chat's long
+        // number), `f` (a shorter one), `s` (who sent it), `u` (whom it's for: you), `a` (the sender's
+        // picture), `ig` (the Instagram app's link, direct_v2?id=…)
+        var numbers = Self.numbers(href)
+        for number in [params["t_id"] ?? ""] + Self.numbers("?" + (params["ig"]?.replacingOccurrences(of: "?", with: "&") ?? ""))
+        where number.count >= 5 && number.allSatisfy({ $0.isASCII && $0.isNumber }) && !numbers.contains(number) { numbers.append(number) }
         url = Self.link(href, isMessage: isMessage)
+
+        // the sender's name in front of the text, under the chat's: "Trip", "maya: hi". Not in someone's
+        // own chat, where the name in front has just been taken off ("maya", "hi: there")
+        let group = params["aud_gn"]?.isEmpty == false || params["network_classification"]?.lowercased().contains("group") == true
+        sender = title
+        words = body
+        under = nil
+        if isMessage, !chat.isEmpty, !parts.own, let colon = body.range(of: ": ") {
+            let who = String(body[..<colon.lowerBound])
+            if Self.looksLikeName(who) || (group && !who.isEmpty && who.count <= 60) {
+                sender = who
+                words = String(body[colon.upperBound...])
+                under = title
+            }
+        }
+        picture = [text(object["ppu"]), params["a"] ?? ""].first { $0.hasPrefix("https://") } ?? ""
+        hint = ChatHint(links: numbers, number: params["f"] ?? "", user: params["s"] ?? params["u"] ?? "",
+                        names: isMessage ? [title, group ? "" : sender].filter { !$0.isEmpty && $0 != "Instagram" } : [], group: group)
 
         let found = params.keys.sorted().map { "\($0)=\(Self.mask(params[$0] ?? ""))" }.joined(separator: " ")
         shape = "\(isMessage ? "message" : "other"): type \(type.isEmpty ? "-" : String(type.prefix(40))), href \(href.isEmpty ? "-" : Self.maskPath(href)), "
             + "t \(chat.count) chars\(!chat.isEmpty && message.hasPrefix(chat) ? " (starts the text)" : ""), n \(Self.mask(id)), "
+            + "\(group ? "group, " : "")picture \(picture.isEmpty ? "no" : Faces.allowed(picture) == nil ? "elsewhere" : "yes"), chat numbers \(hint.links.count), "
             + "text \(message.count) chars\(message.contains(": ") ? " with a colon" : ""), keys \(object.keys.sorted().joined(separator: ",")), params \(found.isEmpty ? "-" : found)"
     }
 
     /// "maya: hi" in her own chat is shown as "maya" and "hi"; in a group, under the group's name with
     /// hers left in the text. "[account] " in front (several accounts on one phone) goes.
-    static func split(_ message: String, chat: String) -> (String, String) {
+    /// `own`: the name in front was the chat's own, and is gone from the text.
+    static func split(_ message: String, chat: String) -> (title: String, body: String, own: Bool) {
         var text = message.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.hasPrefix("["), let end = text.range(of: "] "), text.distance(from: text.startIndex, to: end.lowerBound) <= 40 {
             text = String(text[end.upperBound...])
         }
         let name = chat.trimmingCharacters(in: .whitespacesAndNewlines)
         if !name.isEmpty {
-            return (name, text.hasPrefix(name + ": ") ? String(text.dropFirst(name.count + 2)) : text)
+            return text.hasPrefix(name + ": ") ? (name, String(text.dropFirst(name.count + 2)), true) : (name, text, false)
         }
         if let colon = text.range(of: ": ") {
             let who = text[..<colon.lowerBound]
-            if !who.isEmpty, who.count <= 60, !who.contains("\n") { return (String(who), String(text[colon.upperBound...])) }
+            if !who.isEmpty, who.count <= 60, !who.contains("\n") { return (String(who), String(text[colon.upperBound...]), true) }
         }
-        return ("Instagram", text)
+        return ("Instagram", text, true)
+    }
+
+    /// Instagram's user names: letters, digits, dots and underscores.
+    static func looksLikeName(_ who: String) -> Bool {
+        who.range(of: #"^[a-z0-9._]{1,30}$"#, options: .regularExpression) != nil
+    }
+
+    /// The chat's numbers in a link: /direct/t/123/, instagram://direct_v2?id=123, …?thread_id=123
+    static func numbers(_ href: String) -> [String] {
+        var out: [String] = []
+        for pattern in [#"/direct/(?:t|v2|thread)/([0-9]{5,})"#, #"[?&](?:id|t|tid|thread|thread_id|thread_key|threadid)=([0-9]{5,})"#] {
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else { continue }
+            for match in regex.matches(in: href, range: NSRange(href.startIndex..., in: href)) {
+                if let range = Range(match.range(at: 1), in: href), !out.contains(String(href[range])) { out.append(String(href[range])) }
+            }
+        }
+        return out
     }
 
     /// The chat (or whatever it's about) on instagram.com; the inbox when a message doesn't say which.

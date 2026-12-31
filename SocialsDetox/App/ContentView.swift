@@ -186,7 +186,7 @@ struct ContentView: View {
         push.link = nil
         showSettings = false
         if store.comments != nil { store.closeComments() }
-        store.openExternal(url)
+        store.openExternal(MessageAlerts.shared.address(for: url, push.hint))
     }
 
     private func takeQuickAction() {

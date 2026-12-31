@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import UserNotifications
 import WebKit
 
 /// Notifications of Instagram messages (build 741; Yali, Dec 30: who wrote and what, within minutes,
@@ -11,7 +12,12 @@ import WebKit
 /// On Dec 31 Instagram said ok to that and never sent anything to the relay. So since build 761 it's
 /// told as from a desktop browser (SignUpPage), and also with an address at Mozilla's push service, the
 /// one Firefox uses, where the relay listens. Which of these are done is in the filters
-/// (instagram.push.signups), and each notification says which way it came (Diagnostics).
+/// (instagram.push.signups), and each notification says which way it came (Diagnostics). It worked
+/// through Mozilla; nothing ever came to the relay's own address, so only Mozilla's is left (filters v50).
+///
+/// Since build 771 also: the latest chats, read from Instagram's page (inbox-look.js), so that a tap
+/// opens the right one and the notification has the sender's picture; and messages that come while
+/// you're in Instagram itself, away from the messages (`unread`).
 @MainActor
 final class MessageAlerts {
     static let shared = MessageAlerts()
@@ -50,6 +56,8 @@ final class MessageAlerts {
         var agent = ""
         /// more headers for the request
         var headers: [String: String] = [:]
+        /// where Instagram's website reads its inbox from
+        var inbox = "/api/v1/direct_v2/inbox/?persistentBadging=true&folder=&limit=20&thread_message_limit=1"
     }
 
     private struct SignUp {
@@ -71,6 +79,7 @@ final class MessageAlerts {
         out.key = push["key"] as? String ?? ""
         out.agent = push["agent"] as? String ?? ""
         out.headers = push["headers"] as? [String: String] ?? [:]
+        out.inbox = push["inbox"] as? String ?? out.inbox
         if let ways = push["signups"] as? [[String: Any]] {
             let read = ways.compactMap { way -> SignUp? in
                 guard let address = way["address"] as? String, ["relay", "mozilla"].contains(address) else { return nil }
@@ -113,7 +122,9 @@ final class MessageAlerts {
             }
         }
         for _ in 0..<40 where working { try? await Task.sleep(nanoseconds: 250_000_000) }
-        return await register("turned on", force: true)
+        let problem = await register("turned on", force: true)
+        if problem == nil { _ = await look("turned on") }
+        return problem
     }
 
     // MARK: - Telling Instagram
@@ -121,8 +132,11 @@ final class MessageAlerts {
     /// Tells Instagram where to send notifications, if it's time to.
     func sync(_ why: String) {
         guard store?.prefs.messageAlerts == true, !working, !turningOn else { return }
-        if let lastTry, Date().timeIntervalSince(lastTry) < 60 { return }
-        Task { _ = await register(why, force: false) }
+        let due = lastTry.map { Date().timeIntervalSince($0) >= 60 } ?? true
+        Task {
+            if due { _ = await register(why, force: false) }
+            if lastLook.map({ Date().timeIntervalSince($0) >= 600 }) ?? true { _ = await look(why) }
+        }
     }
 
     private func register(_ why: String, force: Bool) async -> String? {
@@ -222,7 +236,153 @@ final class MessageAlerts {
         return nil
     }
 
+    // MARK: - The chats
+
+    private static let chatsKey = "push.chats"
+    /// the latest chats, the newest first (on the phone only)
+    private lazy var chats: [Chat] = UserDefaults.standard.data(forKey: MessageAlerts.chatsKey)
+        .flatMap { try? JSONDecoder().decode([Chat].self, from: $0) } ?? []
+    private var lastLook: Date?
+    private var lookNote = "not looked yet"
+    private var keepingFaces = false
+
+    /// Reads the latest chats in Instagram's page, if it's there and awake.
+    private func look(_ why: String) async -> [InboxLook.Thread]? {
+        guard let store, !store.isResting(.instagram) else { return nil }
+        let view = store.webView(for: .instagram)
+        guard view.url?.host?.lowercased() == "www.instagram.com", !view.isLoading,
+              let file = Bundle.main.url(forResource: "inbox-look", withExtension: "js"),
+              let script = try? String(contentsOf: file, encoding: .utf8) else { return nil }
+        lastLook = Date()
+        let cookies = await view.configuration.websiteDataStore.httpCookieStore.allCookies()
+        let csrf = cookies.first { $0.name == "csrftoken" && $0.domain.hasSuffix("instagram.com") }?.value ?? ""
+        let time = Date().formatted(date: .omitted, time: .shortened)
+        let arguments: [String: Any] = ["path": rules.inbox, "csrf": csrf]
+        let answer = try? await view.callAsyncJavaScript(script, arguments: arguments, in: nil, contentWorld: .page) as? String
+        guard let answer, let found = try? JSONDecoder().decode(InboxLook.self, from: Data(answer.utf8)) else {
+            lookNote = "no answer at \(time) (\(why))"
+            return nil
+        }
+        lookNote = "\(found.threads.count) chats at \(time) (\(why); HTTP \(found.http)\(found.problem.isEmpty ? "" : ", " + found.problem))"
+        guard !found.threads.isEmpty else { return nil }
+        let new = found.threads.map(\.chat).filter { !$0.ids.isEmpty }
+        let seen = Set(new.flatMap(\.ids))
+        chats = Array((new + chats.filter { seen.isDisjoint(with: $0.ids) }).prefix(80))
+        if let data = try? JSONEncoder().encode(chats) { UserDefaults.standard.set(data, forKey: Self.chatsKey) }
+        keepFaces(new)
+        return found.threads
+    }
+
+    /// The pictures of the people in the latest chats, for the notifications.
+    private func keepFaces(_ chats: [Chat]) {
+        guard !keepingFaces else { return }
+        keepingFaces = true
+        let people = chats.flatMap { $0.people.prefix(4) }.prefix(30)
+        Task {
+            var had = Set<String>()
+            for person in people where had.insert(person.id).inserted && !person.picture.isEmpty {
+                if Faces.entry(id: person.id, name: "")?.path == Faces.path(person.picture) { continue }
+                if let data = await Faces.fetch(person.picture, within: 10) { Faces.keep(person, data) }
+            }
+            keepingFaces = false
+        }
+    }
+
+    // MARK: - A tapped notification's chat
+
+    private var following = 0
+    private var tapNote = ""
+
+    /// Where a tapped notification leads: its chat, if it's one of the latest; otherwise the list of
+    /// chats, and from there its chat once Instagram's page can say which one it is.
+    func address(for url: URL, _ hint: ChatHint?) -> URL {
+        following += 1
+        guard let hint else { tapNote = "not about a chat"; return url }
+        let known = Chat.match(chats, hint)
+        let first = (known?.ids ?? hint.numbers).first
+        tapNote = known != nil ? "known chat" : first != nil ? "by the notification's number" : "not known, looking"
+        let token = following
+        Task { await follow(hint, tried: first.map { [$0] } ?? [], token: token) }
+        return first.flatMap(Chat.address) ?? url
+    }
+
+    /// Instagram goes to the list of chats when it doesn't know a number: then the next one is tried.
+    private func follow(_ hint: ChatHint, tried first: [String], token: Int) async {
+        guard let store else { return }
+        var tried = first, there = false, calm: Date?
+        let start = Date()
+        while Date().timeIntervalSince(start) < 25 {
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard token == following else { return }
+            guard store.activeSite == .instagram else {
+                if Date().timeIntervalSince(start) > 8 { return }
+                continue
+            }
+            let view = store.webView(for: .instagram)
+            if view.isLoading { calm = nil; continue }
+            let path = view.url?.path ?? ""
+            if path.hasPrefix("/direct/t/") {
+                there = true
+                if let calm, Date().timeIntervalSince(calm) > 2.5 { tapNote += ": opened"; return }
+                calm = calm ?? Date()
+                continue
+            }
+            calm = nil
+            guard path.hasPrefix("/direct") else {
+                if there { return }   // you've gone on to something else
+                continue
+            }
+            there = true
+            let threads = await look("a tapped notification") ?? []
+            let ids = (Chat.match(threads.map(\.chat), hint)?.ids ?? []) + hint.numbers
+            guard token == following, view.url?.path == path else { return }
+            guard let next = ids.first(where: { !tried.contains($0) }), let url = Chat.address(next) else {
+                tapNote += tried.isEmpty ? ": no such chat among \(threads.count)" : ": Instagram went to the list, tried \(tried.count)"
+                return
+            }
+            tried.append(next)
+            tapNote += ", then looked up"
+            store.open(url, in: .instagram)
+        }
+        tapNote += ": gave up"
+    }
+
     // MARK: - While you're in the app
+
+    private var told = Set<String>()
+    private var ownShown = 0
+
+    /// The number on Instagram's messages button went up while you're in Instagram, but not in your
+    /// messages. Instagram may not send a notification then (you're there, after all): if none has come a
+    /// few seconds later, the app shows one itself.
+    func unread(from old: Int?, to new: Int) {
+        guard let store, store.prefs.messageAlerts, let old, new > old, store.activeSite == .instagram, !readingMessages,
+              UIApplication.shared.applicationState == .active else { return }
+        Task {
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            if let last = PushCenter.shared.lastMessage, Date().timeIntervalSince(last) < 15 { return }
+            guard !readingMessages, let threads = await look("a new message") else { return }
+            let now = Date().timeIntervalSince1970
+            for thread in threads.prefix(5) {
+                guard let last = thread.last, !last.mine, abs(now - last.at) < 90, told.insert("\(thread.ids.first ?? "") \(last.at)").inserted,
+                      let person = thread.people.first(where: { $0.id == last.user }) ?? (thread.group ? nil : thread.people.first) else { continue }
+                let name = person.name.isEmpty ? person.full : person.name
+                let title = thread.group ? thread.title : name
+                let content = UNMutableNotificationContent()
+                content.title = title
+                content.body = thread.group ? "\(name): \(last.text)" : last.text
+                content.sound = .default
+                content.threadIdentifier = "chat-" + (thread.ids.first ?? title)
+                let hint = ChatHint(links: thread.ids, user: person.id, names: [title], group: thread.group)
+                content.userInfo = ["open": PushNote.site + "/direct/inbox/", "message": true, "own": true, "chat": hint.packed]
+                let picture = Faces.entry(id: person.id, name: name).flatMap(Faces.picture)
+                PushCenter.shared.show(await MessageLook.dress(content, sender: name, id: person.id, group: thread.group ? title : nil,
+                                                               body: last.text, picture: picture))
+                ownShown += 1
+            }
+        }
+    }
+
 
     private var readingMessages: Bool {
         guard let store, store.activeSite == .instagram, UIApplication.shared.applicationState == .active else { return false }
@@ -248,6 +408,8 @@ final class MessageAlerts {
         lines.append("setting \(on ? "on" : "off"), iOS: \(permission), token \(token), keys \(keys)")
         lines.append("relay: \(relay.isEmpty ? "not set up" : relay)")
         lines.append("Instagram: \(status)")
+        lines.append("chats: \(lookNote); kept \(chats.count), pictures \(Faces.list().count)")
+        lines.append("last tapped: \(tapNote.isEmpty ? "none" : tapNote); shown by the app itself: \(ownShown)")
         lines.append("came in: messages \(log.messages), others \(log.others), couldn't be opened \(log.failed); tapped \(PushCenter.shared.tapped)")
         if !relay.isEmpty, let url = URL(string: relay + "/") {
             // may well fail without a VPN where workers.dev is blocked: the notifications don't need this

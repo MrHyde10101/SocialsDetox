@@ -28,6 +28,7 @@ targets:
       path: Config/App.entitlements
       properties:
         aps-environment: production
+        com.apple.developer.usernotifications.communication: true
         keychain-access-groups:
           - $(AppIdentifierPrefix)com.yali.SocialsDetox.shared
     info:
@@ -40,6 +41,9 @@ targets:
         NSCameraUsageDescription: Lets Instagram and YouTube use the camera when you post or record.
         NSMicrophoneUsageDescription: Lets Instagram and YouTube record sound when you post or record.
         NSPhotoLibraryAddUsageDescription: Lets you save photos and videos from Instagram and YouTube.
+        # notifications that look like a message from someone, with their picture (Shared/MessageLook.swift)
+        NSUserActivityTypes:
+          - INSendMessageIntent
         UIBackgroundModes:
           - audio
         CFBundleURLTypes:

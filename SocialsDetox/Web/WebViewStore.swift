@@ -1438,14 +1438,33 @@ final class WebViewStore: NSObject, ObservableObject {
         wentToBackground = true
         backgroundedAt = Date()
         note("app in background")
+        endInstagramsConnection()
         guard prefs.pip else { return }
         for webView in [views[.youtube], miniView] {
             run("window.__detox && window.__detox.enteredBackground && window.__detox.enteredBackground();", in: webView)
         }
     }
 
+    /// Instagram's page lets go of its live connection when you leave the app, or Instagram may go on
+    /// counting you as there and send no notifications for a while (since 771; `LIVE` in detox.js).
+    private func endInstagramsConnection() {
+        guard prefs.messageAlerts, loaded.contains(.instagram), let page = views[.instagram] else { return }
+        var task = UIBackgroundTaskIdentifier.invalid
+        let end = {
+            if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
+            task = .invalid
+        }
+        task = UIApplication.shared.beginBackgroundTask(expirationHandler: end)
+        // a moment for what's still being sent
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            if let self, self.wentToBackground { self.run("window.__detox && window.__detox.live && window.__detox.live(false);", in: page) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { end() }
+        }
+    }
+
     @objc private func appDidBecomeActive() {
         appInactive = false
+        if activeSite == .instagram { run("window.__detox && window.__detox.live && window.__detox.live(true);", in: views[.instagram]) }
         updateMediaHold()
         for webView in [views[.youtube], miniView] {
             run("window.__detox && window.__detox.foregrounded && window.__detox.foregrounded();", in: webView)
@@ -2103,7 +2122,11 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
         case "unread":
             guard site.inboxURL != nil else { break }   // Facebook: Messenger isn't part of the app
             let count = max(0, body["count"] as? Int ?? 0)
-            if unread[site] != count { unread[site] = count }
+            if unread[site] != count {
+                let before = unread[site]
+                unread[site] = count
+                if site == .instagram { MessageAlerts.shared.unread(from: before, to: count) }
+            }
         case "layout":
             let fit = body["fit"] as? Bool ?? false
             if fit != fitSafeArea.contains(site) {

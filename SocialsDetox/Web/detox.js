@@ -314,6 +314,61 @@
     try { guardPageScroll(); } catch (e) { /* the page scrolls as usual */ }
   }
 
+  // ------------------------------------------------------------ Instagram: no live connection while you're elsewhere
+  // Instagram's page keeps connections open for new messages. As long as one is open you count as being
+  // on Instagram, which is the likely reason that no notifications came while you were on YouTube in the
+  // app (Yali, Dec 31). So with message notifications on, a few seconds after you've left Instagram for
+  // another site or for another app, its connections are closed and new ones held off; back on it,
+  // Instagram connects again by itself ("online" makes it hurry). Filters: "offlineAway". Since 771.
+  var LIVE = { away: false, open: [], closed: 0, refused: 0, timer: null };
+  function liveOn() { return S.site === 'instagram' && !cfg.mini && !cfg.sheet && !!R().offlineAway && !!S.prefs.messageAlerts; }
+  function setupLive() {
+    var Real = window.WebSocket;
+    if (typeof Real !== 'function' || typeof Proxy !== 'function') return;
+    var Shell = new Proxy(Real, {
+      construct: function (target, args, as) {
+        var ws = Reflect.construct(target, args, as === Shell ? target : as);
+        if (LIVE.away && liveOn()) {
+          LIVE.refused++;
+          try { ws.close(); } catch (e) { /* ignore */ }   // fails like one without internet
+          return ws;
+        }
+        LIVE.open.push(ws);
+        ws.addEventListener('close', function () { LIVE.open = LIVE.open.filter(function (o) { return o !== ws; }); });
+        return ws;
+      }
+    });
+    window.WebSocket = Shell;
+  }
+  // on: you're on Instagram (true) or away (false)
+  function liveSet(on) {
+    clearTimeout(LIVE.timer);
+    if (S.site !== 'instagram') return 'not here';
+    if (on) {
+      var was = LIVE.away;
+      LIVE.away = false;
+      if (was) setTimeout(function () { try { window.dispatchEvent(new Event('online')); } catch (e) { /* ignore */ } }, 50);
+      return 'on';
+    }
+    if (!liveOn()) return 'left alone';
+    LIVE.away = true;
+    LIVE.open.slice().forEach(function (ws) { try { ws.close(); LIVE.closed++; } catch (e) { /* ignore */ } });
+    return 'away';
+  }
+  // left for another site in the app: a moment for what's still being sent
+  function liveLeave() {
+    clearTimeout(LIVE.timer);
+    if (liveOn()) LIVE.timer = setTimeout(function () { if (S.away) liveSet(false); }, 4000);
+  }
+  function liveDescribe() {
+    return (liveOn() ? 'closed while you are away' : 'left alone') + '; open now ' + LIVE.open.length + ', closed ' + LIVE.closed +
+      ', held off ' + LIVE.refused + (LIVE.away ? ', away' : '');
+  }
+  if (S.site === 'instagram' && !cfg.mini) {
+    try { setupLive(); } catch (e) { noteError('live', e); }
+    window.addEventListener('touchstart', function () { if (LIVE.away) liveSet(true); }, { passive: true, capture: true });
+  }
+
   // ------------------------------------------------------------ Instagram: suggested posts never reach the page
   // Hiding posts in Instagram's feed is what makes it jump. Its list puts posts in and takes them
   // out around the screen using the heights it measured, and posts the app hid (2 or 3 for every
@@ -2577,6 +2632,7 @@
     // a paused video in the hidden page, with sound since 381, over YouTube's; Yali, Dec 9). The app
     // also holds the whole web view's media natively; this is the page's own backstop.
     if (S.site !== 'youtube' && !cfg.mini) S.away = true;
+    if (S.site === 'instagram') liveLeave();
     if (keep) {
       vl('another site in the app: the video plays on');
       clearInterval(S.awayTimer);
@@ -2628,6 +2684,7 @@
     S.awayVideo = null;
     S.away = false;
     clearInterval(S.awayTimer);
+    if (S.site === 'instagram') liveSet(true);
     activity();   // the app's checks on Instagram's feed wake up again
     return 'ok';
   }
@@ -3090,6 +3147,7 @@
 
       if (S.site === 'instagram') part(function () {
         line('');
+        line('live connection: ' + safe(liveDescribe));
         line('comments sheet: ' + safe(csDescribe) + (cfg.sheet ? ' [this is the sheet]' : ''));
         line('share sheet: ' + safe(shareDescribe));
         line('double tap to like: ' + safe(dtDescribe));
@@ -11471,6 +11529,7 @@
     leave: leaveNow,
     close: closeForGood,
     cameBack: cameBack,
+    live: liveSet,
     backgrounding: backgrounding,
     enteredBackground: enteredBackground,
     foregrounded: foregrounded,

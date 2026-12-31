@@ -263,17 +263,20 @@ def ensure_bundle(identifier, name, what):
 
 
 def ensure_push(bundle_resource_id):
-    """Push notifications switched on for the app's bundle ID (its profile then carries aps-environment)."""
+    """Push notifications, and ones that look like a message from someone, switched on for the app's
+    bundle ID (its profile then carries their entitlements)."""
     st, r = api("GET", f"/v1/bundleIds/{bundle_resource_id}/bundleIdCapabilities")
     require(st, r, "look up the app's capabilities")
-    if any(c["attributes"].get("capabilityType") == "PUSH_NOTIFICATIONS" for c in r.get("data", [])):
-        return
-    st, r = api("POST", "/v1/bundleIdCapabilities", {
-        "data": {"type": "bundleIdCapabilities",
-                 "attributes": {"capabilityType": "PUSH_NOTIFICATIONS", "settings": []},
-                 "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bundle_resource_id}}}}})
-    require(st, r, "switch on push notifications for the app's bundle ID")
-    log("Switched on push notifications for the app's bundle ID")
+    on = {c["attributes"].get("capabilityType") for c in r.get("data", [])}
+    for kind, what in (("PUSH_NOTIFICATIONS", "push notifications"), ("USERNOTIFICATIONS_COMMUNICATION", "communication notifications")):
+        if kind in on:
+            continue
+        st, r = api("POST", "/v1/bundleIdCapabilities", {
+            "data": {"type": "bundleIdCapabilities",
+                     "attributes": {"capabilityType": kind, "settings": []},
+                     "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bundle_resource_id}}}}})
+        require(st, r, f"switch on {what} for the app's bundle ID")
+        log(f"Switched on {what} for the app's bundle ID")
 
 
 def make_profile(name, bundle_resource_id, cert_id):

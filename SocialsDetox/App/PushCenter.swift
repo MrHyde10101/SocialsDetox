@@ -9,6 +9,12 @@ final class PushCenter: NSObject, ObservableObject {
 
     /// The chat of a notification you tapped (ContentView opens it).
     @Published var link: URL?
+    /// what that notification says about its chat (set before `link`)
+    var hint: ChatHint?
+    /// when the last message came in with the app open, and what the app itself has just shown
+    /// (MessageAlerts.unread): neither is shown twice
+    private(set) var lastMessage: Date?
+    private var shown: [(body: String, at: Date)] = []
     /// Apple's address for this phone, given at each launch while the setting is on.
     private(set) var token: String?
     private(set) var tokenProblem: String?
@@ -58,6 +64,22 @@ final class PushCenter: NSObject, ObservableObject {
         }
     }
 
+    /// A message the app found itself, with Instagram on the screen (it's not from Instagram's server).
+    func show(_ content: UNNotificationContent) {
+        shown = shown.filter { Date().timeIntervalSince($0.at) < 60 } + [(content.body, Date())]
+        center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+    }
+
+    /// What iOS does with one that comes while the app is open.
+    fileprivate func present(body: String, quiet: Bool, own: Bool) -> UNNotificationPresentationOptions {
+        if quiet { return [.list] }
+        if !own {
+            lastMessage = Date()
+            if shown.contains(where: { $0.body == body && Date().timeIntervalSince($0.at) < 60 }) { return [] }
+        }
+        return messagesShowing() ? [] : [.banner, .list, .sound]
+    }
+
     func permission() async -> String {
         let settings = await center.notificationSettings()
         switch settings.authorizationStatus {
@@ -73,23 +95,22 @@ final class PushCenter: NSObject, ObservableObject {
 extension PushCenter: UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                             withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        let quiet = notification.request.content.userInfo["message"] as? Bool == false
-        Task { @MainActor in
-            if quiet {
-                completionHandler([.list])
-            } else {
-                completionHandler(PushCenter.shared.messagesShowing() ? [] : [.banner, .list, .sound])
-            }
-        }
+        let content = notification.request.content
+        let quiet = content.userInfo["message"] as? Bool == false, own = content.userInfo["own"] as? Bool == true
+        let body = content.body
+        Task { @MainActor in completionHandler(PushCenter.shared.present(body: body, quiet: quiet, own: own)) }
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler completionHandler: @escaping () -> Void) {
-        let open = response.notification.request.content.userInfo["open"] as? String
+        let info = response.notification.request.content.userInfo
+        let open = info["open"] as? String
+        let hint = info["message"] as? Bool == true ? (info["chat"] as? String).flatMap(ChatHint.init(packed:)) : nil
         let dismissed = response.actionIdentifier == UNNotificationDismissActionIdentifier
         Task { @MainActor in
             if !dismissed {
                 PushCenter.shared.tapped += 1
+                PushCenter.shared.hint = hint
                 // one that couldn't be read still opens the messages
                 PushCenter.shared.link = open.flatMap { URL(string: $0) } ?? Site.instagram.inboxURL
             }
