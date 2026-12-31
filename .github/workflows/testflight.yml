@@ -74,7 +74,12 @@ jobs:
 
       - name: Generate project
         id: project
-        run: xcodegen generate
+        run: |
+          # without "Communication Notifications" on the app's bundle ID (ci/asc.py): a plainer look
+          if [ "$LOOK" != yes ]; then
+            sed -i '' -e '/com.apple.developer.usernotifications.communication/d' -e 's/SocialsLook: true/SocialsLook: false/' project.yml
+          fi
+          xcodegen generate
 
       - name: Archive
         id: archive

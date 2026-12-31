@@ -44,6 +44,7 @@ targets:
         # notifications that look like a message from someone, with their picture (Shared/MessageLook.swift)
         NSUserActivityTypes:
           - INSendMessageIntent
+        SocialsLook: true
         UIBackgroundModes:
           - audio
         CFBundleURLTypes:
@@ -125,6 +126,7 @@ targets:
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+        SocialsLook: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.yali.SocialsDetox.Notify

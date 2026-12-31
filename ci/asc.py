@@ -263,20 +263,24 @@ def ensure_bundle(identifier, name, what):
 
 
 def ensure_push(bundle_resource_id):
-    """Push notifications, and ones that look like a message from someone, switched on for the app's
-    bundle ID (its profile then carries their entitlements)."""
+    """Push notifications switched on for the app's bundle ID (its profile then carries aps-environment)."""
     st, r = api("GET", f"/v1/bundleIds/{bundle_resource_id}/bundleIdCapabilities")
     require(st, r, "look up the app's capabilities")
-    on = {c["attributes"].get("capabilityType") for c in r.get("data", [])}
-    for kind, what in (("PUSH_NOTIFICATIONS", "push notifications"), ("USERNOTIFICATIONS_COMMUNICATION", "communication notifications")):
-        if kind in on:
-            continue
-        st, r = api("POST", "/v1/bundleIdCapabilities", {
-            "data": {"type": "bundleIdCapabilities",
-                     "attributes": {"capabilityType": kind, "settings": []},
-                     "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bundle_resource_id}}}}})
-        require(st, r, f"switch on {what} for the app's bundle ID")
-        log(f"Switched on {what} for the app's bundle ID")
+    if any(c["attributes"].get("capabilityType") == "PUSH_NOTIFICATIONS" for c in r.get("data", [])):
+        return
+    st, r = api("POST", "/v1/bundleIdCapabilities", {
+        "data": {"type": "bundleIdCapabilities",
+                 "attributes": {"capabilityType": "PUSH_NOTIFICATIONS", "settings": []},
+                 "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bundle_resource_id}}}}})
+    require(st, r, "switch on push notifications for the app's bundle ID")
+    log("Switched on push notifications for the app's bundle ID")
+
+
+# Notifications that look like a message from someone, with their picture ("Communication Notifications").
+# Apple's API can't switch this on (its list of capabilities doesn't have it), only the website can: so
+# the build goes by whether the app's fresh profile has it (LOOK=yes/no, used by "Generate project").
+COMMUNICATION = b"com.apple.developer.usernotifications.communication"
+profile_text = {}
 
 
 def make_profile(name, bundle_resource_id, cert_id):
@@ -289,7 +293,7 @@ def make_profile(name, bundle_resource_id, cert_id):
                      "certificates": {"data": [{"type": "certificates", "id": cert_id}]}}}})
     require(st, r, f"create provisioning profile '{name}'")
     attrs = r["data"]["attributes"]
-    content = base64.b64decode(attrs["profileContent"])
+    content = profile_text[name] = base64.b64decode(attrs["profileContent"])
     for d in (Path.home() / "Library/MobileDevice/Provisioning Profiles",
               Path.home() / "Library/Developer/Xcode/UserData/Provisioning Profiles"):
         d.mkdir(parents=True, exist_ok=True)
@@ -421,6 +425,9 @@ def setup_signing():
     gh_env("PROFILE_NAME", name)
     gh_env("EXT_PROFILE_NAME", ext_name)
     gh_env("NOTIFY_PROFILE_NAME", notify_name)
+    look = COMMUNICATION in profile_text[name]
+    gh_env("LOOK", "yes" if look else "no")
+    log("Communication notifications: " + ("on" if look else "off for this bundle ID (developer.apple.com, Identifiers)"))
     gh_env("KEYCHAIN_PATH", str(kc))
 
 

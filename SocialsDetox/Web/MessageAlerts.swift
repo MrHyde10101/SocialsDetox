@@ -408,7 +408,7 @@ final class MessageAlerts {
         lines.append("setting \(on ? "on" : "off"), iOS: \(permission), token \(token), keys \(keys)")
         lines.append("relay: \(relay.isEmpty ? "not set up" : relay)")
         lines.append("Instagram: \(status)")
-        lines.append("chats: \(lookNote); kept \(chats.count), pictures \(Faces.list().count)")
+        lines.append("chats: \(lookNote); kept \(chats.count), pictures \(Faces.list().count), look: \(MessageLook.full ? "a person's" : "plain")")
         lines.append("last tapped: \(tapNote.isEmpty ? "none" : tapNote); shown by the app itself: \(ownShown)")
         lines.append("came in: messages \(log.messages), others \(log.others), couldn't be opened \(log.failed); tapped \(PushCenter.shared.tapped)")
         if !relay.isEmpty, let url = URL(string: relay + "/") {
