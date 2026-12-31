@@ -9,6 +9,11 @@ on:
   schedule:
     - cron: "41 2 * * 4"
   workflow_dispatch:
+    inputs:
+      now:
+        description: "Make one now, whatever the last one's age"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -34,7 +39,7 @@ jobs:
           python3 ci/fresh.py "$RUNNER_TEMP/runs.json" | tee -a "$GITHUB_OUTPUT"
 
       - name: Make it
-        if: steps.due.outputs.due == 'yes'
+        if: steps.due.outputs.due == 'yes' || inputs.now
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
