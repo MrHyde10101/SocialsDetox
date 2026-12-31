@@ -3,7 +3,7 @@ name: TestFlight
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "filters/**", "android/**", ".github/workflows/android*", "relay/**", "ci/relay.py", ".github/workflows/relay.yml"]
+    paths-ignore: ["**.md", "filters/**", "android/**", ".github/workflows/android*", "relay/**", "ci/relay.py", "ci/relay_look.py", "tests/relay.mjs", ".github/workflows/relay.yml", ".github/workflows/relay-look.yml"]
   workflow_dispatch:
 
 concurrency:

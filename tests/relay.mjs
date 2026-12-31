@@ -151,7 +151,8 @@ check(r.status === 200 && /^https:\/\/updates\.push\.services\.mozilla\.com\/wpu
 const quiet = seen.filter((s) => s.url.endsWith(phone))[0];
 check(quiet && quiet.headers['apns-push-type'] === 'background' && quiet.headers['apns-priority'] === '5' && !JSON.parse(quiet.body).aps.alert, 'checked with a silent notification');
 check((await (await ask(phone)).json()).endpoint === address, 'the same address each time');
-const sealed = (text, contentEncoding) => webpush.generateRequestDetails({ endpoint: address, keys: { p256dh: v.public, auth: v.auth } }, text, { contentEncoding, TTL: 60 });
+const signer = webpush.generateVAPIDKeys();   // signed, as Instagram's are
+const sealed = (text, contentEncoding) => webpush.generateRequestDetails({ endpoint: address, keys: { p256dh: v.public, auth: v.auth } }, text, { contentEncoding, TTL: 60, vapidDetails: { subject: 'mailto:test@example.com', ...signer } });
 const mozAlerts = () => seen.filter((s) => s.url.endsWith(phone) && s.headers['apns-push-type'] === 'alert');
 for (const encoding of ['aesgcm', 'aes128gcm']) {
   const text = v.cases[0].text, d = sealed(text, encoding), n = mozAlerts().length, started = Date.now();

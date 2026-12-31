@@ -1,6 +1,7 @@
 // Runs in Instagram's own page, signed in (MessageAlerts.swift, build 741): asks Instagram to send this
 // account's web notifications to `endpoint` (the relay), as its website does for a browser when you allow
-// notifications there. The body of an async function; arguments: path, endpoint, p256dh, auth, csrf, mid.
+// notifications there. The body of an async function; arguments: path, endpoint, p256dh, auth, csrf, mid,
+// more (headers from the filters; an empty value takes one out).
 const module = (name, key) => {
   try {
     const m = window.require(name);
@@ -18,6 +19,7 @@ const dtsg = module('DTSGInitialData', 'token') || module('DTSGInitData', 'token
   || inPage(/"DTSGInit(?:ial)?Data",\[\],\{"token":"([^"]+)"/);
 const app = module('CurrentUserInitialData', 'APP_ID') || inPage(/"APP_ID":"(\d+)"/) || '936619743392459';
 const ajax = module('InstagramWebPushInfo', 'rollout_hash') || inPage(/"rollout_hash":"([^"]+)"/);
+const lsd = module('LSD', 'token') || inPage(/"LSD",\[\],\{"token":"([^"]+)"/);
 let claim = '';
 try { claim = sessionStorage.getItem('www-claim-v2') || ''; } catch (e) {}
 
@@ -38,6 +40,11 @@ const headers = {
 };
 if (ajax) headers['x-instagram-ajax'] = ajax;
 if (claim) headers['x-ig-www-claim'] = claim;
+if (lsd) headers['x-fb-lsd'] = lsd;
+if (mid) headers['x-mid'] = mid;
+for (const [name, value] of Object.entries(more || {})) {
+  if (value) headers[name.toLowerCase()] = String(value); else delete headers[name.toLowerCase()];
+}
 
 const had = 'token ' + (dtsg ? 'yes' : 'no') + ', ajax ' + (ajax ? 'yes' : 'no') + ', app ' + app;
 const stop = new AbortController();

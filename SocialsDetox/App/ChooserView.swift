@@ -190,7 +190,7 @@ struct SettingsSheet: View {
                     Toggle("Message notifications", isOn: Binding(
                         get: { store.prefs.messageAlerts },
                         set: { on in
-                            alertsNote = nil
+                            alertsNote = on ? "Telling Instagram… (up to a minute)" : nil
                             Task { alertsNote = await MessageAlerts.shared.set(on) }
                         }))
                 } header: {

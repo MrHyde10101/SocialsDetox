@@ -11,10 +11,11 @@ final class NotificationService: UNNotificationServiceExtension {
         show = contentHandler
         content = (request.content.mutableCopy() as? UNMutableNotificationContent) ?? content
         let sealed = request.content.userInfo["w"] as? [String: Any] ?? [:]
+        let way = "by " + (sealed["r"] as? String ?? "?") + ", "   // which sign-up works (MessageAlerts)
         do {
             let data = try PushCrypto.open(sealed, keys: PushKeys.load())
             guard let note = PushNote(data) else {
-                PushLog.add("opened, but it isn't what was expected (\(data.count) bytes)", \.failed)
+                PushLog.add(way + "opened, but it isn't what was expected (\(data.count) bytes)", \.failed)
                 finish()
                 return
             }
@@ -27,9 +28,9 @@ final class NotificationService: UNNotificationServiceExtension {
                 content.sound = nil
                 content.interruptionLevel = .passive
             }
-            PushLog.add(note.shape, note.isMessage ? \.messages : \.others)
+            PushLog.add(way + note.shape, note.isMessage ? \.messages : \.others)
         } catch {
-            PushLog.add("couldn't be opened: \(error), encoding \(sealed["e"] as? String ?? "-")", \.failed)
+            PushLog.add(way + "couldn't be opened: \(error), encoding \(sealed["e"] as? String ?? "-")", \.failed)
         }
         finish()
     }

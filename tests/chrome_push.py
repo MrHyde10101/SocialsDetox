@@ -6,9 +6,10 @@ from playwright.sync_api import sync_playwright
 here = os.path.dirname(os.path.abspath(__file__))
 script = open(os.path.join(here, '..', 'SocialsDetox', 'Web', 'push-register.js'), encoding='utf-8').read()
 ARGS = {'path': '/api/v1/web/push/register/', 'endpoint': 'https://socials-relay.x.workers.dev/to/' + 'ab' * 32,
-        'p256dh': 'BPublic_-', 'auth': 'Au_-', 'csrf': 'CSRF', 'mid': 'MID'}
+        'p256dh': 'BPublic_-', 'auth': 'Au_-', 'csrf': 'CSRF', 'mid': 'MID',
+        'more': {'x-asbd-id': '1', 'X-Requested-With': ''}}
 MODULES = """<script>window.require=(n)=>{const m={DTSGInitialData:{token:'NAdtsg:1'},CurrentUserInitialData:{APP_ID:'1217981644879628'},InstagramWebPushInfo:{rollout_hash:'101'}}[n];if(!m)throw new Error('no '+n);return m;}</script>"""
-DATA = """<script type="application/json">{"x":[["DTSGInitialData",[],{"token":"NAdtsg:1"},258],["CurrentUserInitialData",[],{"APP_ID":"1217981644879628"}],["InstagramWebPushInfo",[],{"rollout_hash":"101"}]]}</script>"""
+DATA = """<script type="application/json">{"x":[["DTSGInitialData",[],{"token":"NAdtsg:1"},258],["CurrentUserInitialData",[],{"APP_ID":"1217981644879628"}],["InstagramWebPushInfo",[],{"rollout_hash":"101"}],["LSD",[],{"token":"lsd-1"},323]]}</script>"""
 fails = passed = 0
 def check(ok, name, more=''):
     global fails, passed
@@ -28,12 +29,14 @@ with sync_playwright() as p:
         page.route('https://www.instagram.com/**', route)
         page.goto('https://www.instagram.com/')
         page.evaluate("sessionStorage.setItem('www-claim-v2','hmac.X')")
-        out = json.loads(page.evaluate('([code, a]) => new (Object.getPrototypeOf(async function(){}).constructor)("path","endpoint","p256dh","auth","csrf","mid", code)(a.path,a.endpoint,a.p256dh,a.auth,a.csrf,a.mid)', [script, ARGS]))
+        out = json.loads(page.evaluate('([code, a]) => new (Object.getPrototypeOf(async function(){}).constructor)("path","endpoint","p256dh","auth","csrf","mid","more", code)(a.path,a.endpoint,a.p256dh,a.auth,a.csrf,a.mid,a.more)', [script, ARGS]))
         check(len(got) == 1 and got[0].method == 'POST', name + ': one request')
         form = dict(urllib.parse.parse_qsl(got[0].post_data)); h = got[0].headers
         check(form['device_type'] == 'web_vapid' and form['device_token'] == ARGS['endpoint'] and form['mid'] == 'MID', name + ': the address')
         check(json.loads(form['subscription_keys']) == {'p256dh': 'BPublic_-', 'auth': 'Au_-'}, name + ': the keys')
         check(h['x-csrftoken'] == 'CSRF' and h['x-ig-www-claim'] == 'hmac.X', name + ': headers')
+        check(h['x-mid'] == 'MID' and h['x-asbd-id'] == '1' and 'x-requested-with' not in h, name + ': headers from the filters', str(h))
+        check(h.get('x-fb-lsd') == ('lsd-1' if name == 'data only' else None), name + ': the other token')
         if name == 'nothing':
             check('fb_dtsg' not in form and h['x-ig-app-id'] == '936619743392459', name + ': goes without')
         else:
