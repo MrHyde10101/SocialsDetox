@@ -113,20 +113,26 @@ object MessageAlerts {
         GooglePush.ask(a, rules.key, PushStore.channelOrNew(a)) { endpoint, trouble ->
             if (endpoint == null) return@ask over("no address from Google: $trouble",
                 if (trouble == GooglePush.NONE) "This phone has no Google Play services, which notifications need." else "Google didn't answer. It's tried again the next time you open Instagram.")
-            if (a.isDestroyed || !a.prefs.messageAlerts) return@ask over("stopped", null)
-            SignUpPage(a, agent).run({
-                val jar = cookies()   // read here: loading the page can renew it
-                val given = listOf(rules.path, endpoint, PushCrypto.text(keys.public), PushCrypto.text(keys.auth), jar["csrftoken"] ?: "", jar["mid"] ?: "")
-                call(script(a, "push-register.js"), "path, endpoint, p256dh, auth, csrf, mid, more", given.joinToString { JSONObject.quote(it) } + ", " + rules.headers)
-            }) { answer, problem ->
-                if (problem != null) return@run over("the desktop page didn't work ($problem)", "Instagram's page didn't load. It's tried again the next time you open Instagram.")
-                val o = runCatching { JSONObject(answer) }.getOrDefault(JSONObject())
-                val detail = "HTTP ${o.optInt("http")}, ${o.optString("had", "?")}"
-                if (o.optBoolean("ok") && a.prefs.messageAlerts) {
-                    PushStore.write(a, "done", "$mark ${System.currentTimeMillis()}".toByteArray())
-                    over("Instagram said ok ($detail)", null)
-                } else over("Instagram refused ($detail): ${o.optString("text").take(160)}", "Instagram didn't accept it. Settings, Share diagnostics says more.")
-            }
+            // a new address is refused for its first few seconds, and Instagram may give up on one that is
+            a.main.postDelayed({ tell(a, rules, agent, keys, endpoint, mark, ::over) }, if (last.size == 2) 0L else 8000L)
+        }
+    }
+
+    /** Gives Instagram the address. */
+    private fun tell(a: MainActivity, rules: Rules, agent: String, keys: PushKeys, endpoint: String, mark: String, over: (String, String?) -> Unit) {
+        if (a.isDestroyed || !a.prefs.messageAlerts) return over("stopped", null)
+        SignUpPage(a, agent).run({
+            val jar = cookies()   // read here: loading the page can renew it
+            val given = listOf(rules.path, endpoint, PushCrypto.text(keys.public), PushCrypto.text(keys.auth), jar["csrftoken"] ?: "", jar["mid"] ?: "")
+            call(script(a, "push-register.js"), "path, endpoint, p256dh, auth, csrf, mid, more", given.joinToString { JSONObject.quote(it) } + ", " + rules.headers)
+        }) { answer, problem ->
+            if (problem != null) return@run over("the desktop page didn't work ($problem)", "Instagram's page didn't load. It's tried again the next time you open Instagram.")
+            val o = runCatching { JSONObject(answer) }.getOrDefault(JSONObject())
+            val detail = "HTTP ${o.optInt("http")}, ${o.optString("had", "?")}"
+            if (o.optBoolean("ok") && a.prefs.messageAlerts) {
+                PushStore.write(a, "done", "$mark ${System.currentTimeMillis()}".toByteArray())
+                over("Instagram said ok ($detail)", null)
+            } else over("Instagram refused ($detail): ${o.optString("text").take(160)}", "Instagram didn't accept it. Settings, Share diagnostics says more.")
         }
     }
 

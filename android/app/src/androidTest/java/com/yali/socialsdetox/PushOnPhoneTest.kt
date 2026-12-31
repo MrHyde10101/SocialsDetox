@@ -101,6 +101,7 @@ class PushOnPhoneTest {
             Thread.sleep(10_000)
         }
         assertNotNull("no address from Google: $trouble", address)
+        Thread.sleep(8000)   // as the app waits before it tells Instagram
         val keys = PushStore.keysOrNew(app)
         File(app.filesDir, "address.json").writeText(JSONObject().put("endpoint", address)
             .put("keys", JSONObject().put("p256dh", PushCrypto.text(keys.public)).put("auth", PushCrypto.text(keys.auth))).toString())

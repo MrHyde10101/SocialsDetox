@@ -102,7 +102,8 @@ object SettingsDialog {
             minHeight = dp(48f)
             setOnCheckedChangeListener { _, on ->
                 if (on == a.prefs.messageAlerts) return@setOnCheckedChangeListener
-                alertsNote.visibility = View.GONE
+                alertsNote.text = "Setting up…"
+                alertsNote.visibility = View.VISIBLE
                 MessageAlerts.set(a, on) { problem ->
                     alertsNote.text = problem ?: ""
                     alertsNote.visibility = if (problem == null) View.GONE else View.VISIBLE
