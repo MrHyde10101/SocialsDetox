@@ -95,6 +95,10 @@ object MessageAlerts {
 
     private fun signUp(a: MainActivity, why: String, force: Boolean, done: (String?) -> Unit) {
         val now = System.currentTimeMillis()
+        if (working && force) {   // off and on again: the one under way ends first
+            a.main.postDelayed({ if (a.prefs.messageAlerts) signUp(a, why, true, done) else done(null) }, 1000)
+            return
+        }
         if (working || (!force && now - lastTry < 60_000)) return done(null)
         val rules = rules(a)
         val user = cookies()["ds_user_id"] ?: ""
@@ -120,7 +124,8 @@ object MessageAlerts {
 
     /** Gives Instagram the address. */
     private fun tell(a: MainActivity, rules: Rules, agent: String, keys: PushKeys, endpoint: String, mark: String, over: (String, String?) -> Unit) {
-        if (a.isDestroyed || !a.prefs.messageAlerts) return over("stopped", null)
+        // (turned off meanwhile, and maybe on again: these keys are gone then)
+        if (a.isDestroyed || !a.prefs.messageAlerts || PushStore.keys(a)?.auth?.contentEquals(keys.auth) != true) return over("stopped", null)
         SignUpPage(a, agent).run({
             val jar = cookies()   // read here: loading the page can renew it
             val given = listOf(rules.path, endpoint, PushCrypto.text(keys.public), PushCrypto.text(keys.auth), jar["csrftoken"] ?: "", jar["mid"] ?: "")

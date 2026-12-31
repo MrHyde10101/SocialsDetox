@@ -61,6 +61,10 @@ class PushOnPhoneTest {
             }
             Thread.sleep(4000)
             var problem: String? = "nothing said"
+            // off and on again before the first sign-up is through: the second one counts
+            scenario.onActivity { a -> MessageAlerts.set(a, true) {} }
+            Thread.sleep(1500)
+            scenario.onActivity { a -> MessageAlerts.set(a, false) {} }
             for (attempt in 1..5) {
                 val wait = CountDownLatch(1)
                 scenario.onActivity { a -> MessageAlerts.set(a, true) { problem = it; wait.countDown() } }
@@ -72,6 +76,7 @@ class PushOnPhoneTest {
             scenario.onActivity { a -> said = MessageAlerts.diagnostics(a).joinToString("\n") }
             assertNull("$said\n$asked", problem)
             assertTrue(said, "Instagram said ok (HTTP 200, token yes" in said)
+            assertNotNull(PushStore.keys(app)); assertNotNull(PushStore.channel(app))
             assertTrue("$asked", asked.any { it == "POST /api/v1/web/push/register/ made-up" })
             for (i in 1..30) { if (PushStore.chats(app).isNotEmpty()) break; Thread.sleep(500) }
             assertEquals(listOf("104500000000001", "340282366841710300949128123456789012345"), PushStore.chats(app).firstOrNull()?.ids)
