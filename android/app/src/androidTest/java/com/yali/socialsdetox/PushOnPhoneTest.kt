@@ -76,7 +76,7 @@ class PushOnPhoneTest {
             for (i in 1..30) { if (PushStore.chats(app).isNotEmpty()) break; Thread.sleep(500) }
             assertEquals(listOf("104500000000001", "340282366841710300949128123456789012345"), PushStore.chats(app).firstOrNull()?.ids)
             scenario.onActivity { a -> MessageAlerts.set(a, false) {} }
-            assertNull(PushStore.keys(app)); assertEquals(0, PushStore.chats(app).size); assertFalse(Prefs.load(app).messageAlerts)
+            assertNull(PushStore.keys(app)); assertNull(PushStore.channel(app)); assertEquals(0, PushStore.chats(app).size); assertFalse(Prefs.load(app).messageAlerts)
             Thread.sleep(3000)
         }
         MessageAlerts.standIn = null
@@ -95,7 +95,7 @@ class PushOnPhoneTest {
         var trouble = ""
         for (attempt in 1..6) {   // (a fresh emulator needs a while until Google knows it)
             val wait = CountDownLatch(1)
-            InstrumentationRegistry.getInstrumentation().runOnMainSync { GooglePush.ask(app, key) { a, t -> address = a; trouble = t; wait.countDown() } }
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { GooglePush.ask(app, key, PushStore.channelOrNew(app)) { a, t -> address = a; trouble = t; wait.countDown() } }
             wait.await(60, TimeUnit.SECONDS)
             if (address != null) break
             Thread.sleep(10_000)

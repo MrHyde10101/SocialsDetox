@@ -19,20 +19,22 @@ import android.os.Messenger
  */
 object GooglePush {
     private const val ADDRESS = "https://fcm.googleapis.com/fcm/send/"
-    const val SUBTYPE = "wp:socials"
 
-    /** Asks for the address, or gives it up. Hands back the address, or what went wrong. Main thread. */
-    fun ask(context: Context, key: String, giveUp: Boolean = false, tries: Int = 3, done: (address: String?, problem: String) -> Unit) {
-        once(context, key, giveUp) { address, problem ->
+    /**
+     * Asks for the address, or gives it up. `channel` names it (PushStore.channel): each new one needs a new
+     * name, since an address asked for under one that was given up comes back dead. Main thread.
+     */
+    fun ask(context: Context, key: String, channel: String, giveUp: Boolean = false, tries: Int = 3, done: (address: String?, problem: String) -> Unit) {
+        once(context, key, channel, giveUp) { address, problem ->
             // (Google's services are now and then "not available" for a moment)
             if (address != null || giveUp || tries <= 1 || problem == NONE) done(address, problem)
-            else Handler(Looper.getMainLooper()).postDelayed({ ask(context, key, false, tries - 1, done) }, 4000)
+            else Handler(Looper.getMainLooper()).postDelayed({ ask(context, key, channel, false, tries - 1, done) }, 4000)
         }
     }
 
     const val NONE = "no Google Play services"
 
-    private fun once(context: Context, key: String, giveUp: Boolean, done: (address: String?, problem: String) -> Unit) {
+    private fun once(context: Context, key: String, channel: String, giveUp: Boolean, done: (address: String?, problem: String) -> Unit) {
         val app = context.applicationContext
         val timer = Handler(Looper.getMainLooper())
         var link: ServiceConnection? = null
@@ -57,7 +59,7 @@ object GooglePush {
                 val data = Bundle()
                 data.putString("scope", "GCM")
                 listOf("sender", "subscription", "X-subscription").forEach { data.putString(it, key) }
-                listOf("subtype", "X-subtype").forEach { data.putString(it, SUBTYPE) }
+                listOf("subtype", "X-subtype").forEach { data.putString(it, channel) }
                 if (giveUp) data.putString("delete", "1")
                 val ask = Message.obtain()
                 ask.what = 1

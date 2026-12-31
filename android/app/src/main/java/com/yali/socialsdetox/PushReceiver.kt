@@ -35,11 +35,11 @@ class PushReceiver : BroadcastReceiver() {
         val c = context.applicationContext
         if (!Prefs.load(c).messageAlerts) return
         if (intent.getStringExtra("from") == "google.com/iid") {
-            // Google gives out new addresses: Instagram is told the next time the app is open
-            if (intent.getStringExtra("CMD")?.startsWith("RST") == true) PushStore.remove(c, "done")
+            // the old address is no longer good: Instagram gets a new one the next time the app is open
+            if (intent.getStringExtra("CMD")?.startsWith("RST") == true) { PushStore.remove(c, "done"); PushStore.remove(c, "channel") }
             return
         }
-        if (intent.getStringExtra("subtype") != GooglePush.SUBTYPE) return
+        if (intent.getStringExtra("subtype") != (PushStore.channel(c) ?: return)) return
         val body = intent.getByteArrayExtra("rawData") ?: return
         val reading = MessageAlerts.readingMessages
         val pending = goAsync()

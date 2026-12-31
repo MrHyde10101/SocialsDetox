@@ -70,10 +70,10 @@ object MessageAlerts {
             a.updatePrefs(a.prefs.copy(messageAlerts = false))
             following++
             MessageLook.clear(a, all = true)
+            // Google drops the address, so what Instagram still sends goes nowhere
+            PushStore.channel(a)?.let { GooglePush.ask(a, rules(a).key, it, giveUp = true) { _, _ -> } }
             PushStore.wipe(a)
             status = "turned off"
-            // Google drops the address, so what Instagram still sends goes nowhere
-            GooglePush.ask(a, rules(a).key, giveUp = true) { _, _ -> }
             return done(null)
         }
         a.askForNotifications { allowed ->
@@ -110,7 +110,7 @@ object MessageAlerts {
         val time = java.text.DateFormat.getDateTimeInstance().format(java.util.Date())
         status = "being told since $time ($why)"
         fun over(text: String, problem: String?) { working = false; status = "$text on $time ($why)"; done(problem) }
-        GooglePush.ask(a, rules.key) { endpoint, trouble ->
+        GooglePush.ask(a, rules.key, PushStore.channelOrNew(a)) { endpoint, trouble ->
             if (endpoint == null) return@ask over("no address from Google: $trouble",
                 if (trouble == GooglePush.NONE) "This phone has no Google Play services, which notifications need." else "Google didn't answer. It's tried again the next time you open Instagram.")
             if (a.isDestroyed || !a.prefs.messageAlerts) return@ask over("stopped", null)

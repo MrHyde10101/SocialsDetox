@@ -45,6 +45,11 @@ object PushStore {
             .put("auth", PushCrypto.text(it.auth)).toString().toByteArray())
     }
 
+    /** The name of this phone's address at Google, made anew each time the setting is turned on. */
+    fun channel(c: Context): String? = read(c, "channel")?.let { String(it) }
+
+    fun channelOrNew(c: Context): String = channel(c) ?: ("wp:" + java.util.UUID.randomUUID()).also { write(c, "channel", it.toByteArray()) }
+
     // MARK: - Chats, the newest first
 
     fun chats(c: Context): List<Chat> = Chat.list(json(c, "chats").optJSONArray("chats"))
