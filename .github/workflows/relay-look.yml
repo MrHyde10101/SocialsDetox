@@ -1,0 +1,42 @@
+name: Relay look
+
+# By hand only. What reached the relay: Cloudflare's counts, then (minutes > 0) everything that comes in
+# while it watches. The log is public, so addresses (they hold the phone's token) are never printed.
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: Minutes to watch live
+        default: "0"
+      hours:
+        description: Hours to look back
+        default: "6"
+
+permissions:
+  contents: read
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Counts
+        env:
+          HOURS: ${{ inputs.hours }}
+        run: python3 ci/relay_look.py
+      - name: Watch
+        if: inputs.minutes != '0'
+        env:
+          MINUTES: ${{ inputs.minutes }}
+        run: |
+          echo "watching from $(date -u +%H:%M:%S)"
+          (timeout "$((MINUTES * 60))" npx --yes wrangler@4 tail socials-relay --format json 2>tail.err || true) \
+            | jq --unbuffered -c '{at: (.eventTimestamp / 1000 | todate), outcome, method: .event.request.method,
+                kind: (if (.event.request.url | test("/to/0{64}$")) then "test" elif (.event.request.url | test("/to/")) then "notification" else "front page" end),
+                answer: .event.response.status, asn: .event.request.cf.asOrganization, encoding: .event.request.headers["content-encoding"],
+                size: .event.request.headers["content-length"], said: [.logs[].message[]]}'
+          sed 's#/to/[0-9a-f]*#/to/<token>#g' tail.err | tail -5
+          echo "stopped at $(date -u +%H:%M:%S)"
