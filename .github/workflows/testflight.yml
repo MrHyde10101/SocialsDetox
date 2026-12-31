@@ -3,8 +3,13 @@ name: TestFlight
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "filters/**", "android/**", ".github/workflows/android*", "relay/**", "ci/relay.py", "tests/relay.mjs", ".github/workflows/relay.yml"]
+    paths-ignore: ["**.md", "filters/**", "android/**", ".github/workflows/android*", "relay/**", "ci/relay.py", "tests/relay.mjs", ".github/workflows/relay.yml", "ci/fresh.py", "ci/last-fresh-build.txt", ".github/workflows/fresh-build.yml"]
   workflow_dispatch:
+    inputs:
+      fresh:
+        description: "Made for a fresh ad list (Fresh build): no list, no build"
+        type: boolean
+        default: false
 
 concurrency:
   group: testflight
@@ -50,6 +55,14 @@ jobs:
           swiftc -o "$RUNNER_TEMP/pushtest" Shared/PushCrypto.swift Shared/Chats.swift tests/push/main.swift 2>&1 | tee "$RUNNER_TEMP/pushtest.log"
           "$RUNNER_TEMP/pushtest" tests/push/vectors.json 2>&1 | tee -a "$RUNNER_TEMP/pushtest.log"
 
+      # the counting behind Settings' notes about the filters
+      - name: Test the filters' health
+        id: healthtest
+        run: |
+          set -o pipefail
+          swiftc -o "$RUNNER_TEMP/healthtest" SocialsDetox/Web/FilterHealth.swift tests/health/main.swift 2>&1 | tee "$RUNNER_TEMP/healthtest.log"
+          "$RUNNER_TEMP/healthtest" 2>&1 | tee -a "$RUNNER_TEMP/healthtest.log"
+
       - name: Prepare API key
         id: key
         env:
@@ -70,7 +83,7 @@ jobs:
 
       - name: Build ad-block list
         id: adblock
-        run: python3 ci/build_adblock.py SocialsDetox/Resources/adblock.json
+        run: python3 ci/build_adblock.py SocialsDetox/Resources/adblock.json ${{ inputs.fresh && '--must' || '' }}
 
       - name: Generate project
         id: project
@@ -148,5 +161,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           JOB_STATUS: ${{ job.status }}
-          OUTCOMES: "pushtest=${{ steps.pushtest.outcome }} key=${{ steps.key.outcome }} adblock=${{ steps.adblock.outcome }} signing=${{ steps.signing.outcome }} project=${{ steps.project.outcome }} archive=${{ steps.archive.outcome }} export=${{ steps.export.outcome }} upload=${{ steps.upload.outcome }} testflight=${{ steps.testers.outcome }}"
+          OUTCOMES: "pushtest=${{ steps.pushtest.outcome }} healthtest=${{ steps.healthtest.outcome }} key=${{ steps.key.outcome }} adblock=${{ steps.adblock.outcome }} signing=${{ steps.signing.outcome }} project=${{ steps.project.outcome }} archive=${{ steps.archive.outcome }} export=${{ steps.export.outcome }} upload=${{ steps.upload.outcome }} testflight=${{ steps.testers.outcome }}"
         run: bash ci/report.sh

@@ -11,6 +11,8 @@ final class FilterEngine {
     private(set) var version = 0
     private(set) var source = "none"
     private(set) var lastCheck: Date?
+    /// the last time the filters on GitHub were really seen (kept between launches)
+    private(set) var lastGood: Date? = UserDefaults.standard.object(forKey: "filters.lastGood") as? Date
     let engineJS: String
 
     struct Redirect {
@@ -58,18 +60,46 @@ final class FilterEngine {
         redirectCache = [:]
     }
 
-    /// Downloads the latest rules. Returns true when newer rules were installed.
-    func refresh() async -> Bool {
+    enum Check: Equatable {
+        case updated
+        case current
+        /// why it couldn't be checked, for Settings
+        case failed(String)
+    }
+
+    /// Downloads the latest rules, and installs them if they're newer. Up to 801 a download that
+    /// failed looked the same as "nothing new".
+    func refresh() async -> Check {
+        let result = await download()
+        if case .failed = result {
+            lastCheck = nil     // tried again the next time the app opens, not 10 minutes later
+        } else {
+            let now = Date()
+            lastGood = now
+            UserDefaults.standard.set(now, forKey: "filters.lastGood")
+        }
+        return result
+    }
+
+    private func download() async -> Check {
         var request = URLRequest(url: Self.remoteURL, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 15)
         request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
         lastCheck = Date()
-        guard let result = try? await URLSession.shared.data(for: request) else { return false }
+        let result: (Data, URLResponse)
+        do {
+            result = try await URLSession.shared.data(for: request)
+        } catch {
+            let code = (error as? URLError)?.code
+            return .failed(code == .notConnectedToInternet || code == .dataNotAllowed ? "no internet connection" : "GitHub didn't answer")
+        }
         let (data, response) = result
-        guard (response as? HTTPURLResponse)?.statusCode == 200,
-              let v = Self.version(of: data), v > version else { return false }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else { return .failed("GitHub answered \(status)") }
+        guard let v = Self.version(of: data) else { return .failed("the filters on GitHub can't be read") }
+        guard v > version else { return .current }
         try? data.write(to: Self.cacheURL, options: .atomic)
         apply(data, source: "downloaded")
-        return true
+        return .updated
     }
 
     func userScripts(site: Site, prefsJSON: String, extraJSON: String = "{}", mini: Bool = false) -> [WKUserScript] {

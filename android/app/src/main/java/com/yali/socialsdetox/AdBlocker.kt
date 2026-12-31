@@ -13,6 +13,8 @@ import java.io.ByteArrayInputStream
 class AdBlocker(context: Context) {
     @Volatile private var hosts: Set<String> = emptySet()
     val count: Int get() = hosts.size
+    /** The day the list was made ("2026-12-31"), from its first line; empty when not said. */
+    @Volatile var made = ""; private set
 
     init {
         Thread {
@@ -21,7 +23,8 @@ class AdBlocker(context: Context) {
                 context.assets.open("adhosts.txt").bufferedReader().useLines { lines ->
                     lines.forEach { line ->
                         val h = line.trim()
-                        if (h.isNotEmpty() && !h.startsWith("#")) set.add(h)
+                        if (h.startsWith("# made ")) made = h.removePrefix("# made ").trim()
+                        else if (h.isNotEmpty() && !h.startsWith("#")) set.add(h)
                     }
                 }
             }

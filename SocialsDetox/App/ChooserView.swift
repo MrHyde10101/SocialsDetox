@@ -226,6 +226,32 @@ struct SettingsSheet: View {
                 }
 
                 Section {
+                    ForEach(store.filterWarnings) { warning in
+                        NavigationLink {
+                            DiagnosticsView(current: current)
+                        } label: {
+                            Label {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("\(Site(rawValue: warning.site)?.title ?? warning.site): \(warning.name)")
+                                    Text(warning.leak ? "May be getting through" : "May have stopped working")
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                }
+                            } icon: {
+                                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                            }
+                        }
+                    }
+                    LabeledContent("Filters v\(String(store.filterStatus.version))") {
+                        if let problem = store.filterStatus.problem {
+                            Text("Check failed: \(problem)").foregroundStyle(.orange)
+                        } else {
+                            Text(store.filterStatus.checked.map { "Checked \(timeAgo($0))" } ?? "Not checked yet")
+                        }
+                    }
+                    LabeledContent("Ad list") {
+                        Text(adListText).foregroundStyle(store.prefs.blockAds && (store.adList.isOld || !store.adList.ready) ? Color.orange : Color.secondary)
+                    }
                     Button {
                         Task { note = await store.refreshFilters(force: true) }
                     } label: {
@@ -251,6 +277,17 @@ struct SettingsSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    /// The ad list comes with each build: its age says whether Socials itself needs an update.
+    private var adListText: String {
+        if !store.prefs.blockAds { return "Off" }
+        if !store.adList.ready { return "Not loaded" }
+        guard let date = store.adList.date else { return "From an older build" }
+        let days = Int(max(0, Date().timeIntervalSince(date)) / (24 * 3600))
+        if days == 0 { return "From today" }
+        let age = days == 1 ? "1 day old" : "\(days) days old"
+        return store.adList.isOld ? age + ": update in TestFlight" : age
     }
 }
 

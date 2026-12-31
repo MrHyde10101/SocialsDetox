@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Writes the Android app's ad-block host list: the plain domain rules of EasyList + EasyPrivacy
-(||example.com^, optionally $third-party), minus their @@ exceptions. One host per line.
+(||example.com^, optionally $third-party), minus their @@ exceptions. One host per line, after a
+first line with the day it was made (for the app's Settings).
 
 Usage: adhosts.py <output.txt>
 
 Never fails the build: on any problem it writes an empty list and says why.
 """
+import datetime
 import re
 import sys
 import urllib.request
@@ -35,7 +37,7 @@ def main():
         print(f"{url.rsplit('/', 1)[-1]}: {n} host rules")
     hosts = sorted(blocked - allowed)
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text("\n".join(hosts) + "\n")
+    OUT.write_text(f"# made {datetime.date.today().isoformat()}\n" + "\n".join(hosts) + "\n")
     print(f"{len(hosts)} hosts written to {OUT}")
 
 

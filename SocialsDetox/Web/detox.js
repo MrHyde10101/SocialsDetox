@@ -576,7 +576,7 @@
   // here: YouTube's first page of data is parsed before the rest of the engine has run.
   var SLOP = { store: null, storeAt: 0, raw: null, rev: 0, aiPost: {}, aiVideo: {}, watch: {}, owner: {}, ownerN: 0, alias: {}, aliasN: 0,
                shown: {}, out: { ai: 0, list: 0, own: 0 }, covered: 0, shownN: 0, held: 0, blocked: 0, unblocked: 0, allowed: 0,
-               fields: {}, fieldN: 0, data: 0, log: [], touch: null, swallowUntil: 0, dlg: null, bar: null, seen: null,
+               fields: {}, fieldN: 0, data: 0, named: 0, log: [], touch: null, swallowUntil: 0, dlg: null, bar: null, seen: null,
                communityObj: null, community: null, communityN: 0, tileKey: '', tiles: null, aiKey: '', aiSet: null,
                textAt: 0, textHits: [], nameAt: 0, nameHits: [], checked: null, wcover: null };
   var SLOP_KEY = 'detox-slop';
@@ -832,6 +832,7 @@
     var who = slAuthor(t), vid = slVideoId(t);
     if (who.id && who.handle) slAlias(who.id, who.handle);
     if (vid && (who.id || who.handle)) slOwner(vid, who);
+    if (who.id || who.handle) SLOP.named++;
     var why = slWhy(slKeys(who), ctx.community);
     if (why) { SLOP.out[why]++; return true; }
     if (ctx.ai) {
@@ -3094,6 +3095,7 @@
       }
 
       part(function () { slDescribe().forEach(line); });
+      if (!cfg.mini) line('main filters: ' + safe(hlDescribe));
 
       if (S.site === 'youtube') part(function () {
         line('');
@@ -11144,6 +11146,86 @@
     if (!/^\/watch/.test(location.pathname)) S.watchId = null;
     changed();
   });
+  // ------------------------------------------------------------ do the main filters still find things?
+  // The sites change their pages, and a filter that no longer finds what it looks for does nothing
+  // without a word. Each check in the site's "health" (filters) names something that is always there
+  // on a page that's up, like the Reels tab or a feed's posts; what the page shows goes to the app
+  // ("health": ok, miss or leak), which keeps count over days and puts a note in Settings. Nothing
+  // leaves the phone, and nothing of the page's texts is in it.
+  //   find: selectors, any of them will do; engine: "feedData" (Instagram's feed as data) or "slop"
+  //   (the channels in YouTube's data) instead; hidden: what's found must not show (it does: leak);
+  //   optional: finding nothing says nothing.
+  // A page counts as up with 10 links and buttons on it, and no password box (signed out). "miss"
+  // only after "wait" seconds of that; "leak" only when seen at two looks in a row (a page just
+  // changing shows things for a moment before they're hidden).
+  var HL = { since: 0, path: '', said: {}, at: {}, leaking: {} };
+  var HL_AGAIN = 10 * 60000;   // the same answer isn't given again sooner
+  function hlRule() {
+    var r = R().health;
+    return r && list(r.checks).length && !cfg.mini && !cfg.sheet ? r : null;
+  }
+
+  function hlUp() {
+    return document.readyState === 'complete' && !document.querySelector('input[type="password"]') &&
+      qsa('a[href],button,[role="button"],[role="tab"]').length >= 10;
+  }
+
+  function hlShows(el) {
+    if (el.closest('[' + HIDDEN + '],[data-detox-veil],[data-detox-proxied],[id^="detox-"]')) return false;
+    var r = el.getBoundingClientRect();
+    if (r.width < 8 || r.height < 8 || r.bottom <= 0 || r.right <= 0 ||
+        r.top >= (window.innerHeight || 800) || r.left >= (window.innerWidth || 390)) return false;
+    var cs = getComputedStyle(el);
+    return cs.visibility !== 'hidden' && cs.display !== 'none' && cs.opacity !== '0';
+  }
+
+  // 'ok', 'miss', 'leak', or '' when the page can't tell
+  function hlLook(c) {
+    if (c.engine === 'feedData') return !fdRule() ? '' : FD.responses > 0 ? 'ok' : 'miss';
+    if (c.engine === 'slop') return !slRule() ? '' : SLOP.named > 0 ? 'ok' : 'miss';
+    var found = 0, shows = false;
+    list(c.find).forEach(function (sel) {
+      var els = qsa(sel);
+      found += els.length;
+      if (c.hidden) for (var i = 0; i < els.length && i < 60 && !shows; i++) shows = hlShows(els[i]);
+    });
+    if (!found) return c.optional ? '' : 'miss';
+    return shows ? 'leak' : 'ok';
+  }
+
+  function hlTick() {
+    var rule = hlRule(), now = Date.now();
+    if (!rule || document.hidden || S.away || miniMode || S.closed) return;
+    if (HL.path !== location.pathname) { HL.path = location.pathname; HL.since = 0; HL.leaking = {}; }
+    if (!hlUp()) { HL.since = 0; return; }
+    if (!HL.since) HL.since = now;
+    var page = pageOf(location.pathname), wait = (+rule.wait || 15) * 1000;
+    list(rule.checks).forEach(function (c) {
+      if (!c || !c.id || !active(c) || !onPage(c, page)) return;
+      var said = HL.said[c.id], fresh = said && now - HL.at[c.id] < HL_AGAIN;
+      if (fresh && said === 'ok' && !c.hidden) return;   // still holds: nothing to look at
+      var is = hlLook(c);
+      if (is === 'leak') {
+        if (!HL.leaking[c.id]) { HL.leaking[c.id] = now; return; }   // still there at the next look?
+      } else delete HL.leaking[c.id];
+      if (!is || (is === 'miss' && now - HL.since < wait) || (fresh && said === is)) return;
+      HL.said[c.id] = is;
+      HL.at[c.id] = now;
+      post({ type: 'health', id: String(c.id), name: String(c.name || c.id), state: is });
+    });
+  }
+
+  function hlDescribe() {
+    var rule = hlRule();
+    if (!rule) return 'not watched';
+    return list(rule.checks).map(function (c) {
+      return c.name + ' ' + (HL.said[c.id] || 'not seen yet') + ' (now ' + (!active(c) ? 'off' : hlLook(c) || 'nothing to go by') + ')';
+    }).join(', ') + '; page up ' + hlUp();
+  }
+  if (!cfg.mini && !cfg.sheet) setInterval(function () {
+    try { hlTick(); } catch (e) { noteError('health', e); }
+  }, 4000);
+
   if (S.site === 'youtube') setupPullDown();
   if (dtRule()) setupDoubleTap();
   if ((S.site === 'instagram' || (S.site === 'facebook' && R().videoBar)) && !cfg.mini) setupVideoBar();
@@ -11556,6 +11638,7 @@
       if (S.site === 'youtube' && !cfg.mini) ysfMark();   // the past searches' arrow, as the filters now say
       slClearAll();   // covers and the list bar, as the filters now say
       SLOP.checked = null;
+      if (rules) { HL.said = {}; HL.at = {}; HL.leaking = {}; HL.since = 0; }   // the new filters are judged afresh
       S.path = null;
       changed();
       if (S.site === 'youtube' && !cfg.mini) setupCommentTranslate();   // filters that just turned it on

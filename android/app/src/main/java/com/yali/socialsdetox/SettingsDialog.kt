@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Typeface
 import android.os.Build
+import android.text.format.DateUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -124,7 +125,7 @@ object SettingsDialog {
         val status = TextView(a).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setTextColor(secondary)
-            text = "v${a.filters.version} (${a.filters.source})"
+            text = filterStatus(a)
         }
         button("Check for filter updates") { b ->
             b.isEnabled = false
@@ -133,7 +134,11 @@ object SettingsDialog {
                 val updated = a.filters.refresh()
                 a.main.post {
                     if (updated) a.reinstallScripts()
-                    status.text = if (updated) "Updated to filters v${a.filters.version}" else "Filters are up to date (v${a.filters.version})"
+                    status.text = when {
+                        updated -> "Updated to filters v${a.filters.version}"
+                        a.filters.problem != null -> "Couldn't check: ${a.filters.problem}. Still on filters v${a.filters.version}."
+                        else -> "Filters are up to date (v${a.filters.version})"
+                    }
                     b.isEnabled = true
                 }
             }.start()
@@ -166,6 +171,18 @@ object SettingsDialog {
             .show()
     }
 
+    /** Two lines: the filters' version and when they were last checked, and the ad list's day. */
+    private fun filterStatus(a: MainActivity): String {
+        val f = a.filters
+        val checked = when {
+            f.problem != null -> "check failed: ${f.problem}"
+            f.checked == 0L -> "not checked yet"
+            else -> "checked " + DateUtils.getRelativeTimeSpanString(f.checked, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
+        }
+        val ads = if (a.ads.count == 0) "missing" else "from " + a.ads.made.ifEmpty { "an older build" }
+        return "Filters v${f.version}, $checked\nAd list $ads"
+    }
+
     private fun versionName(a: MainActivity): String =
         runCatching { a.packageManager.getPackageInfo(a.packageName, 0).versionName }.getOrNull() ?: "?"
 
@@ -180,7 +197,7 @@ object SettingsDialog {
         val night = (a.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
         lines.add("screen: ${dm.widthPixels}x${dm.heightPixels} px, density ${dm.density}, ${if (night) "dark" else "light"} mode")
         lines.add("settings: ${a.prefs.json()}")
-        lines.add("filters: v${a.filters.version} (${a.filters.source}), ad hosts: ${a.ads.count}")
+        lines.add("filters: v${a.filters.version} (${a.filters.source}), checked ${if (a.filters.checked == 0L) "never" else java.util.Date(a.filters.checked).toString()}, problem: ${a.filters.problem ?: "none"}, ad hosts: ${a.ads.count} (made ${a.ads.made.ifEmpty { "?" }})")
         val current = a.activeSite
         lines.add("showing: ${if (a.chooserShowing || current == null) "the app chooser" else current.title}")
         for ((site, h) in a.holders) lines.add("${site.title}: ${h.web.url ?: "not loaded"} (page \"${h.page}\", ${if (h.refresh.visibility == View.VISIBLE) "visible" else "hidden"})")

@@ -17,7 +17,9 @@ class FilterEngine(private val context: Context) {
         const val REMOTE_URL = "https://raw.githubusercontent.com/MrHyde10101/SocialsDetox/main/filters/filters.json"
 
         /** Site-level filter features the Android app doesn't support (yet): left out of what the page gets. */
-        val UNSUPPORTED = listOf("audioSession")
+        val UNSUPPORTED = listOf("audioSession", "health")
+
+        private const val LAST_GOOD = "filtersChecked"
 
         fun version(text: String): Int? = try {
             val o = JSONObject(text)
@@ -39,7 +41,10 @@ class FilterEngine(private val context: Context) {
     var rulesJSON = "{}"; private set
     var version = 0; private set
     var source = "none"; private set
-    var lastCheck = 0L; private set
+    private val store = context.getSharedPreferences("socials", Context.MODE_PRIVATE)
+    /** When the filters on GitHub were last really seen (0: never), and why the latest check failed (null: it didn't). */
+    val checked: Long get() = store.getLong(LAST_GOOD, 0L)
+    @Volatile var problem: String? = null; private set
     /** detox.js, with its one call to the iPhone's message handler pointed at the Android bridge. */
     val engineJS: String = androidEngine(readAsset("detox.js") ?: "")
     private val redirectCache = HashMap<Site, List<Redirect>>()
@@ -75,23 +80,29 @@ class FilterEngine(private val context: Context) {
         redirectCache.clear()
     }
 
-    /** Downloads the latest rules (call off the main thread). Returns true when newer rules were installed. */
+    /**
+     * Downloads the latest rules (call off the main thread). Returns true when newer rules were
+     * installed; [problem] says why when they couldn't be had (that used to look like "nothing new").
+     */
     fun refresh(): Boolean {
-        lastCheck = System.currentTimeMillis()
+        problem = null
         return try {
             val conn = URL(REMOTE_URL).openConnection() as HttpURLConnection
             conn.connectTimeout = 15000
             conn.readTimeout = 15000
             conn.useCaches = false
             conn.setRequestProperty("Cache-Control", "no-cache")
-            if (conn.responseCode != 200) return false
+            if (conn.responseCode != 200) { problem = "GitHub answered ${conn.responseCode}"; return false }
             val text = conn.inputStream.bufferedReader().use { it.readText() }
-            val v = version(text) ?: return false
+            val v = version(text)
+            if (v == null) { problem = "the filters on GitHub can't be read"; return false }
+            store.edit().putLong(LAST_GOOD, System.currentTimeMillis()).apply()
             if (v <= version) return false
             cacheFile.writeText(text)
             apply(text, "downloaded")
             true
         } catch (e: Exception) {
+            problem = "GitHub can't be reached"
             false
         }
     }

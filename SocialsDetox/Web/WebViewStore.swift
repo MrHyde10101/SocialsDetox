@@ -99,6 +99,27 @@ final class WebViewStore: NSObject, ObservableObject {
     }
 
     let filters = FilterEngine()
+    /// The filters as Settings shows them: version, when they were last checked, and why the latest
+    /// check failed (nil when it didn't).
+    struct FilterStatus: Equatable {
+        var version = 0
+        var checked: Date?
+        var problem: String?
+    }
+    @Published private(set) var filterStatus = FilterStatus()
+    /// The ad list in use: when it was made (nil: not known, a build from before that was written down).
+    struct AdList: Equatable {
+        var ready = false
+        var date: Date?
+        static let old: TimeInterval = 30 * 24 * 3600
+        var isOld: Bool { ready && (date.map { Date().timeIntervalSince($0) > Self.old } ?? false) }
+    }
+    @Published private(set) var adList = AdList()
+    /// What the pages said about their main filters, over days (see FilterHealth).
+    @Published private var health = HealthBook.load()
+    var filterWarnings: [HealthBook.Warning] {
+        health.warnings(version: filters.version)
+    }
     /// "Translate to English" under YouTube comments (see CommentTranslator).
     private let translator = CommentTranslator()
     /// Instagram and Facebook while you're on another site: out of the window, where WebKit
@@ -220,6 +241,7 @@ final class WebViewStore: NSObject, ObservableObject {
             center.addObserver(self, selector: #selector(keyboardMoves(_:)), name: name, object: nil)
         }
         MessageAlerts.shared.store = self
+        filterStatus = FilterStatus(version: filters.version, checked: filters.lastGood)
         setUpAdBlocking()
         Task { await self.refreshFilters(force: true) }
     }
@@ -926,6 +948,7 @@ final class WebViewStore: NSObject, ObservableObject {
             let identifier = "adblock-\(build)"
             if let list = await Self.lookUp(identifier, in: store) {
                 adRules = list
+                adList = AdList(ready: true, date: Self.bundledAdList?.date)
                 applyAdBlocking()
                 return
             }
@@ -936,6 +959,7 @@ final class WebViewStore: NSObject, ObservableObject {
                 .max { (Int($0.dropFirst(8)) ?? 0) < (Int($1.dropFirst(8)) ?? 0) }
             if let older, let list = await Self.lookUp(older, in: store) {
                 adRules = list
+                adList = AdList(ready: true, date: UserDefaults.standard.object(forKey: "adlist.date") as? Date)
                 applyAdBlocking()
                 Task { @MainActor [weak self] in
                     try? await Task.sleep(nanoseconds: 10_000_000_000)
@@ -946,6 +970,11 @@ final class WebViewStore: NSObject, ObservableObject {
             await compileAdRules(identifier, from: url, in: store)   // the very first launch
         }
     }
+
+    /// When the list inside this build was made, and its size (ci/build_adblock.py).
+    private static let bundledAdList: AdListInfo? = Bundle.main.url(forResource: "adblock-info", withExtension: "json")
+        .flatMap { try? Data(contentsOf: $0) }
+        .flatMap { try? JSONDecoder().decode(AdListInfo.self, from: $0) }
 
     private static func lookUp(_ identifier: String, in store: WKContentRuleListStore) async -> WKContentRuleList? {
         await withCheckedContinuation { cont in
@@ -968,6 +997,10 @@ final class WebViewStore: NSObject, ObservableObject {
         // every page from its next request on (the list from before stays until then)
         let previous = adRules
         adRules = compiled
+        // (written down for the next build, which goes on with this list until its own is compiled)
+        let made = Self.bundledAdList?.date
+        adList = AdList(ready: true, date: made)
+        UserDefaults.standard.set(made, forKey: "adlist.date")
         for entry in allViews {
             let controller = entry.view.configuration.userContentController
             if let previous { controller.remove(previous) }
@@ -1718,12 +1751,20 @@ final class WebViewStore: NSObject, ObservableObject {
         if !force, let last = filters.lastCheck, Date().timeIntervalSince(last) < 600 {
             return "Checked a few minutes ago (v\(filters.version))"
         }
-        if await filters.refresh() {
+        let result = await filters.refresh()
+        var status = FilterStatus(version: filters.version, checked: filters.lastGood)
+        if case .failed(let why) = result { status.problem = why }
+        filterStatus = status
+        switch result {
+        case .updated:
             reinstallScripts()
             MessageAlerts.shared.sync("new filters")   // the relay's address may have come with them
             return "Updated to filters v\(filters.version)"
+        case .current:
+            return "Filters are up to date (v\(filters.version))"
+        case .failed(let why):
+            return "Couldn't check: \(why). Still on filters v\(filters.version)."
         }
-        return "Filters are up to date (v\(filters.version))"
     }
 
     private func installScripts(in entry: (site: Site, view: WKWebView, mini: Bool)) {
@@ -1796,6 +1837,7 @@ final class WebViewStore: NSObject, ObservableObject {
         }
         lines.append("settings: \(prefs.json)")
         lines.append("filters: v\(filters.version) (\(filters.source))")
+        lines += filterLines()
         if let site = current {
             let e = edges[site]
             lines.append("showing: \(site.title), ready \(ready.contains(site)), inside the safe area \(fitSafeArea.contains(site)), edge-to-edge \(prefs.edgeToEdge), page top \(Self.text(e?.top)), page bottom \(Self.text(e?.bottom)), background \(Self.text(backgrounds[site]))")
@@ -1844,6 +1886,22 @@ final class WebViewStore: NSObject, ObservableObject {
         UIPasteboard.general.string = report
         let count = report.split(separator: "\n", omittingEmptySubsequences: false).count
         return "Diagnostics copied (\(count) lines)"
+    }
+
+    /// How up to date the filters are, and what the pages said about them over the days.
+    private func filterLines() -> [String] {
+        func ago(_ date: Date?) -> String {
+            guard let date else { return "?" }
+            return timeAgo(date)
+        }
+        var out = ["  last checked " + ago(filterStatus.checked)]
+        if let problem = filterStatus.problem { out[0] += ", latest check failed: " + problem }
+        let inBuild = Self.bundledAdList?.rules ?? 0
+        out.append("  ad list " + (adList.ready ? "in use" : "not loaded") + ", made " + ago(adList.date) +
+                   "; in this build: \(inBuild) rules, made " + ago(Self.bundledAdList?.date))
+        let kept = health.lines()
+        out.append("  main filters, over the days with v\(health.version): " + (kept.isEmpty ? "nothing yet" : ""))
+        return out + kept
     }
 
     /// What the app believes about fullscreen, and the windows on the screen.
@@ -2116,6 +2174,16 @@ extension WebViewStore: UIGestureRecognizerDelegate, WKScriptMessageHandler {
             // the feed scrolled on past the post whose comments are open (since 561)
             guard webView === commentsPage else { break }
             closeComments(tellPage: false)
+        case "health":
+            // whether a main filter found what it looks for on this page (Settings has a note
+            // after several that didn't)
+            guard let id = body["id"] as? String, let state = body["state"] as? String else { break }
+            var book = health
+            book.report(site: site.rawValue, id: id, name: body["name"] as? String ?? id, state: state, version: filters.version)
+            if book != health {
+                health = book
+                book.save()
+            }
         case "icon":
             fetchIcon(body["href"] as? String ?? "", for: site)
         case "unread":

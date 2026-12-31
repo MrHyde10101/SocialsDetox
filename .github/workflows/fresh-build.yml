@@ -1,0 +1,50 @@
+name: Fresh build
+
+# The iPhone app's ad list comes with each build, and TestFlight builds stop working after 90 days.
+# So every two weeks without a build, a new one is made from the same code: looked at once a week,
+# made when the last good one is 13 days old or more (one that failed is tried again a week later).
+# The date it writes into the repository also keeps GitHub from switching off this and the
+# "Slop list" schedule, as it does in a public repository after 60 days without any activity.
+on:
+  schedule:
+    - cron: "41 2 * * 4"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: fresh-build
+  cancel-in-progress: false
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Is a new build due?
+        id: due
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/testflight.yml/runs?status=success&branch=main&per_page=1" > "$RUNNER_TEMP/runs.json"
+          python3 ci/fresh.py "$RUNNER_TEMP/runs.json" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Make it
+        if: steps.due.outputs.due == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          date -u +%Y-%m-%d > ci/last-fresh-build.txt
+          git config user.name "fresh-build"
+          git config user.email "fresh-build@users.noreply.github.com"
+          git add ci/last-fresh-build.txt
+          if ! git diff --cached --quiet; then
+            git commit -m "A new build for a fresh ad list [skip ci]"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
+          gh workflow run testflight.yml --ref main -f fresh=true
